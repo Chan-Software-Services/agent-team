@@ -73,9 +73,13 @@
 #                    main conversation's transcript records (a compact_boundary line), of whatever
 #                    size; and the gaps before the rebuilds
 #   cost per outcome each worker role's sessions' $w, subagents included; the window's merges,
-#                    tickets done, reviews and launches; and worker $w per merged PR, per ticket
-#                    and per review over the tasks complete in the data (every launch of theirs
-#                    in the window has replies), with the coordinator's $w per merge and per launch;
+#                    tickets done, reviews and launches; and worker $w per merged PR and per
+#                    review over the tasks complete in the data (every launch of theirs in the
+#                    window has replies), with the coordinator's $w per merge and per launch;
+#                    worker and builder $w per ticket done over those of them that logged a
+#                    ticket done in the window, by those events, and apart, as the tasks with no
+#                    ticket done in the window, the number and the worker and builder $w of the
+#                    others (a task whose tickets were done before or after the window is one);
 #                    the window's reviewer launches by the model each launched on (its launch
 #                    event's model, else default), with how many have replies, the reviews they
 #                    wrote by --until (a review is its task's latest reviewer launch's), those with
@@ -165,7 +169,8 @@
 # builder_compactions {sessions [{task, session, brief (or null), autocompact, compactions,
 # max_before, replies_after, w_after, after [{event, cause (a paused event's, when it names one)}]}]
 # (every one, by w_after, then task and session)}, rebuilds {roles, gap_minutes}, outcomes
-# {sessions, counts, complete_tasks, measures, reviewer_models, builder_models [{model, launches,
+# {sessions, counts, complete_tasks {count, merged, tickets_done, reviews, without_ticket_done
+# {count, worker_w, builder_w}}, measures, reviewer_models, builder_models [{model, launches,
 # with_replies, tasks, tickets_done, prs, w, w_per_task, reply_models}], builder_toolkits [{project,
 # toolkits, launches, with_replies, tickets_done, w, w_per_ticket}], reviewer_toolkits [{project,
 # toolkits, launches, with_replies, reviews, findings, w, w_per_review}] (each sorted by project,
@@ -2316,9 +2321,12 @@ def build_report(opts):
     complete = sorted(t for t, ls in window_launches.items() if t != "T0" and all(session_w(e) is not None for e in ls))
     done = collections.Counter(e.get("event") for t in complete for e in by_task_events.get(t, []))
 
-    def task_w(role=None):
-        return sum(r["w"] for t in complete for r in by_task.get(t, []) if r["role"] in WORKERS and (role is None or r["role"] == role))
+    def task_w(role=None, tasks=complete):
+        return sum(r["w"] for t in tasks for r in by_task.get(t, []) if r["role"] in WORKERS and (role is None or r["role"] == role))
 
+    # A task that logged no ticket done would add its cost to a per-ticket figure and no ticket.
+    with_ticket_done = [t for t in complete if any(e.get("event") == "ticket-done" for e in by_task_events.get(t, []))]
+    without_ticket_done = [t for t in complete if t not in with_ticket_done]
     coordinator_w = sum(r["w"] for r in rows if r["role"] == "coordinator")
     report["outcomes"] = {
         "sessions": outcome_sessions,
@@ -2330,11 +2338,13 @@ def build_report(opts):
             "findings": verdicts["findings"],
             "launches": kinds["launch"],
         },
-        "complete_tasks": {"count": len(complete), "merged": done["merged"], "tickets_done": done["ticket-done"], "reviews": done["review"]},
+        "complete_tasks": {"count": len(complete), "merged": done["merged"], "tickets_done": done["ticket-done"], "reviews": done["review"],
+                           "without_ticket_done": {"count": len(without_ticket_done), "worker_w": r6(task_w(tasks=without_ticket_done)),
+                                                   "builder_w": r6(task_w("builder", without_ticket_done))}},
         "measures": {
             "worker_w_per_merge": r6(ratio(task_w(), done["merged"])),
-            "worker_w_per_ticket": r6(ratio(task_w(), done["ticket-done"])),
-            "builder_w_per_ticket": r6(ratio(task_w("builder"), done["ticket-done"])),
+            "worker_w_per_ticket": r6(ratio(task_w(tasks=with_ticket_done), done["ticket-done"])),
+            "builder_w_per_ticket": r6(ratio(task_w("builder", with_ticket_done), done["ticket-done"])),
             "reviewer_w_per_review": r6(ratio(task_w("reviewer"), done["review"])),
             "coordinator_w_per_merge": r6(ratio(coordinator_w, kinds["merged"])),
             "coordinator_w_per_launch": r6(ratio(coordinator_w, kinds["launch"])),
@@ -2700,6 +2710,7 @@ def render(report):
     P(table(["Role", "Sessions", "$w", "Median per session", "Mean", "p90"],
             [[x["role"], x["sessions"], fd(x["w"]), fd(x["median_w"]), fd(x["mean_w"]), fd(x["p90_w"])] for x in o["sessions"]]))
     c, ct, m = o["counts"], o["complete_tasks"], o["measures"]
+    left = ct["without_ticket_done"]
     P(f"\nIn the window: {plural(c['merged'], 'merge', 'merges')}, {plural(c['tickets_done'], 'ticket', 'tickets')} done, "
       f"{plural(c['reviews'], 'review', 'reviews')} ({c['pass']} pass, {c['findings']} with findings), "
       f"{plural(c['launches'], 'launch', 'launches')}.")
@@ -2708,8 +2719,10 @@ def render(report):
       f"{plural(ct['reviews'], 'review', 'reviews')}.\n")
     P(table(["Measure", "Value"], [
         ["Worker $w per merged PR", fd(m["worker_w_per_merge"])],
-        ["Worker $w per ticket done", fd(m["worker_w_per_ticket"])],
-        ["Builder $w per ticket done", fd(m["builder_w_per_ticket"])],
+        ["Worker $w per ticket done, over the tasks that logged one", fd(m["worker_w_per_ticket"])],
+        ["Builder $w per ticket done, over the tasks that logged one", fd(m["builder_w_per_ticket"])],
+        ["Tasks with no ticket done in the window, in neither per-ticket figure",
+         f"{plural(left['count'], 'task', 'tasks')}: worker $w {fd(left['worker_w'])}, builder $w {fd(left['builder_w'])}"],
         ["Reviewer $w per review", fd(m["reviewer_w_per_review"])],
         ["Coordinator $w per merge", fd(m["coordinator_w_per_merge"])],
         ["Coordinator $w per launch", fd(m["coordinator_w_per_launch"])],

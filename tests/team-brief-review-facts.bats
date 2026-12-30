@@ -831,7 +831,7 @@ docs/proofs/scan.md edits"
   assert_equal "$status" 2
 }
 
-@test "every review brief holds the Proofs section right after the Tests and dependencies one" {
+@test "every review brief holds the Proofs section right after the Tests and dependencies one, and the files outside the scope after it" {
   open_t14
   open_t12
   task_repo T12 dev
@@ -858,9 +858,87 @@ docs/proofs/scan.md edits"
   for brief in "$TEAM_HOME"/tasks/T1[24]/brief-*.md; do
     next=$(sed -n '/^## Tests and dependencies$/,${/^## /p}' "$brief" | sed -n 2p)
     assert_equal "$next" "## Proofs"
+    next=$(sed -n '/^## Proofs$/,${/^## /p}' "$brief" | sed -n 2p)
+    assert_equal "$next" "## Files outside the approved scope"
     assert_contains "$(sed -n '/^## Proofs$/,/^## [^P]/p' "$brief")" "$(proofs "$brief")"
   done
   assert_contains "$(proofs "$TEAM_HOME/tasks/T12/brief-review.md")" '- `docs/proofs/scan.md` covers `src/`, which this change touches'
+}
+
+# approved <scope as JSON>: T14's plan approved with that scope, null for none.
+approved() {
+  event T14 plan-approved "$(jq -cn --argjson scope "$1" \
+    '{by: "coordinator", plan: "f00d"} + (if $scope == null then {} else {scope: $scope} end)')"
+}
+
+# outside <brief path>: the value the brief's record holds for outside_scope.
+outside() {
+  jq -r .values.outside_scope "${1%.md}.json"
+}
+
+@test "a review brief lists each changed path outside the approved scope, a rename's old path too, and its record holds them as a list" {
+  open_t14
+  task_repo T14 main
+  put src/kept.txt kept
+  put docs/old.md "a page" "of several lines" "that a rename keeps"
+  put docs/gone.md gone
+  on_base T14 main
+  put src/kept.txt changed
+  put 'extra/a`b.txt' one
+  mkdir -p "$wt/src/pages"
+  git -C "${wt:?}" mv docs/old.md src/pages/new.md
+  git -C "${wt:?}" rm -q docs/gone.md
+  put README.md top
+  approved '["src/", "README.md"]'
+  local head brief
+  head=$(commit_all "feat: more than planned")
+  review "$head"
+  brief=$output
+  assert_equal "$(jq -c '.outside_scope | sort' "${brief%.md}.json")" '["docs/gone.md","docs/old.md","extra/a`b.txt"]'
+  assert_contains "$(outside "$brief")" "\`origin/main...$head\` changes these paths outside the approved scope (\`src/\`, \`README.md\`)"
+  assert_equal "$(outside "$brief" | grep '^- `' | sort)" "$(printf '%s\n' '- `"extra/a\u0060b.txt"`' '- `docs/gone.md`' '- `docs/old.md`, renamed to `src/pages/new.md`' | sort)"
+  assert_contains "$(outside "$brief")" "Answer for each: does the approved change need it, and do the plan's goal and decisions stay as they are?"
+  assert_contains "$(sed -n '/^## Files outside the approved scope$/,/^## [^F]/p' "$brief")" "$(outside "$brief")"
+}
+
+@test "a review brief says so where no changed path is outside the scope, and where no approval records one" {
+  open_t14
+  task_repo T14 main
+  put src/a.txt a
+  local head
+  head=$(commit_all "feat: as planned")
+  review "$head"
+  assert_equal "$(outside "$output")" 'The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report.'
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+  approved null
+  review "$head"
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+  approved '["src/"]'
+  review "$head"
+  assert_equal "$(outside "$output")" "\`origin/main...$head\` changes no path outside the approved scope: leave \`confirmed\` out of the report."
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+}
+
+@test "a review brief lists several thousand paths outside the scope" {
+  open_t14
+  task_repo T14 main
+  local head i dir=generated/a-directory-with-a-name-long-enough-to-fill-an-argument
+  mkdir -p "$wt/$dir"
+  for ((i = 0; i < 3000; i++)); do : >"$wt/$dir/$i.txt"; done
+  approved '["src/"]'
+  head=$(commit_all "feat: many files")
+  review "$head"
+  assert_equal "$(jq '.outside_scope | length' "${output%.md}.json")" 3000
+  assert_equal "$(grep -c "^- \`$dir/[0-9]*.txt\`\$" "$output")" 3000
+}
+
+@test "outside_scope is never set" {
+  open_t14
+  task_repo T14 main
+  local head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -1 team-brief T14 reviewer --set pr="$pr" --set head="$head" --set checks=c --set "outside_scope=none"
+  assert_equal "$output" "team-brief: outside_scope is derived by git from the base and the head the brief names; it cannot be set"
 }
 
 @test "an optimize task's review brief holds the reviewer's path partial, a feature task's none" {
@@ -879,9 +957,10 @@ docs/proofs/scan.md edits"
   [[ $(<"$TEAM_HOME/tasks/T12/brief.md") != *$'\n\n\n## Rules'* ]]
 }
 
-@test "--help documents proofs beside dropped_tests and dependencies" {
+@test "--help documents proofs and outside_scope beside dropped_tests and dependencies" {
   run_bin -0 team-brief --help
   assert_contains "$output" "proofs, in the same templates, is derived the same way and never set:"
   assert_contains "$output" "a --set of a task fact, of instruction_files, of dropped_tests, of
-dependencies or of proofs, and an existing brief without --force."
+dependencies, of proofs or of outside_scope, and an existing brief without --force."
+  assert_contains "$output" "outside_scope, in the same templates, is derived from the same diff and never set:"
 }

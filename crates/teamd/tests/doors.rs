@@ -5,11 +5,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use team_api::door::{DoorChannel, DoorPlace, PostJob};
+use team_api::door::{ConversationOpenJob, DoorChannel, DoorPlace, PostJob};
+use team_api::wire::DoorJobKind;
 use team_model::ids::DoorKind;
 use team_platform::fake::{FakePlatform, Operation};
+use team_platform::socket::Hangup;
 use teamd::doors::{self, Doors, Request};
 use tempfile::TempDir;
+use tokio::net::UnixStream;
 
 const KEPT: &[u8] = b"a-kept-token\n";
 
@@ -215,4 +218,53 @@ fn with_no_door_connected_a_run_ends_at_its_wait_alone_not_after_the_answer_grac
         started.elapsed()
     );
     assert_eq!(doors.pending(), 0);
+}
+
+#[test]
+fn a_job_is_never_queued_for_a_caller_that_has_hung_up_and_is_sent_for_one_that_waits() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let _entered = runtime.enter();
+    let doors = Doors::with_limits(Duration::from_millis(100), None);
+    let mut connected = doors.connect(DoorKind::Discord);
+    let opening = || Request {
+        door: DoorKind::Discord,
+        what: "the opening of a thread under #assistant".to_owned(),
+        work: ConversationOpenJob {
+            parent: DoorChannel::Assistant,
+            name: "a name".to_owned(),
+            from_message: None,
+        }
+        .into(),
+        wait: Duration::from_millis(200),
+    };
+
+    let (watched, caller) = UnixStream::pair().expect("a pair");
+    let gone = Hangup::of(&watched).expect("a watched caller");
+    drop(caller);
+    let refused = runtime
+        .block_on(doors.run_for(opening(), Some(&gone)))
+        .expect_err("refused");
+
+    assert_eq!(refused.reason.id(), "conversation_refused");
+    assert!(
+        refused.to_string().contains(
+            "the caller hung up before the opening of a thread under #assistant was sent to the door, so it was not made"
+        ),
+        "{refused}"
+    );
+    assert!(connected.jobs.try_recv().is_err());
+    assert_eq!(doors.pending(), 0);
+
+    let (watched, _caller) = UnixStream::pair().expect("a pair");
+    let present = Hangup::of(&watched).expect("a watched caller");
+    let unanswered = runtime.block_on(doors.run_for(opening(), Some(&present)));
+
+    assert!(unanswered.is_err(), "no door answers: {unanswered:?}");
+    assert_eq!(
+        connected.jobs.try_recv().map(|job| job.kind()),
+        Ok(DoorJobKind::ConversationOpen)
+    );
 }

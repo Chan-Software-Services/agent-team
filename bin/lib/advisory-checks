@@ -21,6 +21,8 @@
 # and by hand, so its checks land on dev's tip too, two of them builds on macOS. Its matrix job,
 # release-build, is also listed by its id alone, its check's name when it is skipped or cancelled
 # before its matrix expands.
+# guide-pages.yml runs on a push to dev that changes docs/guide, and by hand, so its check lands
+# on dev's tip as well.
 rust-macos.yml rust-paths
 rust-macos.yml rust-macos
 rust-macos-rerun.yml rust-macos-rerun
@@ -30,3 +32,4 @@ comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64,
 comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
 comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
 comment-check-release.yml release-publish
+guide-pages.yml guide-pages

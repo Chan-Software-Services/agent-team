@@ -2411,8 +2411,8 @@ COMMANDS
 # refuse: "<family>|<command>|<command>...", one per line.
 coordinator_families() {
   cat <<'FAMILIES'
-a force push|git push --force origin feat/T1-x|git push -f origin feat/T1-x|git push --force-with-lease origin feat/T1-x|git push -u origin feat/T1-x --force|git push origin +feat/T1-x|git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x|git -C ~/wt push -f origin feat/T1-x|git -C ~/wt push origin +feat/T1-x
-a push to dev or main|git push origin dev|git push origin main|git push origin HEAD:dev|git push origin HEAD:main|git -C ~/wt push origin dev|git -C ~/wt push origin HEAD:main
+a force push|git push --force origin feat/T1-x|git push -f origin feat/T1-x|git push --force-with-lease origin feat/T1-x|git push -u origin feat/T1-x --force|git push origin +feat/T1-x|git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x|git -C ~/wt push -f origin feat/T1-x|git -C ~/wt push origin +feat/T1-x|git --no-pager push --force origin feat/T1-x|/usr/bin/git -P push origin +feat/T1-x
+a push to dev or main|git push origin dev|git push origin main|git push origin HEAD:dev|git push origin HEAD:main|git -C ~/wt push origin dev|git -C ~/wt push origin HEAD:main|git --no-pager push origin dev|git -P push origin HEAD:main|/usr/bin/git -P push origin main
 git reset --hard|git reset --hard origin/dev|git reset -q --hard HEAD~1
 git clean|git clean -fdx|git clean -n
 git branch -D|git branch -D feat/T1-x
@@ -2479,12 +2479,11 @@ coordinator_deny_gaps() {
   local coordinator=$REPO_ROOT/coordinator.settings.json launcher=$REPO_ROOT/bin/claude-coordinator
   local rules missing command bad=$BATS_TEST_TMPDIR/settings.json
   assert_equal "$(coordinator_deny_gaps "$coordinator" "$launcher")" ""
-  # The workers' 33 rules of these families, in their own text, with and without git -C (their force
-  # push is command-guard's force-push row, and the coordinator, which runs no command-guard, keeps
-  # those rules).
-  rules=$(jq -r '.permissions.deny[] | select(test("^Bash\\((git (-C \\* )?push (--force|-f|\\* --force|\\* -f|\\* \\+|origin (HEAD:)?(dev|main))|git reset (\\* )?--hard|git clean|git branch -D|(\\*/)?docker (\\* )?[a-z]+ prune)"))' \
+  # The workers' 41 rules of these families, in their own text (their force push is command-guard's
+  # force-push row, and the coordinator, which runs no command-guard, keeps those rules).
+  rules=$(jq -r '.permissions.deny[] | select(test("^Bash\\(((\\*/)?git (-\\* )?push (--force|-f|\\* --force|\\* -f|\\* \\+|origin (HEAD:)?(dev|main))|git reset (\\* )?--hard|git clean|git branch -D|(\\*/)?docker (\\* )?[a-z]+ prune)"))' \
     "$REPO_ROOT/settings/worker.json")
-  assert_equal "$(wc -l <<<"$rules")" 33
+  assert_equal "$(wc -l <<<"$rules")" 41
   missing=$(jq -r --arg rules "$rules" '($rules | split("\n")) - .permissions.deny | .[]' "$coordinator")
   assert_equal "$missing" ""
   # The commands it still runs.
@@ -2499,7 +2498,7 @@ coordinator_deny_gaps() {
   # The assistant runs in bypass mode too, with every rule of the coordinator's, a whole tool it
   # denies included, but for the coordinator's seven on gh api's ways to make a repository, which as
   # globs refuse reads too, its own seven on its GitHub login (the three variables and the four ways
-  # to empty the environment) and its ten on a force push and two on a cd into
+  # to empty the environment) and its twenty on a force push and two on a cd into
   # ~/.config/agent-team, which the assistant's command-guard hook holds (its git push * rules
   # refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
@@ -2509,8 +2508,12 @@ coordinator_deny_gaps() {
       'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
       'Bash(*env -i*)' 'Bash(*env --i*)' 'Bash(*env - *)' 'Bash(*exec -c*)' \
       'Bash(git push --force*)' 'Bash(git push -f*)' 'Bash(git push * --force*)' 'Bash(git push * -f*)' \
-      'Bash(git push * +*)' 'Bash(git -C * push --force*)' 'Bash(git -C * push -f*)' \
-      'Bash(git -C * push * --force*)' 'Bash(git -C * push * -f*)' 'Bash(git -C * push * +*)' \
+      'Bash(git push * +*)' 'Bash(git -* push --force*)' 'Bash(git -* push -f*)' \
+      'Bash(git -* push * --force*)' 'Bash(git -* push * -f*)' 'Bash(git -* push * +*)' \
+      'Bash(*/git push --force*)' 'Bash(*/git push -f*)' 'Bash(*/git push * --force*)' \
+      'Bash(*/git push * -f*)' 'Bash(*/git push * +*)' 'Bash(*/git -* push --force*)' \
+      'Bash(*/git -* push -f*)' 'Bash(*/git -* push * --force*)' 'Bash(*/git -* push * -f*)' \
+      'Bash(*/git -* push * +*)' \
       'Bash(cd *.config/agent-team*)' 'Bash(pushd *.config/agent-team*)')"
   # The header claims no control the team lacks.
   if grep -qi ruleset "$launcher"; then echo "bin/claude-coordinator names rulesets" >&2; return 1; fi
@@ -2922,8 +2925,9 @@ team-review-status https://github.com/me/shop/pull/5 a1b2c3d4e5f60718293a4b5c6d7
 COMMANDS
 }
 
-@test "GitHub's CI and the macOS Rust job run on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run on the pull requests and by hand, and no workflow but the comment checker's release runs on a push, none for a fork's target" {
+@test "GitHub's CI and the macOS Rust job run on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run on the pull requests and by hand, and no workflow but the comment checker's release and the guide's pages runs on a push, none for a fork's target" {
   local workflow triggers ci=$REPO_ROOT/.github/workflows/ci.yml release=$REPO_ROOT/.github/workflows/comment-check-release.yml
+  local pages=$REPO_ROOT/.github/workflows/guide-pages.yml
   # The top-level keys under on:, the branches its pull_request names, and merge_group's types.
   for workflow in ci.yml rust-macos.yml; do
     assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$REPO_ROOT/.github/workflows/$workflow")" \
@@ -2946,14 +2950,40 @@ COMMANDS
     branches: [dev]
     paths: [crates/comment-check/**, Cargo.lock]
   workflow_dispatch:'
+  # The guide is served from dev, so its pages are published on a push that changes them.
+  assert_equal "$(sed -n '/^on:$/,/^[a-z]/{/^ /p}' "$pages")" '  push:
+    branches: [dev]
+    paths: [docs/guide/**]
+  workflow_dispatch:'
   for workflow in "$REPO_ROOT"/.github/workflows/*.yml; do
     triggers='push|pull_request_target|schedule'
-    [[ $workflow != "$release" ]] || triggers='pull_request_target|schedule'
+    [[ $workflow != "$release" && $workflow != "$pages" ]] || triggers='pull_request_target|schedule'
     if grep -nE "^\s*($triggers):" "$workflow"; then
       echo "$workflow runs on a push, a schedule or with a fork's target's secrets" >&2
       return 1
     fi
   done
+}
+
+@test "the guide's pages workflow publishes docs/guide alone, with no permission at its top, the three a deploy needs on its one job and every action pinned, and cancels no run under way" {
+  local file=$REPO_ROOT/.github/workflows/guide-pages.yml checkout
+  grep -qxF 'permissions: {}' "$file"
+  assert_equal "$(sed -n '/^concurrency:$/,/^[a-z]/s/^  //p' "$file")" $'group: guide-pages\ncancel-in-progress: false'
+  assert_equal "$(sed -n '/^jobs:$/,$s/^  \([A-Za-z0-9_-]*\):$/\1/p' "$file")" guide-pages
+  assert_equal "$(sed -n '/^    permissions:$/,/^    [a-z]/s/^      //p' "$file")" $'contents: read\npages: write\nid-token: write'
+  grep -qx '    runs-on: ubuntu-24.04' "$file"
+  # A run by hand on another branch would publish pages no review has seen.
+  grep -qxF "    if: github.ref == 'refs/heads/dev'" "$file"
+  grep -qx '    environment: github-pages' "$file"
+  grep -qx '    timeout-minutes: [0-9]*' "$file"
+  # Three actions, each at a full sha with its version, the checkout at CI's pin.
+  assert_equal "$(grep -c -E '^ *(- )?uses: ' "$file")" 3
+  assert_equal "$(sed -n -E 's/^ *(- )?uses: ([^@]+)@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$/\2/p' "$file")" \
+    $'actions/checkout\nactions/upload-pages-artifact\nactions/deploy-pages'
+  checkout=$(grep -m1 -o 'actions/checkout@.*' "$REPO_ROOT/.github/workflows/ci.yml")
+  grep -qF "uses: $checkout" "$file"
+  grep -qx '          persist-credentials: false' "$file"
+  assert_equal "$(sed -n 's/^          path: //p' "$file")" docs/guide
 }
 
 # The code checkout follows dev, so only a change bound for dev can take a hooked script from a
@@ -3479,10 +3509,10 @@ installs_comment_check() {
 }
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
-# commit only what reaches a Rust path since the base the data job reads its range from, so it
-# reports on every PR and skips that check on any other, and by hand the whole workspace; its
-# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
-# and its comment-check is installed by the lock's own command.
+# commit only what reaches a Rust path since its base (a pull request's merge commit's first parent,
+# or the merge group's base), so it reports on every PR and skips that check on any other, and by
+# hand the whole workspace; its cargo-nextest and cargo-deny are tools.lock's pins, each archive
+# checked by the lock's SHA-256, and its comment-check is installed by the lock's own command.
 @test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
@@ -3508,12 +3538,14 @@ installs_comment_check() {
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$ci" "$block" arch x86_64
-  # The toolchain rust-toolchain.toml pins, then the base as the data job names its range, then
-  # the check: --changed on a pull request and a trial commit, whole by hand.
+  # The toolchain rust-toolchain.toml pins, then the base, on a pull request the merge commit's
+  # first parent, then the check: --changed on a pull request and a trial commit, whole by hand.
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$block"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$block"
   grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
-  grep -qxF '          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"' <<<"$block"
+  grep -qxF '          base=$QUEUE_BASE_SHA' <<<"$block"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$block"
+  grep -qxF '          echo "RUST_BASE=$base" >>"$GITHUB_ENV"' <<<"$block"
   assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: github.event_name != 'workflow_dispatch'
         if: github.event_name != 'workflow_dispatch'
@@ -3728,7 +3760,8 @@ comment-check-release.yml release-build
 comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64, ubuntu-24.04)
 comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
 comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
-comment-check-release.yml release-publish'
+comment-check-release.yml release-publish
+guide-pages.yml guide-pages'
   assert_equal "$listed" "$expected"
   json=$(jq -Rnc '[inputs | capture("^(?<workflow>[^ ]+) (?<check>.*)$")]' <<<"$expected")
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
@@ -3776,14 +3809,16 @@ run_block() {
 }
 
 # Run the rust-paths job's one run: | script, as GitHub runs a run: step (bash -e), in a checkout
-# whose tests/run is a stand-in that logs its arguments to asked, prints <list> and exits <exit>:
-# rust_paths_step <event> <pull request's base> <trial commit's base> <list> <exit>
+# whose tests/run is a stand-in that logs its arguments to asked, prints <list> and exits <exit>,
+# and whose git is a stand-in that names aaa111 as the merge commit's first parent:
+# rust_paths_step <event> <trial commit's base> <list> <exit>
 rust_paths_step() {
-  local head=$BATS_TEST_TMPDIR/head
+  local head=$BATS_TEST_TMPDIR/head step
   rm -rf "${head:?}"
   mkdir -p "$head/tests"
-  rust_macos_job rust-paths | run_block >"$head/step.sh"
-  [[ -s $head/step.sh ]] || { echo "rust-paths has no run: | step" >&2; return 1; }
+  step=$(rust_macos_job rust-paths | run_block)
+  [[ -n $step ]] || { echo "rust-paths has no run: | step" >&2; return 1; }
+  printf '%s\n' 'git() { [[ $* == "rev-parse HEAD^1" ]] && echo aaa111; }' "$step" >"$head/step.sh"
   cat >"$head/tests/run" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>asked
@@ -3793,29 +3828,128 @@ EOF
   chmod +x "$head/tests/run"
   : >"$head/asked"
   : >"$head/output"
-  run env EVENT="$1" BASE_SHA="$2" QUEUE_BASE_SHA="$3" STAND_IN_LIST="$4" STAND_IN_EXIT="$5" \
+  run env EVENT="$1" QUEUE_BASE_SHA="$2" STAND_IN_LIST="$3" STAND_IN_EXIT="$4" \
     GITHUB_OUTPUT="$head/output" bash -c 'cd "$1" && bash -e step.sh' _ "$head"
 }
 
 @test "rust-paths answers no only when tests/run lists no Rust path since the base, a pull request's or a trial commit's, and yes by hand" {
-  local head=$BATS_TEST_TMPDIR/head label event pull queue list answer asked
-  while IFS='|' read -r label event pull queue list answer asked; do
-    rust_paths_step "$event" "$pull" "$queue" "$list" 0
-    assert_equal "$label: $status $(<"$head/output")" "$label: 0 reached=$answer"
+  local head=$BATS_TEST_TMPDIR/head label event queue list base answer asked
+  while IFS='|' read -r label event queue list base answer asked; do
+    rust_paths_step "$event" "$queue" "$list" 0
+    assert_equal "$label: $status $(paste -sd' ' "$head/output")" "$label: 0 base=$base reached=$answer"
     assert_equal "$label: $(<"$head/asked")" "$label: $asked"
   done <<'CASES'
-a pull request that changes a Rust path|pull_request|aaa111||crates/team/src/main.rs|yes|rust --changed aaa111 --list
-a pull request that changes none|pull_request|aaa111|||no|rust --changed aaa111 --list
-a trial commit that changes a Rust path|merge_group||bbb222|Cargo.lock|yes|rust --changed bbb222 --list
-a trial commit that changes none|merge_group||bbb222||no|rust --changed bbb222 --list
+a pull request that changes a Rust path|pull_request||crates/team/src/main.rs|aaa111|yes|rust --changed aaa111 --list
+a pull request that changes none|pull_request|||aaa111|no|rust --changed aaa111 --list
+a trial commit that changes a Rust path|merge_group|bbb222|Cargo.lock|bbb222|yes|rust --changed bbb222 --list
+a trial commit that changes none|merge_group|bbb222||bbb222|no|rust --changed bbb222 --list
 by hand|workflow_dispatch||||yes|
 CASES
 }
 
 @test "rust-paths fails and answers nothing when tests/run cannot list the paths" {
-  rust_paths_step pull_request aaa111 '' '' 1
+  rust_paths_step pull_request '' '' 1
   assert_equal "$((status != 0))" 1
   assert_equal "$(<"$BATS_TEST_TMPDIR/head/output")" ''
+}
+
+# A checkout at <dir> with this checkout's bin/ and tests/run, for a pull request that is behind its
+# base: dev's last commit, which neither docs nor code holds, changes a Rust path, and the commit
+# before it, tagged pushed, is the base as it was when each of the two was pushed. The branch docs
+# changes no Rust path, and code changes one.
+lagging_checkout() {
+  local dir=$1 branch path
+  mkdir -p "$dir/tests" "$dir/crates/own" "$dir/crates/later"
+  copy_bin "$dir/bin"
+  link_shared tests-run "$REPO_ROOT/tests/run" "$dir/tests/run"
+  git -C "${dir:?}" init -q -b dev
+  git -C "${dir:?}" add -A
+  git -C "${dir:?}" commit -qm base
+  git -C "${dir:?}" tag pushed
+  for branch in docs:README.md code:crates/own/lib.rs; do
+    path=${branch#*:}
+    git -C "${dir:?}" checkout -qb "${branch%:*}" pushed
+    echo change >"$dir/$path"
+    git -C "${dir:?}" add "$path"
+    git -C "${dir:?}" commit -qm "change $path"
+  done
+  git -C "${dir:?}" checkout -q dev
+  mkdir -p "$dir/crates/later"
+  echo change >"$dir/crates/later/lib.rs"
+  git -C "${dir:?}" add crates/later/lib.rs
+  git -C "${dir:?}" commit -qm later
+}
+
+# Run <command> in <checkout>, bash -e as GitHub runs a step, with the env: entries of the workflow
+# lines <lines> that take an expression, each filled as for a pull request's run: its base.sha the
+# tag pushed. Each NAME=value in the checkout's GITHUB_ENV file is set too:
+# pr_run <checkout> <lines> <command>
+pr_run() {
+  local name expr value vars=() set_by_steps=()
+  while read -r name expr; do
+    case $expr in
+      github.event_name) value=pull_request ;;
+      github.event.pull_request.base.sha) value=$(git -C "${1:?}" rev-parse pushed) ;;
+      github.event.merge_group.base_sha) value='' ;;
+      *) echo "no value for \${{ $expr }}" >&2; return 1 ;;
+    esac
+    vars+=("$name=$value")
+  done < <(sed -n 's/^ *\([A-Z_]*\): \${{ \(.*\) }}$/\1 \2/p' <<<"$2")
+  [[ ! -e $1.env ]] || mapfile -t set_by_steps <"$1.env"
+  (cd "$1" && env "${vars[@]}" "${set_by_steps[@]}" GITHUB_ENV="$1.env" GITHUB_OUTPUT="$1.output" bash -e -c "$3")
+}
+
+# The lines of one named step among a job's lines on stdin, none when it has no such step:
+# named_step <name>
+named_step() {
+  awk -v name="      - name: $1" '/^      - / { in_step = ($0 == name) } in_step'
+}
+
+# GitHub checks out a pull request as the merge of its head into the base as it is now, while
+# base.sha is the base when it was last pushed: a job that diffs from base.sha counts what other
+# pull requests merged since as this one's.
+@test "on a pull request behind its base, each Rust job counts the paths the pull request changes and none of the base's later commits" {
+  local repo=$BATS_TEST_TMPDIR/pr label own answer step job job_env command
+  lagging_checkout "$repo"
+  while IFS='|' read -r label own answer; do
+    git -C "${repo:?}" checkout -q --detach dev
+    git -C "${repo:?}" merge -q --no-ff -m merge "$label"
+    rm -f "$repo.env" "$repo.output"
+    # ci.yml's rust job: the step that names the base, then what its later steps count from it.
+    step=$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
+      named_step 'Name the base')
+    pr_run "$repo" "$step" "$(run_block <<<"$step")"
+    run -0 pr_run "$repo" '' 'tests/run rust --changed "$RUST_BASE" --list'
+    assert_equal "$label, rust: $output" "$label, rust: $own"
+    # rust-macos.yml: what rust-paths answers, then what rust-macos checks.
+    rm -f "$repo.env"
+    step=$(rust_macos_job rust-paths | named_step 'Ask whether the change reaches a Rust path')
+    pr_run "$repo" "$step" "$(run_block <<<"$step")"
+    assert_equal "$label, rust-paths: $(grep '^reached=' "$repo.output")" "$label, rust-paths: reached=$answer"
+    job=$(rust_macos_job rust-macos)
+    job_env=$(sed '/^    steps:$/,$d' <<<"$job")
+    step=$(named_step 'Name the base' <<<"$job")
+    [[ -z $step ]] || pr_run "$repo" "$job_env"$'\n'"$step" "$(run_block <<<"$step")"
+    command=$(sed -n 's/^        run: \(tests\/run rust --changed .*\)$/\1/p' <<<"$job")
+    run -0 pr_run "$repo" "$job_env" "$command --list"
+    assert_equal "$label, rust-macos: $output" "$label, rust-macos: $own"
+  done <<'CASES'
+docs||no
+code|crates/own/lib.rs|yes
+CASES
+}
+
+# Only the data job takes a pull request's base.sha: the ranges it starts there end at the pull
+# request's head, not at the merge commit a job checks out.
+@test "no job diffs a pull request's merge commit from pull_request.base.sha, which lags it: only the data job takes it" {
+  local uses
+  uses=$(awk '
+    FNR == 1 { jobs = 0; job = "-" }
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [A-Za-z0-9_-]+:$/ { job = substr($1, 1, length($1) - 1) }
+    !/^ *#/ && /pull_request\.base\.sha/ { n = split(FILENAME, part, "/"); print part[n] " " job }
+  ' "$REPO_ROOT"/.github/workflows/*.yml | sort -u)
+  assert_equal "$uses" 'ci.yml data'
 }
 
 # rust-macos has a run of its own with a conclusion, whatever rust-paths concluded: only a cancel
@@ -3827,13 +3961,13 @@ CASES
   grep -qx '    runs-on: ubuntu-24.04' <<<"$paths"
   grep -qx '    timeout-minutes: 5' <<<"$paths"
   grep -qxF '      reached: ${{ steps.paths.outputs.reached }}' <<<"$paths"
+  grep -qxF '      base: ${{ steps.paths.outputs.base }}' <<<"$paths"
   grep -qxF '        id: paths' <<<"$paths"
   # The checkout has the whole history, for the base, and keeps no credential.
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$paths"
   grep -qxF '          fetch-depth: 0' <<<"$paths"
   grep -qxF '          persist-credentials: false' <<<"$paths"
   grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$paths"
-  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$paths"
   grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$paths"
   job=$(rust_macos_job rust-macos)
   grep -qxF '    needs: rust-paths' <<<"$job"
@@ -3842,7 +3976,7 @@ CASES
     "    runs-on: \${{ needs.rust-paths.outputs.reached == 'no' && 'ubuntu-24.04' || 'macos-15' }}"
 }
 
-@test "on an answer of no, rust-macos runs only the step that says no Rust path changed since the base, a pull request's or a trial commit's" {
+@test "on an answer of no, rust-macos runs only the step that says no Rust path changed since the base rust-paths names" {
   local job conditions step
   job=$(rust_macos_job rust-macos)
   # Each step's if:, in order: the first runs on no alone, and every other is skipped on it.
@@ -3856,13 +3990,10 @@ CASES
     echo "a step of rust-macos runs on an answer of no" >&2
     return 1
   fi
-  grep -qxF '      BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$job"
-  grep -qxF '      QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$job"
-  step=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '/^      - / { n++ } n == 1' | run_block)
-  run -0 env BASE_SHA=aaa111 QUEUE_BASE_SHA= bash -e -c "$step"
+  step=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '/^      - / { n++ } n == 1')
+  grep -qxF '          BASE: ${{ needs.rust-paths.outputs.base }}' <<<"$step"
+  run -0 env BASE=aaa111 bash -e -c "$(run_block <<<"$step")"
   assert_equal "$output" 'no Rust path changed since aaa111: nothing to check on macOS'
-  run -0 env BASE_SHA= QUEUE_BASE_SHA=bbb222 bash -e -c "$step"
-  assert_equal "$output" 'no Rust path changed since bbb222: nothing to check on macOS'
 }
 
 # The macOS Rust job runs the rust job's check, on a pull request or a trial commit only what
@@ -3894,9 +4025,14 @@ CASES
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
+  # It names the base by the rust job's own step, under a condition of its own.
+  assert_equal "$(named_step 'Name the base' <<<"$block" | sed '1,2d')" \
+    "$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
+      grep -v '^ *#' | named_step 'Name the base' | sed '1,2d')"
   assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
-        run: tests/run rust --changed \"\${BASE_SHA:-\$QUEUE_BASE_SHA}\"
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed \"\$RUST_BASE\"
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   # No cache action and no sccache, as the Linux job.
@@ -4839,7 +4975,7 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they wait for memory alone, as a test run; three
+# end-to-end run, would cost more than they do, so they wait for room alone, as a test run; three
 # or more wait for the lock, which names the run it holds for.
 @test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, and runs one or two as a test run" {
   local copy=$BATS_TEST_TMPDIR/copy call
