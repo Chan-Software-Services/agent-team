@@ -80,9 +80,10 @@ What the shards and the `shellcheck`, `toolkits` and `rust` jobs check rests on 
 | By hand on a branch, as `team-ci-run` starts it | the merge base with `origin/dev` | those the change reaches | when a Rust path changed | when a lease path changed |
 | By hand with the input `whole`, or level with `dev` | none | all | always | always |
 | Pull request to `main` | none | all | always | always |
-| Merge queue's trial commit | none, but the queue's for the workspace | all | when a Rust path changed since the queue's base | always |
+| Merge queue's trial commit | none, but the queue's for the workspace | all | the tests always, the rest when a Rust path changed since the queue's base | always |
 
-So a check that the picking leaves out still stops a change at the merge queue, and `gh workflow run ci.yml --ref <branch> -f whole=true` runs every one on a branch before that.
+So a bats file, script or toolkit test that the picking leaves out still stops a change at the merge queue, and so does a crate's test; the Rust workspace's other checks run there only when a Rust path changed.
+`gh workflow run ci.yml --ref <branch> -f whole=true` runs every one on a branch before that.
 No input but `clock-base`, `future-clock`'s, narrows what a run checks, and every job starts on every event, since the picking is in its steps and never in the job's own `if:`.
 With a base, `shard-plan` makes the shards' list first (`tests/run bats --changed <base> --list`), prints its count and its files, and hands it to the shards as `selected.txt` in the `timings` artifact, beside `timings.tsv`, so a rerun shard runs by the list its run's others did.
 Each shard then runs its share of the listed files (`tests/run bats --shard <k>/<n> --files <list>`), and when the list cannot be made `shard-plan` fails, and `test` with it.
