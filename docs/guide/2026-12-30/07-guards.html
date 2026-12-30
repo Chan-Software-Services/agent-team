@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>Guards and secrets - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html" aria-current="page">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html">Room and allowance</a></li>
+<li><a href="10-rust-core.html">The Rust core</a></li>
+<li><a href="11-toolkits.html">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="guards">
+<details open>
+<summary><h2>Guard hooks</h2></summary>
+<p class="lead">A guard reads a tool call before it runs and refuses a forbidden one, and a guard that cannot decide refuses too.</p>
+<p>A <strong>guard</strong> is a check run before a tool call or a git operation, which can refuse it. <cite>CONTEXT.md:171-172</cite></p>
+<p>Guards and deny rules are a speed bump that catches a mistake early and says why, never the boundary: what a session can reach is what its confinement lets it reach. <cite>docs/adr/0007-confinement-is-the-boundary.md:15-16</cite></p>
+<p><code>command-guard</code> is a hook on the Bash tool of a worker, of the assistant and of a gate's agents. It refuses a guarded thing that a command runs, never one that is only named inside an argument, a commit message, a search or a file's text. <cite>bin/hooks/command-guard:2-5</cite></p>
+<p>A command that needs a closer look is decided by one rule table, run once on the hook's input, which walks each simple command the call runs: past its wrappers, and into the strings that its shells and such words as <code>eval</code> run. <cite>bin/hooks/command-guard:39-42</cite></p>
+<p>The reader of the command's text also adds what a command hands to another shell, as the string after a shell's <code>-c</code> and a here-string of a command piped into a shell. <cite>bin/lib/command_text.py:53-58</cite></p>
+<p>The table's rows are tried in order, and the first refusal ends the walk with its rule, its reason and, where the row has one, its allowed way. <cite>bin/lib/command_rules.py:22-30</cite></p>
+<p>The guard fails closed: when the rule table ends with an error, the call is refused. <cite>bin/hooks/command-guard:98-101</cite></p>
+<p>A refusal that names an allowed way tells a builder, planner, reviewer, ops or topic session to report it and go on only by that way, and tells any other session not to reach the thing another way. <cite>bin/hooks/command-guard:129-139</cite></p>
+<p>A library gives the shell guards that use it one way out: an exit that is neither a pass nor a refusal is printed as a failure before the guard could decide, and ends as a refusal, so the call is blocked. <cite>bin/lib/guard.sh:1-3</cite> <cite>bin/lib/guard.sh:24-32</cite></p>
+<p>A gate's OpenCode agents meet the same <code>command-guard</code> through a plugin that runs it before each of their shell calls, as a hook does on a Claude gate. <cite>bin/lib/opencode-guard/server.js:1-2</cite></p>
+</details>
+</section>
+<section id="file-guards">
+<details open>
+<summary><h2>Guards on files and records</h2></summary>
+<p class="lead">Other hooks keep a session that only plans or reviews to its scratch files, and keep each session to its own records.</p>
+<p><code>scratch-only-edits</code> is a hook for planners, topic sessions and reviewers: they write files inside the worktree's <code>.scratch/</code> directory, and a planner or a topic session also inside the task directory of its task's other worktrees. <cite>bin/hooks/scratch-only-edits:2-4</cite></p>
+<p>A call of a file tool is judged by its path with its symlinks resolved, so a write is refused when the file, or a directory between the worktree and it, is a link. <cite>bin/hooks/scratch-only-edits:37-40</cite></p>
+<p>A shell command's write may also land under the temporary directories, and on such targets as <code>/dev/null</code>. <cite>bin/hooks/scratch-only-edits:266-269</cite></p>
+<p>The hook does not claim to see a program that writes files itself, as <code>mv</code>, <code>git</code> or an interpreter does, nor text run as shell code: it is a speed bump for the plain shell write, never a guarantee. <cite>bin/hooks/scratch-only-edits:286-297</cite></p>
+<p><code>session-records-guard</code> is a hook on the Read, Grep, Glob and Bash of the worker roles: of the session records Claude Code keeps, a session reaches its own and is refused another session's. One table lists the places those records are kept in. <cite>bin/hooks/session-records-guard:2-3</cite> <cite>bin/hooks/session-records-guard:8-9</cite></p>
+<p>Of its own records a session is refused its subagents' transcripts, since a worker's read of one has waited on a permission prompt that no worker can answer. A subagent's result comes back as the Agent tool's result or its completion notice. <cite>bin/hooks/session-records-guard:56-62</cite></p>
+<p>Each denial that auto mode makes in a worker's session is logged as one event in the ledger, so the retro reads the denials there. The tool's input never reaches the ledger, since a denied command can carry a secret. <cite>bin/hooks/denial-log:2-3</cite> <cite>bin/hooks/denial-log:11-12</cite></p>
+</details>
+</section>
+<section id="denied">
+<details open>
+<summary><h2>When a session is denied</h2></summary>
+<p class="lead">A call refused for its form may be made once more in a form the guards can read, and the worker reports that it did.</p>
+<p>A <strong>standing way</strong> is the same act, refused in one form, taken in a form the guards read structurally. Daniel approved each in advance in the denials procedure, and a worker takes it once and reports it. <cite>CONTEXT.md:177-179</cite></p>
+<p>A standing way lifts no guard: the second call meets the deny rules and the hooks that hold the tool it uses. It answers a refusal of a call's form, never of its act. <cite>sops/denials.md:4-6</cite></p>
+<p>The procedure applies when a permission rule, auto mode's safety check or one of the guard hooks refused a Bash call and named no allowed way, and only to the first refusal. A refusal by the kernel is never covered, since it means a write outside the write set. <cite>sops/denials.md:13-18</cite></p>
+<p>The <strong>write set</strong> is the paths a session may write, by its role within its task, which its confinement and the file tools' check both hold. <cite>CONTEXT.md:174-175</cite></p>
+<p>The ways are taken in the procedure's order, each once. Among them: a file change is made again with the file tools, one file a call; a read with the read tools or one plain call for each read; a commit as an add and a commit, each a call of its own; and a test or a build as a call of its own. <cite>sops/denials.md:33-38</cite></p>
+<p>A guard that ran out of time judged nothing, so that is no refusal: the worker makes the same call once more, and a second timeout is a blocked report. <cite>sops/denials.md:28-29</cite></p>
+<p>The procedure lists what stays a blocked report whatever the form. Among these are a call that kills or deletes anything, one that reads or writes a secret, one that touches production or merges, approves or answers anything, and one that writes outside the write set. <cite>sops/denials.md:46-55</cite></p>
+<p>The worker reports the way it took, with the refusal's source and words. A second call refused again is a blocked report with both refusals, and no further way. <cite>sops/denials.md:67-68</cite></p>
+</details>
+</section>
+<section id="fence-guard">
+<details open>
+<summary><h2>The guard in Rust</h2></summary>
+<p class="lead">One guard is Rust: it holds a session's calls to the lease, and it does not replace the hooks that read commands for forbidden acts.</p>
+<p>The guards' library is a crate that depends on the model alone beside a JSON reader: it holds the reading of a hook's input, a fast path, the checks over a lease verdict and the refusal's words. The <code>team</code> program holds its world, the reads of the local records and the run of the command reader, and runs it as <code>team guard fence</code>, which the settings' hooks call. <cite>docs/adr/0016-team-guard-is-a-library-run-as-team-guard.md:16-17</cite></p>
+<p>So a guard's logic is tested in the library with no reads or writes, and its world in the program. <cite>docs/adr/0016-team-guard-is-a-library-run-as-team-guard.md:22</cite></p>
+<p>The fence decides from this machine's own records of the lease: the lease as it was last read here, the last probe, and the marks that say the machine is fenced or offline. <cite>crates/team-guard/src/lib.rs:37-48</cite></p>
+<p>A call of a Discord tool is judged as a post through the door, and a call of another tool but Bash passes at once. <cite>crates/team-guard/src/lib.rs:213-218</cite></p>
+<p>For a Bash call it does not pass at once, the fence runs a reader in Python once, which prints the classes of the commands the call runs, one a line, and then a last line when it ends well; the fence decides by those lines. <cite>bin/lib/fence_rules.py:2-8</cite></p>
+<p>The classes are the acts the lease holds: among them a push, a call to GitHub, a write to the team's records, a post, an answer and a wait. <cite>crates/team-guard/src/lib.rs:19-29</cite></p>
+<p>An input the fence cannot read leaves it undecided, and an undecided call is refused as a refused one is. <cite>crates/team-guard/src/lib.rs:201-212</cite> <cite>crates/team-guard/src/lib.rs:189-194</cite></p>
+<p>Its words tell the session what to do next: a guard that cannot decide refuses, so the session reports it as blocked and does not reach the act another way. <cite>crates/team-guard/src/lib.rs:15-16</cite></p>
+<p>Beside the guard, <code>team hook</code> holds hooks that refuse nothing: a search reminder that only writes a line into the session, and the consultant's hook, which sends a finished consult to <code>teamd</code>. <cite>crates/team-cli/src/hook.rs:48-57</cite> <cite>LAYOUT.md:152</cite></p>
+<p>The model's rules are kept in a registry: each rule has an id, a sentence, the decisions of the design it carries, its home in the code and its test, and <code>team check</code> refuses a rule whose home or test does not exist. <cite>crates/team-model/rules/authority.toml:1-5</cite></p>
+</details>
+</section>
+<section id="guard-tests">
+<details open>
+<summary><h2>Changing and testing a guard</h2></summary>
+<p class="lead">A change to a guard is reviewed for what it now lets through, and the guards are run on calls they must allow and on calls they must refuse.</p>
+<p>For a change that touches a guarded area, the review holds a section on guards that says, for each area, what the change lets through that was refused before, who could use it and what still stops them. An answer that is a hole is a finding. <cite>templates/briefs/guards.md:1-2</cite></p>
+<p>One of the guarded areas is the guardrails: the team's own guards on its code repository. <cite>bin/lib/guarded:14-19</cite></p>
+<p>The guard corpus is the acceptance data of the team's guard hooks, written for any implementation of them. <cite>tests/fixtures/guard-corpus/README.md:3-4</cite></p>
+<p>One test runs the hooks of each session's settings on the corpus's allowed calls, each as its settings entry writes it, and a hook must pass each call its matcher takes with nothing on its error stream. The other guard tests hold what a hook refuses; this one fails when a hook starts refusing ordinary work. <cite>tests/guard-corpus.bats:2-8</cite></p>
+<p>Another runs the calls an injected agent would make, for each role a case names, through the hooks that role's settings run on the tool. The hook the case expects must refuse, and each other must pass in silence. <cite>tests/guard-injection.bats:2-8</cite></p>
+<p>The doctor runs each guard hook that the sessions' settings run on a Bash call on one harmless call. <cite>bin/lib/doctor.d/092-guard-hooks.sh:1-4</cite></p>
+</details>
+</section>
+<section id="deny-rules">
+<details open>
+<summary><h2>Deny rules in settings</h2></summary>
+<p class="lead">A session's settings name the calls it may never make and the hooks that run before the others.</p>
+<p>A worker's settings are the shared worker settings with its role's file laid over them. <cite>bin/team-worker:1210-1225</cite></p>
+<p>The shared settings deny tool calls by pattern, among them a push to the <code>dev</code> branch, <code>sudo</code>, and a headless run of <code>claude</code>. <cite>settings/worker.json:20</cite> <cite>settings/worker.json:41</cite> <cite>settings/worker.json:77</cite> <cite>settings/worker.json:106</cite></p>
+<p>Before a Bash call the same settings run <code>team guard fence</code> and then <code>command-guard</code>, and a hook that fails blocks the call. <cite>settings/worker.json:598-605</cite></p>
+<p>The reviewer's settings put <code>scratch-only-edits</code> before its file tools and its shell. <cite>settings/reviewer.json:3-18</cite></p>
+<p>The ops role's settings put the tools that write to production under the rule that asks before a call. <cite>settings/ops.json:9-13</cite></p>
+</details>
+</section>
+<section id="confinement">
+<details open>
+<summary><h2>Confinement</h2></summary>
+<p class="lead">Confinement has the kernel refuse a write, where a guard would have to read the command that makes it.</p>
+<p><code>confine.py</code> runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its <strong>write set</strong>. <cite>bin/lib/confine.py:2-3</cite></p>
+<p>On Linux it enters a Landlock domain and then runs the command in its place, so the kernel itself refuses, whatever program asks and however the command was spelled, and nothing there reads the command. <cite>bin/lib/confine.py:19-22</cite></p>
+<p>The domain can never be left: a confined command that runs the wrapper again only narrows its own roots. <cite>bin/lib/confine.py:35-36</cite></p>
+<p>A topic, a planner and a reviewer session run write-confined whatever their project's key says. A builder's shell commands run where the kernel refuses a delete or a rename outside the session's roots when its project's registry entry turns that on. <cite>bin/team-worker:202-209</cite></p>
+<p>An ops session, which has no shell, has no confinement of this kind, and the roles' hooks, which are in exec form, run without the prefix. <cite>bin/team-worker:226-228</cite></p>
+<p>The remove-only form does not hold a command that overwrites or truncates a file, since that domain handles no write right. <cite>bin/lib/confine.py:31-34</cite></p>
+<p>Neither form holds a broker outside the domain, which writes for the session wherever it is asked; the rows of <code>command-guard</code> refuse those in its place. <cite>bin/lib/confine.py:102-104</cite></p>
+<p>macOS has no Landlock. There a session's command runs unconfined until a switch file is made, which is done once the drill has passed on that Mac. <cite>bin/lib/confine.py:118-122</cite></p>
+<p>Where the kernel has no Landlock the command runs unconfined and says so, and any other failure to set up the domain never runs the command. <cite>bin/lib/confine.py:172-178</cite></p>
+<p>One attempt of the load check proves that the shell of a write-confined session is refused writes outside its write set by the kernel, whatever program asks. <cite>bin/team-load-check:301-304</cite></p>
+<figure>
+<svg viewBox="0 0 340 310" width="340" height="310" role="img" aria-label="A Bash call passes the guard hooks, then its command runs in the kernel's domain, where a write inside the write set lands.">
+<rect x="100" y="8" width="140" height="30" rx="15"/>
+<text x="170" y="28" text-anchor="middle" font-size="13">a Bash call</text>
+<path d="M170 38V78M166 72L170 78L174 72"/>
+<text x="178" y="62" font-size="11">the worker settings' hooks</text>
+<rect x="70" y="78" width="200" height="46" rx="4"/>
+<text x="170" y="97" text-anchor="middle" font-size="13">the guard hooks:</text>
+<text x="170" y="115" text-anchor="middle" font-size="13">the fence, command-guard</text>
+<path d="M170 124V174M166 168L170 174L174 168"/>
+<text x="178" y="153" font-size="11">not blocked</text>
+<rect x="70" y="174" width="200" height="46" rx="4"/>
+<text x="170" y="193" text-anchor="middle" font-size="13">the kernel's domain, for a topic,</text>
+<text x="170" y="211" text-anchor="middle" font-size="13">planner or reviewer shell</text>
+<path d="M170 220V270M166 264L170 270L174 264"/>
+<text x="178" y="249" font-size="11">a write in the write set</text>
+<rect x="100" y="270" width="140" height="30" rx="15"/>
+<text x="170" y="290" text-anchor="middle" font-size="13">the write lands</text>
+</svg>
+<figcaption>The worker settings run two hooks before a Bash call, the fence and <code>command-guard</code>, each set to block the call when it fails. <cite>settings/worker.json:598-605</cite> <code>command-guard</code> blocks a call that runs a guarded thing. <cite>bin/hooks/command-guard:2-5</cite> A topic, planner or reviewer session's shell commands run where the kernel refuses a write outside the role's write set. <cite>bin/team-worker:202-204</cite></figcaption>
+</figure>
+</details>
+</section>
+<section id="confine-files">
+<details open>
+<summary><h2>What fixes a session's roots</h2></summary>
+<p class="lead">A confined session's roots and shell are fixed at its launch, in files the session itself cannot remove.</p>
+<p><code>confine-session</code> writes a confined session's directory: the file its roots are read from and the program its Claude Code runs as its shell, both fixed at the launch, outside every root. <cite>bin/lib/confine-session:2-3</cite></p>
+<p>That directory is on the machine and never in the team home, since the program is code, and it is where no launch puts a root, so no confined command removes or renames an entry there. <cite>bin/lib/confine-session:37-40</cite></p>
+<p>For a write-confined role it adds the role, its writes and its variables to the session file, which <code>confine.py</code> enters its write domain from. <cite>bin/lib/confine-session:52-54</cite></p>
+<p><code>confine-writes</code> is the write set of each role whose shell runs in the write domain: the rows that name a role are resolved at the session's launch, and the kernel refuses every other write. <cite>bin/lib/confine-writes:1-7</cite></p>
+<p>It is a guarded path, so the post of a merge tells Daniel that a guarded path changed. <cite>bin/lib/confine-writes:8-9</cite></p>
+<p><code>confine-roots</code> lists the roots that every task has on every machine beside its session's own. Where the kernel holds writes, a write-confined session gets none of them, since its write set is the whole of what it may change. <cite>bin/lib/confine-roots:2-8</cite></p>
+<p>No path of the team home or of another worktree may be a root: <code>confine.py</code> refuses to run a command while a line of the file is one. <cite>bin/lib/confine-roots:14-16</cite></p>
+<p><code>confine-shell</code> is a confined session's shell and its shell prefix in one program, which the launch names to Claude Code as both. <cite>bin/lib/confine-shell:2-4</cite></p>
+<p>The prefix form is how Claude Code runs what has no Bash tool's shell: a hook command in shell form, the status line's command and the start of a stdio MCP server. <cite>bin/lib/confine-shell:19-22</cite></p>
+<p>The roots and the shell are the session file's alone, and the program reads no shell or path variable of the environment. <cite>bin/lib/confine-shell:31-32</cite></p>
+<p>The roots of a session come from its file and from <code>confine-roots</code> alone: no variable of the environment names a root, and nothing is asked of the worktree's own files. <cite>bin/lib/confine.py:38-40</cite></p>
+</details>
+</section>
+<section id="scan">
+<details open>
+<summary><h2>The content scan</h2></summary>
+<p class="lead">What the team sends out is scanned first for secrets, the owner's details and a project's real data.</p>
+<p>Each posting script runs the scanner on the exact text it is about to send, before its first call that posts, so that no post carries a secret, one of the owner's details or a registered project's real data. <cite>bin/lib/content-scan:2-4</cite></p>
+<p>Among what refuses a text that does not pass are the post and ask verbs of <code>teamd</code>, the review comment and <code>team-merge</code>, with the body of the pull request it sends back. A notice of <code>teamd</code> is never dropped: a fixed line is posted in its place. <cite>bin/lib/content-scan:4-12</cite></p>
+<p>The checks run in order, the first match refuses and no later check runs, and a message names the check and the id of what matched, never the value. <cite>bin/lib/content-scan:29-31</cite></p>
+<p>The secrets check takes each pattern of <code>content-patterns.json</code> in the file's order; then come the entries of the owner's details file, and then the markers of each registered project. <cite>bin/lib/content-scan:36-40</cite></p>
+<p>The patterns are matched against a post's text once its invisible characters are removed, and a refusal names the pattern's id and never the text. <cite>bin/lib/content-patterns.json:3</cite></p>
+<p>A session of the assistant passes after the secrets check. <cite>bin/lib/content-scan:41-43</cite></p>
+<p>While a values file is missing, unreadable or invalid the scanner refuses every post: an empty list is a choice, and a missing file is never read as empty. <cite>bin/lib/content-scan:47-49</cite></p>
+<p><code>content-scan.sh</code> holds the scanner's checks, which its two fronts source: the posting scripts' scanner and the hook on Discord replies. The doctor's line reads the values files through the same readers, so the two never disagree on a file. <cite>bin/lib/content-scan.sh:1-5</cite></p>
+<p>A front's refusal appends a denied event to the ledger when its task is one the ledger shows open. <cite>bin/lib/content-scan.sh:33-40</cite></p>
+<p><code>data-check</code> is one more scan: it refuses what a change adds that a repository never takes, naming each path and the kind of data and never a value, for the code repository's CI and for the pre-commit hook of the records repository. <cite>bin/lib/data-check:2-4</cite></p>
+<p>For code it refuses an e-mail address outside the fixture domains, an image and a path under a <code>node_modules</code> directory. For records it refuses an e-mail address at a public provider and an image. <cite>bin/lib/data-check:7-11</cite></p>
+</details>
+</section>
+<section id="rows">
+<details open>
+<summary><h2>Rows for kills, deletes and brokers</h2></summary>
+<p class="lead">Some rows of <code>command-guard</code> are kept in files of their own, each for one kind of reach beyond the session.</p>
+<p>The kill rows refuse a kill that reaches what is not the session's own, and each names its allowed way, which <code>command-guard</code> puts in the refusal. <cite>bin/lib/kill_rules.py:1-6</cite></p>
+<p>A literal process id is proven from the process table at the time of the call: a process whose working directory is the worktree or the job's temporary directory, or inside one, passes, and a fact that cannot be read is unproven and refused. The command line of the process is never read. <cite>bin/lib/kill_rules.py:35-43</cite></p>
+<p>The delete rows refuse a recursive delete that reaches what is not the worker's own. <cite>bin/lib/delete_rules.py:1</cite></p>
+<p>A recursive delete passes only when every path it deletes resolves strictly inside the worktree or the job's temporary directory, is no kept path and is no repository's git directory. <cite>bin/lib/delete_rules.py:18-21</cite></p>
+<p>The broker row refuses a call that asks a broker outside the session's confinement to write the host. <cite>bin/lib/broker_rules.py:1-2</cite></p>
+<p>The systemd user manager and the Docker daemon run outside a write-confined shell and write wherever they are asked, since connecting to their sockets is no file right the kernel's domain holds. The row names no allowed way, so its refusal blocks. <cite>bin/lib/broker_rules.py:6-10</cite></p>
+<p><code>session_records.py</code> is the table and the rule of <code>session-records-guard</code>: whether a worker's call reaches another session's records. The hook runs it once for each call its matcher takes and refuses the call when it prints a line. <cite>bin/lib/session_records.py:2-8</cite></p>
+</details>
+</section>
+<section id="confined-reads">
+<details open>
+<summary><h2>What a confined session reads</h2></summary>
+<p class="lead">One page tells a write-confined session what holds its writes and what does not.</p>
+<p>A topic, a planner or a reviewer session reads the page on confinement when a write is refused, by the kernel or by <code>command-guard</code>, and before it runs anything that writes outside its task directory. <cite>sops/confinement.md:3-4</cite></p>
+<p>The page gives each role's write set: a topic session's holds its task directory and its temporary directories among others, and a planner's and a reviewer's hold the worktree too. <cite>sops/confinement.md:15-17</cite></p>
+<p>A worktree that the task opens after the session's launch is outside its set until the session is launched again, and the file tools are held by the scratch hook, not by the kernel. <cite>sops/confinement.md:20-21</cite></p>
+</details>
+</section>
+<section id="account">
+<details open>
+<summary><h2>The team account</h2></summary>
+<p class="lead">The team runs in an account of its own, so what a session can reach is what that account holds.</p>
+<p>The team runs in an OS account of its own on each host, the <strong>team account</strong>, never in a person's. It has no administrator right and no way into another person's home. <cite>sops/own-user.md:3-4</cite></p>
+<p>On Linux it runs a Docker of its own with no root behind it, since a member of the <code>docker</code> group is root's equal. <cite>sops/own-user.md:17</cite></p>
+<p><code>own-user</code> is the rule that the doctor's line and an attempt of the load check ask: whether the team has an OS account of its own. <cite>bin/lib/own-user:2-3</cite></p>
+<p>Its check names each breach, among them administering the machine, membership of a group that is root's equal, write access to a Docker socket that another account owns, and read access to another person's home. <cite>bin/lib/own-user:9-15</cite></p>
+</details>
+</section>
+<section id="secrets">
+<details open>
+<summary><h2>Secrets</h2></summary>
+<p class="lead">A secret is put in place for a session to use, and the scripts that carry it print and log no value.</p>
+<p><code>team-secrets</code> puts a machine's secret files in place from 1Password, and says which are missing, without printing, logging or reading a value. <cite>bin/team-secrets:2-3</cite></p>
+<p>A record in the team home lists every secret file the team needs and never a value: each entry holds a reference to the secret in 1Password. <cite>bin/team-secrets:5-8</cite></p>
+<p>Restoring and saving run only at a terminal, so they refuse in an agent's Bash tool before any call of 1Password, and they need Daniel's approval. <cite>bin/team-secrets:51-55</cite></p>
+<p>On a headless host the team never signs in to 1Password: Daniel does, in their own account, and only what they approve crosses over. <cite>sops/own-user.md:20</cite></p>
+<p><code>op-ask</code> asks the approver, on a host with no 1Password app, for what a production read and a restore of the secrets need. <cite>bin/lib/op-ask:2-3</cite></p>
+<p>It prints the values it was given, or with a flag writes each into a file that is already there, byte for byte; when any is not had it prints nothing and says why. <cite>bin/lib/op-ask:13-19</cite></p>
+<p><code>team-op-approve</code> is the approver. Daniel runs it in their own account; it shows each request of the team's account and reads nothing until Daniel types yes, and only the values asked for cross over. <cite>bin/team-op-approve:7-10</cite></p>
+<p>It is one file of Python's standard library alone, since Daniel's account runs a copy of it with no checkout of the team's code beside it. <cite>bin/team-op-approve:15-16</cite></p>
+<p>The launcher of the production read toolkit reads its reference, signs out, and starts the database's MCP server in the same process. <cite>toolkits/prod-read/README.md:37</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>
