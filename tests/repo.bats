@@ -3461,10 +3461,10 @@ installs_comment_check() {
 }
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
-# commit only what reaches a Rust path since the base the data job reads its range from, so it
-# reports on every PR and skips that check on any other, and by hand the whole workspace; its
-# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
-# and its comment-check is installed by the lock's own command.
+# commit only what reaches a Rust path since its base (a pull request's merge commit's first parent,
+# or the merge group's base), so it reports on every PR and skips that check on any other, and by
+# hand the whole workspace; its cargo-nextest and cargo-deny are tools.lock's pins, each archive
+# checked by the lock's SHA-256, and its comment-check is installed by the lock's own command.
 @test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
@@ -3490,12 +3490,14 @@ installs_comment_check() {
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$ci" "$block" arch x86_64
-  # The toolchain rust-toolchain.toml pins, then the base as the data job names its range, then
-  # the check: --changed on a pull request and a trial commit, whole by hand.
+  # The toolchain rust-toolchain.toml pins, then the base, on a pull request the merge commit's
+  # first parent, then the check: --changed on a pull request and a trial commit, whole by hand.
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$block"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$block"
   grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
-  grep -qxF '          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"' <<<"$block"
+  grep -qxF '          base=$QUEUE_BASE_SHA' <<<"$block"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$block"
+  grep -qxF '          echo "RUST_BASE=$base" >>"$GITHUB_ENV"' <<<"$block"
   assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: github.event_name != 'workflow_dispatch'
         if: github.event_name != 'workflow_dispatch'
@@ -3758,14 +3760,16 @@ run_block() {
 }
 
 # Run the rust-paths job's one run: | script, as GitHub runs a run: step (bash -e), in a checkout
-# whose tests/run is a stand-in that logs its arguments to asked, prints <list> and exits <exit>:
-# rust_paths_step <event> <pull request's base> <trial commit's base> <list> <exit>
+# whose tests/run is a stand-in that logs its arguments to asked, prints <list> and exits <exit>,
+# and whose git is a stand-in that names aaa111 as the merge commit's first parent:
+# rust_paths_step <event> <trial commit's base> <list> <exit>
 rust_paths_step() {
-  local head=$BATS_TEST_TMPDIR/head
+  local head=$BATS_TEST_TMPDIR/head step
   rm -rf "${head:?}"
   mkdir -p "$head/tests"
-  rust_macos_job rust-paths | run_block >"$head/step.sh"
-  [[ -s $head/step.sh ]] || { echo "rust-paths has no run: | step" >&2; return 1; }
+  step=$(rust_macos_job rust-paths | run_block)
+  [[ -n $step ]] || { echo "rust-paths has no run: | step" >&2; return 1; }
+  printf '%s\n' 'git() { [[ $* == "rev-parse HEAD^1" ]] && echo aaa111; }' "$step" >"$head/step.sh"
   cat >"$head/tests/run" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>asked
@@ -3775,29 +3779,128 @@ EOF
   chmod +x "$head/tests/run"
   : >"$head/asked"
   : >"$head/output"
-  run env EVENT="$1" BASE_SHA="$2" QUEUE_BASE_SHA="$3" STAND_IN_LIST="$4" STAND_IN_EXIT="$5" \
+  run env EVENT="$1" QUEUE_BASE_SHA="$2" STAND_IN_LIST="$3" STAND_IN_EXIT="$4" \
     GITHUB_OUTPUT="$head/output" bash -c 'cd "$1" && bash -e step.sh' _ "$head"
 }
 
 @test "rust-paths answers no only when tests/run lists no Rust path since the base, a pull request's or a trial commit's, and yes by hand" {
-  local head=$BATS_TEST_TMPDIR/head label event pull queue list answer asked
-  while IFS='|' read -r label event pull queue list answer asked; do
-    rust_paths_step "$event" "$pull" "$queue" "$list" 0
-    assert_equal "$label: $status $(<"$head/output")" "$label: 0 reached=$answer"
+  local head=$BATS_TEST_TMPDIR/head label event queue list base answer asked
+  while IFS='|' read -r label event queue list base answer asked; do
+    rust_paths_step "$event" "$queue" "$list" 0
+    assert_equal "$label: $status $(paste -sd' ' "$head/output")" "$label: 0 base=$base reached=$answer"
     assert_equal "$label: $(<"$head/asked")" "$label: $asked"
   done <<'CASES'
-a pull request that changes a Rust path|pull_request|aaa111||crates/team/src/main.rs|yes|rust --changed aaa111 --list
-a pull request that changes none|pull_request|aaa111|||no|rust --changed aaa111 --list
-a trial commit that changes a Rust path|merge_group||bbb222|Cargo.lock|yes|rust --changed bbb222 --list
-a trial commit that changes none|merge_group||bbb222||no|rust --changed bbb222 --list
+a pull request that changes a Rust path|pull_request||crates/team/src/main.rs|aaa111|yes|rust --changed aaa111 --list
+a pull request that changes none|pull_request|||aaa111|no|rust --changed aaa111 --list
+a trial commit that changes a Rust path|merge_group|bbb222|Cargo.lock|bbb222|yes|rust --changed bbb222 --list
+a trial commit that changes none|merge_group|bbb222||bbb222|no|rust --changed bbb222 --list
 by hand|workflow_dispatch||||yes|
 CASES
 }
 
 @test "rust-paths fails and answers nothing when tests/run cannot list the paths" {
-  rust_paths_step pull_request aaa111 '' '' 1
+  rust_paths_step pull_request '' '' 1
   assert_equal "$((status != 0))" 1
   assert_equal "$(<"$BATS_TEST_TMPDIR/head/output")" ''
+}
+
+# A checkout at <dir> with this checkout's bin/ and tests/run, for a pull request that is behind its
+# base: dev's last commit, which neither docs nor code holds, changes a Rust path, and the commit
+# before it, tagged pushed, is the base as it was when each of the two was pushed. The branch docs
+# changes no Rust path, and code changes one.
+lagging_checkout() {
+  local dir=$1 branch path
+  mkdir -p "$dir/tests" "$dir/crates/own" "$dir/crates/later"
+  copy_bin "$dir/bin"
+  link_shared tests-run "$REPO_ROOT/tests/run" "$dir/tests/run"
+  git -C "${dir:?}" init -q -b dev
+  git -C "${dir:?}" add -A
+  git -C "${dir:?}" commit -qm base
+  git -C "${dir:?}" tag pushed
+  for branch in docs:README.md code:crates/own/lib.rs; do
+    path=${branch#*:}
+    git -C "${dir:?}" checkout -qb "${branch%:*}" pushed
+    echo change >"$dir/$path"
+    git -C "${dir:?}" add "$path"
+    git -C "${dir:?}" commit -qm "change $path"
+  done
+  git -C "${dir:?}" checkout -q dev
+  mkdir -p "$dir/crates/later"
+  echo change >"$dir/crates/later/lib.rs"
+  git -C "${dir:?}" add crates/later/lib.rs
+  git -C "${dir:?}" commit -qm later
+}
+
+# Run <command> in <checkout>, bash -e as GitHub runs a step, with the env: entries of the workflow
+# lines <lines> that take an expression, each filled as for a pull request's run: its base.sha the
+# tag pushed. Each NAME=value in the checkout's GITHUB_ENV file is set too:
+# pr_run <checkout> <lines> <command>
+pr_run() {
+  local name expr value vars=() set_by_steps=()
+  while read -r name expr; do
+    case $expr in
+      github.event_name) value=pull_request ;;
+      github.event.pull_request.base.sha) value=$(git -C "${1:?}" rev-parse pushed) ;;
+      github.event.merge_group.base_sha) value='' ;;
+      *) echo "no value for \${{ $expr }}" >&2; return 1 ;;
+    esac
+    vars+=("$name=$value")
+  done < <(sed -n 's/^ *\([A-Z_]*\): \${{ \(.*\) }}$/\1 \2/p' <<<"$2")
+  [[ ! -e $1.env ]] || mapfile -t set_by_steps <"$1.env"
+  (cd "$1" && env "${vars[@]}" "${set_by_steps[@]}" GITHUB_ENV="$1.env" GITHUB_OUTPUT="$1.output" bash -e -c "$3")
+}
+
+# The lines of one named step among a job's lines on stdin, none when it has no such step:
+# named_step <name>
+named_step() {
+  awk -v name="      - name: $1" '/^      - / { in_step = ($0 == name) } in_step'
+}
+
+# GitHub checks out a pull request as the merge of its head into the base as it is now, while
+# base.sha is the base when it was last pushed: a job that diffs from base.sha counts what other
+# pull requests merged since as this one's.
+@test "on a pull request behind its base, each Rust job counts the paths the pull request changes and none of the base's later commits" {
+  local repo=$BATS_TEST_TMPDIR/pr label own answer step job job_env command
+  lagging_checkout "$repo"
+  while IFS='|' read -r label own answer; do
+    git -C "${repo:?}" checkout -q --detach dev
+    git -C "${repo:?}" merge -q --no-ff -m merge "$label"
+    rm -f "$repo.env" "$repo.output"
+    # ci.yml's rust job: the step that names the base, then what its later steps count from it.
+    step=$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
+      named_step 'Name the base')
+    pr_run "$repo" "$step" "$(run_block <<<"$step")"
+    run -0 pr_run "$repo" '' 'tests/run rust --changed "$RUST_BASE" --list'
+    assert_equal "$label, rust: $output" "$label, rust: $own"
+    # rust-macos.yml: what rust-paths answers, then what rust-macos checks.
+    rm -f "$repo.env"
+    step=$(rust_macos_job rust-paths | named_step 'Ask whether the change reaches a Rust path')
+    pr_run "$repo" "$step" "$(run_block <<<"$step")"
+    assert_equal "$label, rust-paths: $(grep '^reached=' "$repo.output")" "$label, rust-paths: reached=$answer"
+    job=$(rust_macos_job rust-macos)
+    job_env=$(sed '/^    steps:$/,$d' <<<"$job")
+    step=$(named_step 'Name the base' <<<"$job")
+    [[ -z $step ]] || pr_run "$repo" "$job_env"$'\n'"$step" "$(run_block <<<"$step")"
+    command=$(sed -n 's/^        run: \(tests\/run rust --changed .*\)$/\1/p' <<<"$job")
+    run -0 pr_run "$repo" "$job_env" "$command --list"
+    assert_equal "$label, rust-macos: $output" "$label, rust-macos: $own"
+  done <<'CASES'
+docs||no
+code|crates/own/lib.rs|yes
+CASES
+}
+
+# Only the data job takes a pull request's base.sha: the ranges it starts there end at the pull
+# request's head, not at the merge commit a job checks out.
+@test "no job diffs a pull request's merge commit from pull_request.base.sha, which lags it: only the data job takes it" {
+  local uses
+  uses=$(awk '
+    FNR == 1 { jobs = 0; job = "-" }
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [A-Za-z0-9_-]+:$/ { job = substr($1, 1, length($1) - 1) }
+    !/^ *#/ && /pull_request\.base\.sha/ { n = split(FILENAME, part, "/"); print part[n] " " job }
+  ' "$REPO_ROOT"/.github/workflows/*.yml | sort -u)
+  assert_equal "$uses" 'ci.yml data'
 }
 
 # rust-macos has a run of its own with a conclusion, whatever rust-paths concluded: only a cancel
@@ -3809,13 +3912,13 @@ CASES
   grep -qx '    runs-on: ubuntu-24.04' <<<"$paths"
   grep -qx '    timeout-minutes: 5' <<<"$paths"
   grep -qxF '      reached: ${{ steps.paths.outputs.reached }}' <<<"$paths"
+  grep -qxF '      base: ${{ steps.paths.outputs.base }}' <<<"$paths"
   grep -qxF '        id: paths' <<<"$paths"
   # The checkout has the whole history, for the base, and keeps no credential.
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$paths"
   grep -qxF '          fetch-depth: 0' <<<"$paths"
   grep -qxF '          persist-credentials: false' <<<"$paths"
   grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$paths"
-  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$paths"
   grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$paths"
   job=$(rust_macos_job rust-macos)
   grep -qxF '    needs: rust-paths' <<<"$job"
@@ -3824,7 +3927,7 @@ CASES
     "    runs-on: \${{ needs.rust-paths.outputs.reached == 'no' && 'ubuntu-24.04' || 'macos-15' }}"
 }
 
-@test "on an answer of no, rust-macos runs only the step that says no Rust path changed since the base, a pull request's or a trial commit's" {
+@test "on an answer of no, rust-macos runs only the step that says no Rust path changed since the base rust-paths names" {
   local job conditions step
   job=$(rust_macos_job rust-macos)
   # Each step's if:, in order: the first runs on no alone, and every other is skipped on it.
@@ -3838,13 +3941,10 @@ CASES
     echo "a step of rust-macos runs on an answer of no" >&2
     return 1
   fi
-  grep -qxF '      BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$job"
-  grep -qxF '      QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$job"
-  step=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '/^      - / { n++ } n == 1' | run_block)
-  run -0 env BASE_SHA=aaa111 QUEUE_BASE_SHA= bash -e -c "$step"
+  step=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '/^      - / { n++ } n == 1')
+  grep -qxF '          BASE: ${{ needs.rust-paths.outputs.base }}' <<<"$step"
+  run -0 env BASE=aaa111 bash -e -c "$(run_block <<<"$step")"
   assert_equal "$output" 'no Rust path changed since aaa111: nothing to check on macOS'
-  run -0 env BASE_SHA= QUEUE_BASE_SHA=bbb222 bash -e -c "$step"
-  assert_equal "$output" 'no Rust path changed since bbb222: nothing to check on macOS'
 }
 
 # The macOS Rust job runs the rust job's check, on a pull request or a trial commit only what
@@ -3876,9 +3976,14 @@ CASES
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
+  # It names the base by the rust job's own step, under a condition of its own.
+  assert_equal "$(named_step 'Name the base' <<<"$block" | sed '1,2d')" \
+    "$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
+      grep -v '^ *#' | named_step 'Name the base' | sed '1,2d')"
   assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
-        run: tests/run rust --changed \"\${BASE_SHA:-\$QUEUE_BASE_SHA}\"
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed \"\$RUST_BASE\"
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   # No cache action and no sccache, as the Linux job.
