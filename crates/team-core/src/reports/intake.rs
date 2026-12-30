@@ -1,18 +1,19 @@
-use serde_json::{Map, Value};
+use serde_json::Value;
 use team_harness::listing::SessionListing;
-use team_model::contract;
 use team_model::error::Error;
-use team_model::ids::TaskId;
+use team_model::event::{NewEvent, ReportStamp, Reported};
+use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
 use team_model::session::{SessionLife, SessionRef, TaskSession};
 
 use super::reviewer;
 use super::{Context, Sender, Unlogged, events, wrong_sender};
+use crate::ledger;
 use crate::sessions::listing_is;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Handling {
-    Append(Vec<Value>),
+    Append(Vec<Reported>),
     Review(Box<Review>),
     Refused(Verdict),
 }
@@ -169,34 +170,15 @@ pub fn handle(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stamp<'a> {
-    pub id: &'a str,
-    pub kind: &'a str,
-    pub session: &'a str,
-}
-
-#[must_use]
-pub fn event_line(event: &Value, stamp: &Stamp<'_>, ts: &str) -> String {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), Value::from(ts));
-    if let Some(fields) = event.as_object() {
-        line.extend(
-            fields
-                .iter()
-                .filter(|(key, _)| {
-                    key.as_str() != "ts"
-                        && !contract::REPORT_FIELDS.iter().any(|(name, _)| name == key)
-                })
-                .map(|(key, value)| (key.clone(), value.clone())),
-        );
+pub fn stamped(
+    reported: Reported,
+    ts: &Ts,
+    task: &TaskId,
+    stamp: &ReportStamp,
+    writer: &str,
+) -> Result<NewEvent, Error> {
+    match reported {
+        Reported::Typed(event) => Ok(event.stamped(ts, task, stamp)),
+        Reported::Gate(pairs) => ledger::read_value(pairs.given(ts, task, stamp), writer),
     }
-    for (name, value) in [
-        (contract::REPORT_ID_FIELD.0, stamp.id),
-        (contract::REPORT_KIND_FIELD.0, stamp.kind),
-        (contract::REPORT_SESSION_FIELD.0, stamp.session),
-    ] {
-        line.insert(name.to_owned(), Value::from(value));
-    }
-    Value::Object(line).to_string()
 }
