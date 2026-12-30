@@ -192,7 +192,6 @@
 <p class="lead">A post to Daniel goes through <code>teamd</code>, which checks who sends it, scans it, and hands it to the door as a job.</p>
 <p>A post names its place: a task's thread, the coordinator's or the assistant's channel, or a task's interview. <cite>bin/team:10-12</cite></p>
 <p><code>teamd</code> sorts a post by its sender: it works out whether a worker sends it and to which interview, and a worker posts no release line. <cite>crates/teamd/src/posts.rs:61-70</cite></p>
-<p>A send is refused on a machine that does not hold the lease, and after that its text and attachments are copied aside, before its later checks. <cite>crates/teamd/src/posts.rs:166-172</cite></p>
 <p>A worker's post passes the post checks, and then the text and the attachments' names of a send pass the content scan. <cite>crates/teamd/src/posts.rs:170-183</cite></p>
 <p><code>teamd</code> claims the post as an effect under a key before the door gets the job, and a post already sent under that key is answered with the messages it made. <cite>crates/teamd/src/posts.rs:184-195</cite></p>
 <p>The coordinator and the assistant can also reply through the Discord plugin itself, and a hook scans the text and files of such a reply or edit with the content scanner's checks and blocks what fails. <cite>bin/hooks/reply-scan:2-5</cite></p>
