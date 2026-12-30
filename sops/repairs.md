@@ -10,7 +10,7 @@ Daniel reads afterwards what broke and what was done.
 `teamd` reads `capacity.json` and `stack.json` in `~/.config/agent-team/` every five minutes, with the heartbeat off too, and keeps the last text that was valid, its good copy.
 It puts a broken file back itself and posts what it did in `#coordinator`; no command does it, for anyone.
 After Daniel answered a change with anything but a plain yes, it goes back to the settings before that change, until they settle it.
-When it cannot (no good copy, a repair that failed, or two repairs in 24 hours), or when a valid file changed, it asks Daniel and writes nothing.
+When it cannot (no good copy, a repair that failed, or two repairs in 24 hours), or when a valid file changed, it asks Daniel and writes nothing more.
 Log their answer with `team answer`, unless `teamd` took it already, and do what it says at once.
 Never close a question `teamd` asked about a setting with `team owe done`: after that, a file still broken gets no question, no repair and no line.
 `teamd` takes the file as theirs on a plain yes to a change, or at its next change within an hour of the answer, and posts what it took; with neither, it asks again after the hour.
