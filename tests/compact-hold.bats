@@ -74,11 +74,14 @@ keep="every promise made to Daniel; and each open task's id with what it waits o
 dropped="no finished task, no merged pull request, no lesson"
 
 stowed_text() {
-  echo "The coordinator stowed at $(clock "$(jq .stowed_at "$record")") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, and each promise made to them. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
+  echo "The coordinator stowed at $(clock "$(jq .stowed_at "$record")") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, each promise made to them, and each wait an open task began since, with the task's id. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file or their ticket in tasks/. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
 }
 
+# unstowed_text <why> [<the last stow's time>]: with no stow time, the text holds no exception.
 unstowed_text() {
-  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep The exception is what an earlier summary carried from before the last stow, which is on disk: name its file or id, leave its text out, and carry over nothing that the ledger, tasks/ or the memory holds: $dropped. Begin the next turn by running the stow skill on what this summary holds."
+  local exception=''
+  [[ -z ${2:-} ]] || exception=" The exception is what an earlier summary carried that you know came before the last stow, at $(date -u -d "@$2" '+%Y-%m-%d %H:%M') UTC (team-stowed), which is on disk: name its file or id, leave its text out, and carry over nothing of it that the ledger, tasks/ or the memory holds: $dropped. Keep word for word whatever you cannot place before that stow."
+  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep$exception Begin the next turn by running the stow skill on what this summary holds."
 }
 
 # summary <epoch seconds> <content> [<jq object of more fields>]: append to the transcript the
@@ -181,6 +184,25 @@ broken() {
   assert_equal "$(logged)" $'held\ntold\nreleased timeout'
 }
 
+@test "an unstowed compaction after a stow leaves out only what is known to come before that stow" {
+  local at
+  auto -2
+  stowed_now
+  auto -0
+  # A stow days old, so only its date says which day its time is of.
+  age '.stowed_at = $now - 200000' '.released_at = $now - 199999'
+  at=$(jq .stowed_at "$record")
+  auto -2
+  tool
+  age '.told_at = $now - 900'
+  auto -0
+  assert_equal "$output" "$(unstowed_text "it was held 15 minutes after the tell" "$at")"
+  reply 300000
+  auto -2
+  auto -0
+  assert_equal "$output" "$(unstowed_text "the conversation reached 300k tokens" "$at")"
+}
+
 @test "a hold whose conversation's last reply read 300k tokens runs with the unstowed instructions" {
   reply 299997
   auto -2
@@ -228,7 +250,7 @@ broken() {
   auto -0
   age '.released_at = .stowed_at + 1'
   manual -0
-  assert_equal "$output" "$(unstowed_text "no stow was recorded")"
+  assert_equal "$output" "$(unstowed_text "no stow was recorded" "$(jq .stowed_at "$record")")"
   assert_equal "$(logged)" $'held\ntold\nstowed\nreleased stowed'
 }
 

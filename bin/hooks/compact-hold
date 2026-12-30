@@ -29,15 +29,18 @@
 # else the unstowed ones. An event with no usable session_id runs with the unstowed ones too.
 # The instructions, its stdout on exit 0, which Claude Code gives the compaction's summary. Both
 # have it name by file or id, and leave the text out of, what came before the last stow (the
-# unstowed ones only what an earlier summary carried from before it), and carry over from that
-# nothing the ledger, tasks/ or the memory holds (no finished task, merged PR or lesson):
+# unstowed ones only what an earlier summary carried that is known to come before it, and nothing
+# in a session with no stow recorded), and carry over from that nothing the ledger, tasks/ or the
+# memory holds (no finished task, merged PR or lesson):
 #   stowed    "The coordinator stowed at <HH:MM> UTC (team-stowed), so the disk holds what came
 #             before then. Copy word for word only what came after the stow: ..." (Daniel's
-#             decisions and answers, and each promise made to them), the whole summary under
-#             20,000 characters
+#             decisions and answers, each promise made to them and each wait an open task began
+#             since), the whole summary under 20,000 characters
 #   unstowed  "The coordinator did not stow before this compaction (<why>). Keep in this summary,
 #             word for word: ..." (every decision and answer of Daniel's, each promise, each open
-#             task's wait, but for what an earlier summary carried from before the last stow)
+#             task's wait) "... The exception is what an earlier summary carried that you know
+#             came before the last stow, at <YYYY-MM-DD HH:MM> UTC (team-stowed), ..." (left out
+#             with no stow recorded; what cannot be placed before that stow is kept)
 #             "... Begin the next turn by running the stow skill on what this summary holds.",
 #             <why> being "it was held 15 minutes after the tell", "the conversation reached 300k
 #             tokens" or "no stow was recorded"
@@ -88,13 +91,18 @@ dropped='no finished task, no merged pull request, no lesson'
 
 # stowed <stowed_at>: the compaction runs after a stow.
 stowed() {
-  echo "The coordinator stowed at $(compact_hold_clock "$1") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, and each promise made to them. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
+  echo "The coordinator stowed at $(compact_hold_clock "$1") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, each promise made to them, and each wait an open task began since, with the task's id. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file or their ticket in tasks/. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
   exit 0
 }
 
-# unstowed <why>: the compaction runs with no stow before it.
+# unstowed <why> [<stowed_at>]: the compaction runs with no stow before it.
 unstowed() {
-  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep The exception is what an earlier summary carried from before the last stow, which is on disk: name its file or id, leave its text out, and carry over nothing that the ledger, tasks/ or the memory holds: $dropped. Begin the next turn by running the stow skill on what this summary holds."
+  local exception='' at
+  if [[ -n ${2:-} ]]; then
+    at=$(date -u -d "@$2" '+%Y-%m-%d %H:%M')
+    exception=" The exception is what an earlier summary carried that you know came before the last stow, at $at UTC (team-stowed), which is on disk: name its file or id, leave its text out, and carry over nothing of it that the ledger, tasks/ or the memory holds: $dropped. Keep word for word whatever you cannot place before that stow."
+  fi
+  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep$exception Begin the next turn by running the stow skill on what this summary holds."
   exit 0
 }
 
@@ -132,9 +140,10 @@ case $name in
   PreCompact)
     [[ -n $session ]] || unstowed "no stow was recorded"
     if [[ $(jq -r '.trigger | strings' <<<"$event") != auto ]]; then
-      at=$(compact_hold_read "$session" | jq -r 'select(.stowed_at != null and (.released_at == null or .stowed_at > .released_at)) | .stowed_at')
+      record=$(compact_hold_read "$session")
+      at=$(jq -r 'select(.stowed_at != null and (.released_at == null or .stowed_at > .released_at)) | .stowed_at' <<<"$record")
       [[ -z $at ]] || stowed "$at"
-      unstowed "no stow was recorded"
+      unstowed "no stow was recorded" "$(jq -r '.stowed_at // ""' <<<"$record")"
     fi
     context=$(compact_hold_context "$(jq -r '.transcript_path | strings' <<<"$event")")
     out=$(compact_hold_update "$session" '
@@ -150,8 +159,8 @@ case $name in
       else {record: (.blocks += 1)} end' --argjson context "$context")
     case $(jq -r '.run // ""' <<<"$out") in
       stowed) stowed "$(jq -r .stowed_at <<<"$out")" ;;
-      ceiling) unstowed "the conversation reached 300k tokens" ;;
-      timeout) unstowed "it was held 15 minutes after the tell" ;;
+      ceiling) unstowed "the conversation reached 300k tokens" "$(jq -r '.stowed_at // ""' <<<"$out")" ;;
+      timeout) unstowed "it was held 15 minutes after the tell" "$(jq -r '.stowed_at // ""' <<<"$out")" ;;
       *) hold ;;
     esac
     ;;

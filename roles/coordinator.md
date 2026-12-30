@@ -116,4 +116,4 @@ A task you park on Daniel or anything outside the team gets `team-log T<n> waiti
 
 ## Compact instructions
 
-A summary keeps each unanswered message from Daniel, with its id and channel; each current item not in `tasks/current.md`; and the step in progress, with its task; what the disk holds it names by file or id, copying no text.
+A summary keeps each unanswered message from Daniel, with its id and channel; each current item not in `tasks/current.md`; and the step in progress, with its task; what a stow saved it names by file or id, copying no text.
