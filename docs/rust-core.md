@@ -101,7 +101,7 @@ One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; eve
 
 Events are one closed enum in `team-model`, one variant per kind.
 A schema for clients that are not Rust is generated from `team-model`'s contract table, which tests hold equal to the enum, as `ledger-contract.json` is the contract today; step 5b generates it from the enum itself.
-Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
+Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b, 4 with the `dependabot-checked` kind), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
 Lines written before step 2 carry none and read as version 0.
 Every line names its writer, the script or the engine's program that logged it, from schema version 3; a kind the enum does not name is refused at every version, but for the two historical kinds on a version 0 line; and a change that adds a kind or a field a fold reads raises the version ([ADR 2026-12-27-an-event-records-the-fact-its-readers-would-guess](adr/2026-12-27-an-event-records-the-fact-its-readers-would-guess.md)).
 The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).

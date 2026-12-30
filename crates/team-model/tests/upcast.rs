@@ -57,8 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_3_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 3);
+fn the_current_version_is_4_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 4);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -261,6 +261,13 @@ fn a_version_3_line_names_its_writer_and_one_without_a_writer_is_refused() {
     let event = upcast(1, &line).expect("the line upcasts");
     assert_eq!(event.writer, Recorded::Known("team-stow".to_owned()));
     assert_eq!(event.writer.to_string(), "team-stow");
+    assert_eq!(
+        (event.kind.kind(), event.kind.fields().ok()),
+        (
+            "conversation",
+            Some(json!({"conversation": {"door": "discord", "id": "11"}}))
+        )
+    );
     let mut missing = line.clone();
     missing.as_object_mut().expect("an object").remove("writer");
     assert_eq!(
@@ -308,19 +315,19 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
 #[test]
 fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "conversation",
-        "conversation": {"door": "discord", "id": "11"}, "v": 4, "writer": "w", "prev": "00"});
+        "conversation": {"door": "discord", "id": "11"}, "v": 5, "writer": "w", "prev": "00"});
     let error = upcast(7, &line).expect_err("a newer line is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 7,
-            version: 4
+            version: 5
         })
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 4, newer than this team-model's 3: build the current teamd"
+        "line 7 is schema version 5, newer than this team-model's 4: build the current teamd"
     );
 }
 
