@@ -35,12 +35,6 @@ fail() {
   exit 1
 }
 
-# Throwaway: one run that compares this branch's last commit with the one before it.
-if [[ -d "$(dirname "${BASH_SOURCE[0]}")/../sops" ]]; then
-  git rev-parse --verify 'HEAD^1'
-  exit
-fi
-
 case ${GITHUB_EVENT_NAME:-} in
   pull_request) [[ ${GITHUB_BASE_REF:-} == dev ]] || exit 0 ;;
   workflow_dispatch) [[ ${WHOLE:-} != true ]] || exit 0 ;;
