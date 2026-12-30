@@ -166,36 +166,36 @@
 <figure>
 <svg viewBox="0 0 340 486" width="340" height="486" role="img" aria-label="A change's way from the builder's report to the closed task, on a project that uses the gate">
 <rect x="70" y="8" width="200" height="30" rx="15"/>
-<text x="170" y="28" text-anchor="middle" font-size="13">builder: review-ready</text>
+<text x="170" y="28" text-anchor="middle" font-size="12">builder: review-ready</text>
 <path d="M170 38V68M166 62L170 68L174 62"/>
 <rect x="70" y="68" width="200" height="30" rx="4"/>
-<text x="170" y="88" text-anchor="middle" font-size="13">reviewer, a fresh session</text>
+<text x="170" y="88" text-anchor="middle" font-size="12">reviewer, a fresh session</text>
 <path d="M170 98V128M166 122L170 128L174 122"/>
-<text x="178" y="110" font-size="11">the review passes,</text>
-<text x="178" y="123" font-size="11">or its findings are fixed</text>
+<text x="178" y="110" font-size="11">the review passes, or</text>
+<text x="178" y="123" font-size="11">its findings are fixed</text>
 <rect x="70" y="128" width="200" height="30" rx="4"/>
-<text x="170" y="148" text-anchor="middle" font-size="13">the gate</text>
+<text x="170" y="148" text-anchor="middle" font-size="12">the gate</text>
 <path d="M170 158V188M166 182L170 188L174 182"/>
 <text x="178" y="177" font-size="11">opens the pull request</text>
 <rect x="70" y="188" width="200" height="30" rx="4"/>
-<text x="170" y="208" text-anchor="middle" font-size="13">a re-review of its head</text>
+<text x="170" y="208" text-anchor="middle" font-size="12">a re-review of its head</text>
 <path d="M170 218V248M166 242L170 248L174 242"/>
 <rect x="70" y="248" width="200" height="30" rx="4"/>
-<text x="170" y="268" text-anchor="middle" font-size="13">agent-review on its head</text>
+<text x="170" y="268" text-anchor="middle" font-size="12">agent-review on its head</text>
 <path d="M170 278V308M166 302L170 308L174 302"/>
 <rect x="70" y="308" width="200" height="30" rx="4"/>
-<text x="170" y="328" text-anchor="middle" font-size="13">team-merge: the gates</text>
+<text x="170" y="328" text-anchor="middle" font-size="12">team-merge: the gates</text>
 <path d="M170 338V356H83V378M79 372L83 378L87 372"/>
 <path d="M170 356H257V378M253 372L257 378L261 372"/>
 <text x="77" y="372" text-anchor="end" font-size="11">no queue</text>
 <text x="264" y="372" font-size="11">a queue</text>
 <rect x="8" y="378" width="150" height="30" rx="4"/>
-<text x="83" y="398" text-anchor="middle" font-size="13">merge at that head</text>
+<text x="83" y="398" text-anchor="middle" font-size="12">merge at that head</text>
 <rect x="182" y="378" width="150" height="30" rx="4"/>
-<text x="257" y="398" text-anchor="middle" font-size="13">team-land</text>
+<text x="257" y="398" text-anchor="middle" font-size="12">team-land</text>
 <path d="M83 408V426H257V408M170 426V448M166 442L170 448L174 442"/>
 <rect x="70" y="448" width="200" height="30" rx="15"/>
-<text x="170" y="468" text-anchor="middle" font-size="13">team-close</text>
+<text x="170" y="468" text-anchor="middle" font-size="12">team-close</text>
 </svg>
 <figcaption>A change's way to a merge on a project that uses the gate. The builder reports <code>review-ready</code> and waits for the review. <cite>templates/briefs/delivery/no-mistakes.md:8</cite> The reviewer is a fresh session, and the gate runs once its review passes or its findings are fixed. <cite>roles/reviewer.md:3</cite> <cite>templates/briefs/review/no-mistakes.md:1</cite> The gate's run opens the pull request. <cite>templates/briefs/delivery/no-mistakes.md:10</cite> That first review posts nothing to GitHub: a re-review of the gate's pull request sets the status. <cite>templates/briefs/review/no-mistakes.md:7</cite> <code>agent-review</code> is posted on the head of a pull request whose review the ledger holds. <cite>bin/team-review-check:2-4</cite> <code>team-merge</code> merges at the head it judged, or lands the pull request through the base's merge queue with <code>team-land</code>. <cite>bin/team-merge:247-249</cite> <cite>bin/team-land:2-6</cite> <code>team-close</code> closes the task once its work has landed. <cite>bin/team-close:2-3</cite></figcaption>
 </figure>

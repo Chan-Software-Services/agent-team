@@ -156,30 +156,30 @@
 <figure>
 <svg viewBox="0 0 340 400" width="340" height="400" role="img" aria-label="From a brief to a report: a template becomes a brief, team-worker starts the session, the session reports to teamd, and teamd sends the coordinator a notice">
 <rect x="10" y="8" width="150" height="30" rx="4"/>
-<text x="85" y="28" text-anchor="middle" font-size="13">brief template</text>
+<text x="85" y="28" text-anchor="middle" font-size="12">brief template</text>
 <rect x="180" y="8" width="150" height="30" rx="4"/>
-<text x="255" y="28" text-anchor="middle" font-size="13">models.toml</text>
+<text x="255" y="28" text-anchor="middle" font-size="12">models.toml</text>
 <path d="M85 38V68M81 62L85 68L89 62"/>
 <rect x="10" y="68" width="150" height="30" rx="4"/>
-<text x="85" y="88" text-anchor="middle" font-size="13">team-brief</text>
+<text x="85" y="88" text-anchor="middle" font-size="12">team-brief</text>
 <path d="M85 98V140M81 134L85 140L89 134"/>
 <text x="91" y="124" font-size="11">brief</text>
 <path d="M255 38V140M251 134L255 140L259 134"/>
 <text x="249" y="94" text-anchor="end" font-size="11">model, effort</text>
 <rect x="10" y="140" width="320" height="30" rx="4"/>
-<text x="170" y="160" text-anchor="middle" font-size="13">team-worker</text>
+<text x="170" y="160" text-anchor="middle" font-size="12">team-worker</text>
 <path d="M170 170V214M166 208L170 214L174 208"/>
 <text x="176" y="196" font-size="11">claude --bg</text>
 <rect x="10" y="214" width="320" height="30" rx="4"/>
-<text x="170" y="234" text-anchor="middle" font-size="13">worker session</text>
+<text x="170" y="234" text-anchor="middle" font-size="12">worker session</text>
 <path d="M170 244V288M166 282L170 288L174 282"/>
 <text x="176" y="270" font-size="11">report</text>
 <rect x="10" y="288" width="320" height="30" rx="4"/>
-<text x="170" y="308" text-anchor="middle" font-size="13">teamd</text>
+<text x="170" y="308" text-anchor="middle" font-size="12">teamd</text>
 <path d="M170 318V362M166 356L170 362L174 356"/>
 <text x="176" y="344" font-size="11">notice</text>
 <rect x="10" y="362" width="320" height="30" rx="4"/>
-<text x="170" y="382" text-anchor="middle" font-size="13">coordinator</text>
+<text x="170" y="382" text-anchor="middle" font-size="12">coordinator</text>
 </svg>
 <figcaption>From a brief to a report. <code>team-brief</code> writes the brief from a template, <code>team-worker</code> refuses a prompt whose brief is missing, takes the model and the effort from <code>models.toml</code> and starts the session with <code>claude --bg</code>; the session reports over <code>teamd</code>'s socket, and <code>teamd</code> sends the coordinator a notice. <cite>bin/team-brief:2</cite> <cite>bin/team-worker:79-81</cite> <cite>bin/team-worker:144-149</cite> <cite>bin/team-worker:1407-1412</cite> <cite>bin/team-worker:189-198</cite> <cite>roles/coordinator.md:57</cite></figcaption>
 </figure>
