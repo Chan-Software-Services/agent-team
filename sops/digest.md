@@ -54,7 +54,8 @@ These used to post in `#coordinator` and now reach Daniel only through the diges
 - The Docker janitor's alerts: kept in the day's report, `~/.local/state/agent-team/janitor/<local date>.md`, and listed under "Usage and warnings" (`sops/docker.md`).
 - The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
 - The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".
-- A worker's `allowed-way` report: `teamd` logs it `denied` and sends the coordinator nothing, and the digest counts it under "Refused calls".
+
+A worker's `allowed-way` report no longer interrupts the coordinator's session: `teamd` logs it `denied` and sends the coordinator nothing, the digest counts it under "Refused calls", and the status report's denials line still counts it for 24 hours while its task is open.
 
 What still pings in `#coordinator`: asks, plans, interviews, a worker stuck on Daniel, production down, the heartbeat's health alerts, and GitHub offline or refusing the login.
 
