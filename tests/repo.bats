@@ -1549,11 +1549,19 @@ lock_holds_none_before() { # <package> <version> [<major>]
   lock_holds_none_before @hono/node-server 2.1.6
 }
 
-# servers/ takes hono 4.13.16 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
-# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2), which the same two parents allow;
-# tests/toolkits/servers-hono.test.mjs checks both still serve with it.
-@test "servers/package-lock.json holds no hono before 4.13.16" {
-  lock_holds_none_before hono 4.13.16
+# servers/ takes hono 4.13.26 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
+# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2, GHSA-fchq-xxfc-3c5m), which the
+# same two parents allow; tests/toolkits/servers-hono.test.mjs checks both still serve with it.
+@test "servers/package-lock.json holds no hono before 4.13.26" {
+  lock_holds_none_before hono 4.13.26
+}
+
+# servers/ takes domutils 4.1.0 or later (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf,
+# GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp). htmlparser2
+# 10 (under linkedom) asks for ^3, which has no fixed release, so servers/package.json overrides it;
+# tests/toolkits/servers-domutils.test.mjs checks htmlparser2 and linkedom still read pages with it.
+@test "servers/package-lock.json holds no domutils before 4.1.0" {
+  lock_holds_none_before domutils 4.1.0
 }
 
 # servers/ takes mongodb 7.8.0 or later (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm), the driver the
