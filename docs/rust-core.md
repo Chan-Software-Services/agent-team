@@ -1542,6 +1542,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5d | Config: the checks no merge waits on |
+| `bin/lib/allowance.awk` | `team-platform-linux` | `platform` | 5c | The CPU allowance's counters, one file each |
 | `bin/lib/architecture` | `team-core` | `vcs` | 5b | The architecture review's status, digest and render |
 | `bin/lib/architecture.jq` | `team-model` | `none` | 5b | The architecture review's due rule and numbers |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5d | `team-open`'s and `team queue list`'s branch name checks |

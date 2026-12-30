@@ -514,6 +514,32 @@ SH
   jq -e '.kind == "heavy:tests-run" and .peak_bytes > 100000000' "$COSTS"
 }
 
+@test "on macOS each sample keeps the run's CPU so far, and its cost line names the run" {
+  as_macos
+  # Its leader has 2 minutes of CPU at the first look and 10 seconds at each later one, as a tree
+  # whose processes have ended: the highest stands. Every other process has none.
+  local real_ps looks=$BATS_TEST_TMPDIR/looks
+  real_ps=$(command -v ps)
+  stub_command ps
+  stub_script ps <<SH
+if [[ \$* != *pgid=*time=* ]]; then exec "$real_ps" "\$@"; fi
+time=2:00.00
+[[ ! -e "$looks" ]] || time=0:10.00
+echo >>"$looks"
+"$real_ps" "\$@" | awk -v t="\$time" '{ \$5 = \$1 == \$3 ? t : "0:00.00"; print }'
+SH
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -0 --separate-stderr team-heavy run --kind tests-run -- bash -c '
+    for _ in {1..100}; do
+      [[ ! -e $0/looks ]] || (($(wc -l <"$0/looks") < 3)) || break
+      sleep 0.2
+    done
+    echo "$TEAM_RUN_ENTRY" >"$0/id"
+    "$1/bin/team-heavy" runs --json >"$0/listed"' "$BATS_TEST_TMPDIR" "$REPO_ROOT"
+  assert_equal "$(jq '.runs[0].cpu_seconds' "$BATS_TEST_TMPDIR/listed")" 120
+  assert_equal "$(jq -r .run "$COSTS")" "$(cat "$BATS_TEST_TMPDIR/id")"
+}
+
 @test "a cost sample that cannot be written is a line on stderr and the run's status stands" {
   as_macos
   # No team home, so no admission needs the state directory either.
@@ -989,7 +1015,7 @@ wait_runs() {
   id=$(runs '.runs[0].id' | tr -d '"')
   [[ $id =~ ^[0-9a-f]{12}$ ]]
   [[ -f $RUNS/$id/lock && -f $RUNS/$id/entry.json ]]
-  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+$ ]]
+  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]
   DANIEL_ZONE=Asia/Kolkata run_bin -0 team-heavy runs
   [[ $output =~ ^running\ heavy:suite\ \(pid\ [0-9]+,\ T7\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0530:\ [0-9]+\.[0-9]\ GiB\ of\ 5\.0\ GiB$ ]] ||
     { echo "$output" && return 1; }

@@ -24,8 +24,8 @@
 #       empty <task> or <role> is null.
 #   runs_list [kept]
 #       Clean the table, then print its entries as one JSON array, oldest first, each
-#       with use and peak in bytes. Cleaning removes an entry whose lock nobody holds
-#       and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
+#       with use and peak in bytes and cpu_seconds. Cleaning removes an entry whose lock nobody
+#       holds and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
 #       or with kept, for a caller that may not write the table; a directory whose
 #       name is no id is never removed, and an entry whose lock is held and whose
 #       entry.json is no entry is left out.
@@ -36,7 +36,7 @@
 #   runs_remove <id>
 #
 # The maker's sampler calls this one without the lock, its entry's lock keeping the entry:
-#   runs_use <id> <use bytes> <peak bytes>
+#   runs_use <id> <use bytes> <peak bytes> <cpu centiseconds>
 #       Write the entry's use; a write that fails leaves the last one.
 
 # holding_privately <descriptor> <command>...: run <command> so that no program it starts is given
@@ -96,7 +96,7 @@ runs_edit() {
 
 runs_use() {
   local file=$RUNS_DIR/$1/use
-  { echo "$2 $3" >"$file.tmp" && mv -f "$file.tmp" "$file"; } 2>/dev/null || true
+  { echo "$2 $3 $4" >"$file.tmp" && mv -f "$file.tmp" "$file"; } 2>/dev/null || true
 }
 
 runs_state() {
@@ -130,7 +130,7 @@ relief_within() {
 }
 
 runs_list() {
-  local dir id use peak entry found=()
+  local dir id use peak cpu entry found=()
   for dir in "$RUNS_DIR"/*/; do
     dir=${dir%/}
     [[ -d $dir ]] || continue
@@ -141,22 +141,23 @@ runs_list() {
       [[ ! $id =~ ^[0-9a-f]{12}$ || -L $RUNS_DIR || ${1:-} == kept ]] || runs_remove "$id" || true
       continue
     fi
-    use=0 peak=0
+    use=0 peak=0 cpu=0
     if [[ -f $dir/use ]]; then
-      read -r use peak <"$dir/use" || true
+      read -r use peak cpu <"$dir/use" || true
       [[ $use =~ ^[0-9]+$ && $peak =~ ^[0-9]+$ ]] || use=0 peak=0
+      [[ $cpu =~ ^[0-9]+$ ]] || cpu=0
     fi
     { [[ -f $dir/entry.json ]] && entry=$(<"$dir/entry.json"); } 2>/dev/null || continue
-    found+=("$id" "$use" "$peak" "$entry")
+    found+=("$id" "$use" "$peak" "$cpu" "$entry")
   done
-  # One program for the whole table, four arguments to an entry: a program for each would cost a
+  # One program for the whole table, five arguments to an entry: a program for each would cost a
   # start each under capacity.lock.
   # shellcheck disable=SC2016 # jq's variables
   ${runs_bound[@]+"${runs_bound[@]}"} jq -cn '$ARGS.positional as $f
-    | [range(0; $f | length; 4) as $i
-       | ($f[$i + 3] | fromjson? // empty)
+    | [range(0; $f | length; 5) as $i
+       | ($f[$i + 4] | fromjson? // empty)
        | select(type == "object" and .id == $f[$i] and (.state | IN("queued", "waiting", "admitted"))
                 and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
-       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber)}]
+       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber), cpu_seconds: (($f[$i + 3] | tonumber) / 100)}]
     | sort_by(.since, .id)' --args ${found[@]+"${found[@]}"}
 }

@@ -16,9 +16,10 @@
 #           many attached, size), images by class and repository (tags, how many in use, size)
 #           and networks by class. With --json, one object, {projects} and with --all also
 #           {volumes, images, networks}, each item with its class, each project with its
-#           running containers' memory_bytes and cpu_percent (docker stats' CPUPerc summed),
-#           each null when none runs, and memory_limit_bytes, the sum of its containers' memory
-#           limits (Compose's mem_limits), null when none has one. It changes nothing: it runs
+#           running containers' pids, memory_bytes and cpu_percent (docker stats' CPUPerc summed),
+#           the last two null when none runs, and memory_limit_bytes, the sum of its containers'
+#           memory limits (Compose's mem_limits), null when none has one. It changes nothing: it
+#           runs
 #           only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
 #           volume ls and network ls.
 #
@@ -570,6 +571,7 @@ cmd_ls() {
            worktree_gone: (if $worktree == null then null else $gone | index($worktree) != null end),
            created: ([$mine[].Created | utc_time] | min),
            containers: ($mine | length), running: ([$mine[] | select(.State.Running)] | length),
+           pids: [$mine[] | select(.State.Running) | .State.Pid // empty],
            memory_bytes: (if $memory == [] then null else $memory | add end),
            memory_limit_bytes: ([$mine[].HostConfig.Memory // 0] | add // 0 | if . == 0 then null else . end),
            cpu_percent: (if $cpu == [] then null else $cpu | add * 100 | round / 100 end)}]

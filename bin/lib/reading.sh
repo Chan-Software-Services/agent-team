@@ -24,6 +24,8 @@
 #                     critical at a full line's avg10 of PRESSURE_FULL_CRITICAL, else warn at a
 #                     some line's of PRESSURE_SOME_WARN, the figure the higher full avg10. A
 #                     signal that cannot be read, or says anything else, is "normal 0".
+#   PS_SECONDS_AWK    an awk function, seconds(time): the seconds a ps time names,
+#                     [[dd-]hh:]mm:ss[.ff] (macOS: mm:ss.ff, its minutes past 59), fraction kept
 #   reading_context   sets CODE (the code checkout, or the primary checkout of the one it is a
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it
 #                     fails) and worktrees (every registered project's linked worktrees, a JSON
@@ -122,6 +124,16 @@ said() {
   grep . "$work/err" 2>/dev/null | tail -n 1 | grep . || echo "no reason given"
 }
 
+# shellcheck disable=SC2016 # awk's variables
+PS_SECONDS_AWK='function seconds(time,   days, n, part, i, total) {
+  days = 0
+  if (index(time, "-")) { days = substr(time, 1, index(time, "-") - 1); time = substr(time, index(time, "-") + 1) }
+  n = split(time, part, ":")
+  total = 0
+  for (i = 1; i <= n; i++) total = total * 60 + part[i]
+  return days * 86400 + total
+}'
+
 # The processes as TEAM_READING_PROCS gives them, one per line, tab-separated: pid, parent pid,
 # memory in KiB, cumulative CPU seconds, working directory (empty when it cannot be read), cgroup
 # (empty when not read) and swap in KiB (0 when not read), from ps, the working directories in
@@ -130,16 +142,7 @@ said() {
 # process's memory is its line of $work/pss, else its resident set size from ps.
 ps_procs() {
   ps -A -o pid=,ppid=,rss=,time= 2>"$work/err" >"$work/ps" || die "ps -A -o pid=,ppid=,rss=,time= failed: $(said)"
-  awk -F '\t' -v cwds="$work/cwds" -v cgroups="$work/cgroups" -v pss="$work/pss" '
-    # ps time, [[dd-]hh:]mm:ss[.ff] (macOS: mm:ss.ff, its minutes past 59), in whole seconds.
-    function seconds(time,   days, n, part, i, total) {
-      days = 0
-      if (index(time, "-")) { days = substr(time, 1, index(time, "-") - 1); time = substr(time, index(time, "-") + 1) }
-      n = split(time, part, ":")
-      total = 0
-      for (i = 1; i <= n; i++) total = total * 60 + part[i]
-      return int(days * 86400 + total)
-    }
+  awk -F '\t' -v cwds="$work/cwds" -v cgroups="$work/cgroups" -v pss="$work/pss" "$PS_SECONDS_AWK"'
     FILENAME == cwds { cwd[$1] = $2; next }
     FILENAME == cgroups { cgroup[$1] = $2; next }
     FILENAME == pss { if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) { kib[$1] = $2; swap[$1] = ($3 ~ /^[0-9]+$/ ? $3 : 0) } next }
@@ -148,7 +151,7 @@ ps_procs() {
       if (n != 4 || f[1] !~ /^[0-9]+$/ || f[2] !~ /^[0-9]+$/ || f[3] !~ /^[0-9]+$/ || f[4] !~ /^([0-9]+-)?[0-9:.]+$/) {
         line = $0; sub(/^ +/, "", line); print line > "/dev/stderr"; exit 1
       }
-      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f[1], f[2], (f[1] in kib ? kib[f[1]] : f[3]), seconds(f[4]), cwd[f[1]], cgroup[f[1]], (f[1] in swap ? swap[f[1]] : 0)
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f[1], f[2], (f[1] in kib ? kib[f[1]] : f[3]), int(seconds(f[4])), cwd[f[1]], cgroup[f[1]], (f[1] in swap ? swap[f[1]] : 0)
     }' "$work/cwds" "$work/cgroups" "$work/pss" "$work/ps" 2>"$work/err" ||
     die "ps -A -o pid=,ppid=,rss=,time= printed a line that is no process: $(said)"
 }

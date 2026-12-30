@@ -237,6 +237,12 @@
 #          ran, its CPU the daemon's since the first reading that saw it run. seconds runs from the
 #          first reading that saw it to the last. A session list or Docker that did not answer ends
 #          nothing.
+#          Each reading also keeps what the CPU allowance counts (status's): counted.json, {os,
+#          cgroups ({name: the control group's path, for teamd's unit, each running team or gate
+#          container, by its process, and the lead slice}), procs ({name: CPU seconds, of each
+#          process of teamd on macOS and of the coordinator's and assistant's process trees while
+#          no lead slice exists}), cores (the containers' cores busy on macOS, else 0)}, and
+#          counted.tsv, the cgroups' cpu.stat files.
 # load     The 5-minute load average over the machine's cores, and whether the cores are full: at
 #          load_per_core or more per core, judged unrounded. It reads the settings and the load now,
 #          with the cores full the stored readings too, takes no reading and no lock, and exits 0
@@ -253,7 +259,8 @@
 #          reason, else null), says}.
 # status   The newest reading: a line with what other programs and the team use, then "cpu: " and
 #          load's line, with memory_gib set "memory: <reserved> reserved of a budget of <budget>",
-#          and "cores: " and the run table's cores (below), then one per task with its
+#          and "cores: " and the run table's cores (below), with base_cores set the CPU
+#          allowance (below), then one per task with its
 #          use, its sessions and its stacks, and the gate while it runs a pipeline; then the quota
 #          line, from team-quota status --json (Claude Code's reading of the plan's limits, the
 #          account's): "quota: week <n>% (resets <ddd HH:MM>), 5h <n>%, read <n> min ago", the
@@ -280,9 +287,10 @@
 #          level (the team home's level.jsonl's, manual full with none), share, budget_bytes (the
 #          memory budget, as team-level says it), bytes (the budget less what is reserved, below 0
 #          when over it); both null with no reading}, cores (below), quota (team-quota status
-#          --json's object, or null when it could not be read), quota_error (why, or null)}. The
-#          cores runs may use and hold are {limit, base, budget, stacks, workers, overbook, held,
-#          free}, the text line's figures too: budget is the CPU budget: with base_cores set that
+#          --json's object, or null when it could not be read), quota_error (why, or null),
+#          allowance (below)}. The cores runs may use and hold are {limit, base, budget, stacks,
+#          workers, overbook, held, free}, the text line's figures too: budget is the CPU budget:
+#          with base_cores set that
 #          figure (at minor the lower of it and minor_share of the cores), else the lower of the
 #          level's share of the machine's cores and what the other programs of the newest reading
 #          with CPU leave less reserve_cores (with none, the share); stacks the stacks' cores
@@ -292,7 +300,15 @@
 #          cores_overbook; limit overbook times base; held the sum of the admitted entries'
 #          cores, an entry with none counting its kind's (costs', else its seed, 0 for a kind with
 #          none); free limit less held, 0 at least. Each but overbook to the hundredth. A test
-#          or heavy run waits for cores as for memory (admit --entry). What is reserved, by part
+#          or heavy run waits for cores as for memory (admit --entry). The CPU allowance,
+#          {left, of, unread, record}, is null with no base_cores, or with no reading that has
+#          said what to count (sample's): left is the core-hours the team has left above its
+#          base, the figure of now, worked out from ~/.local/state/agent-team/level/allowance.json
+#          (team-level tick's, which alone writes it) and the counters since, which status reads
+#          and never writes; of the allowance in force; unread the names of the counters that
+#          could not be read; record what tick keeps of it. The text line is "allowance: 1.2 of 2
+#          core-hours left above a base of 2 cores". With no record, or one that cannot be read
+#          (said on stderr), it starts at half. What is reserved, by part
 #          (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
 #                             working set plus swap), its kind's estimate as estimate_bytes;
@@ -619,8 +635,8 @@
 #                    full_share's and reserve_cores'
 #   ceiling_cores    above 0, default 0.75 of the machine's cores: the most cores the team may
 #                    use; checked, and not yet applied to the CPU quota
-#   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend;
-#                    checked, and not yet counted
+#   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
+#                    (status's allowance); nothing waits for it yet
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
 #                    reserve_gib's
 #   session_share    above 0 and at most 1, default 0.7; checked, and not yet read
@@ -804,6 +820,11 @@ UNITS=$HOME/.config/systemd/user
 SETTINGS=$HOME/.config/agent-team/capacity.json
 STATE=$HOME/.local/state/agent-team/capacity
 READINGS=$STATE/readings.jsonl
+# What the allowance counts, from the newest reading: the processes' CPU, and the counters' files
+# for allowance.awk. The allowance's record, which the heartbeat's level step alone writes.
+COUNTED=$STATE/counted.json
+COUNTED_LIST=$STATE/counted.tsv
+ALLOWANCE=$HOME/.local/state/agent-team/level/allowance.json
 ADMITTED=$STATE/admitted.json
 ADMIT_LOCK=$HOME/.local/state/agent-team/capacity.lock
 # The seconds an admission has, from taking ADMIT_LOCK, to read and judge under it (in_bound); its
@@ -1402,7 +1423,8 @@ unit_values() {
   jq -n --argjson blocks "$blocks" --arg sets "$sets" '
     ($sets | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: {set: (.[1] | tonumber), swap: (.[2] | tonumber)}}) | from_entries) as $sets
     | $blocks | map({key: .Id, value: {WorkingSet: ($sets[.Id].set // null), Swap: ($sets[.Id].swap // null),
-                                       CPUUsageNSec: (.CPUUsageNSec | if . != null and test("^[0-9]+$") then tonumber else null end)}})
+                                       CPUUsageNSec: (.CPUUsageNSec | if . != null and test("^[0-9]+$") then tonumber else null end),
+                                       ControlGroup: .ControlGroup}})
     | from_entries'
 }
 
@@ -1431,7 +1453,7 @@ read_runs() {
 # samples of what it ended, as the header's sample says. Two jq programs read the input: one lists
 # the units to read, the other makes the reading and tracks what ended.
 capacity_line() {
-  local sessions=null units=null out line live input
+  local sessions=null units=null teamd="" out line live counted input
   local -a names=() gates=() given=()
   if out=$(claude agents --json 2>/dev/null | jq -ce 'select(type == "array")
       | [.[] | {id: (.id // (.sessionId // "" | .[:8])), name: (.name // ""), pid}]' 2>/dev/null); then
@@ -1452,16 +1474,28 @@ capacity_line() {
       units=$(unit_values <<<"$out")
     fi
   fi
+  # macOS has no unit's counter for teamd, so the allowance counts its process tree.
+  if [[ $os != linux ]]; then
+    teamd=$(launchctl print "gui/$UID/agent-team-teamd" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }') || teamd=''
+  fi
   jq -c "${given[@]}" --argjson units "$units" --slurpfile prior "$work/prior.json" \
+    --argjson teamd "${teamd:-null}" --slurpfile prior_counted <(cat "$COUNTED" 2>/dev/null || echo null) \
     --slurpfile live <(cat "$STATE/live.json" 2>/dev/null || echo null) "
-    $input + {units: \$units, prior: \$prior[0]} | capacity_reading(.) as \$reading
-    | capacity_track(\$live[0]; \$reading) as \$track | \$reading, \$track.live, \$track.costs[]" \
+    $input + {units: \$units, prior: \$prior[0], teamd_pid: \$teamd, prior_counted: \$prior_counted[0]}
+    | capacity_reading(.) as \$reading
+    | capacity_track(\$live[0]; \$reading) as \$track
+    | (\$reading | del(.counted)), \$track.live, \$reading.counted, \$track.costs[]" \
     --args ${gates[@]+"${gates[@]}"} >"$work/built" ||
     die "could not make the reading, or read $STATE/live.json against it"
-  { IFS= read -r line && IFS= read -r live; } <"$work/built"
+  { IFS= read -r line && IFS= read -r live && IFS= read -r counted; } <"$work/built"
   printf '%s\n' "$live" >"$STATE/live.json.$$"
   mv -f "$STATE/live.json.$$" "$STATE/live.json"
-  tail -n +3 "$work/built" >>"$STATE/costs.jsonl"
+  printf '%s\n' "$counted" >"$COUNTED.$$"
+  mv -f "$COUNTED.$$" "$COUNTED"
+  jq -r --arg root "$ROOT/sys/fs/cgroup" '.cgroups | to_entries[] | "\(.key)\t\($root)\(.value)/cpu.stat\tusage_usec "' \
+    <<<"$counted" >"$COUNTED_LIST.$$"
+  mv -f "$COUNTED_LIST.$$" "$COUNTED_LIST"
+  tail -n +4 "$work/built" >>"$STATE/costs.jsonl"
   printf '%s\n' "$line"
 }
 
@@ -1585,6 +1619,15 @@ costs_inputs() {
   fi
 }
 
+# The kernel's counters now, into $work/counters: on Linux the workers' slice, and each the reading
+# listed.
+read_counters() {
+  {
+    [[ $os != linux ]] || printf 'workers\t%s/cpu.stat\tusage_usec \n' "$(slice_dir)"
+    cat "$COUNTED_LIST" 2>/dev/null || true
+  } | awk -f "$TEAM_LIB/allowance.awk" >"$work/counters"
+}
+
 # One jq program over what status --json reads, after read_level_and_admitted:
 # status_program <read> <tail> [<jq option>...] runs <tail> with $costs (costs --json's object, the
 # registry read when <read> is true, as costs_inputs says) and $status (status --json's) bound, and
@@ -1611,7 +1654,11 @@ status_program() {
                            lines: (\$costs_lines | split(\"\\n\"))}) as \$costs
     | capacity_status_object({given: \$given, machine: \$machine, level: \$level[0], costs: \$costs.costs, runs: \$runs[0],
                               admitted: \$admitted[0], readings: (\$readings | split(\"\\n\")), now: now,
-                              freed: (\$freed | split(\" \") | map(select(. != \"\"))), cpus: \$cpus}) as \$status
+                              freed: (\$freed | split(\" \") | map(select(. != \"\"))), cpus: \$cpus,
+                              allowance: (\$ARGS.named | if has(\"counters\") then
+                                            {record: .record, counted: .counted[0], counters: .counters,
+                                             costs_lines: \$costs_lines, boot: .boot}
+                                          else null end)}) as \$status
     | $tail" --args ${roles[@]+"${roles[@]}"}
 }
 
@@ -1664,9 +1711,13 @@ read_week() {
 }
 
 status() {
-  local cpu
+  local cpu boot
   read_settings
-  ((stored)) || fresh_reading
+  if ((!stored)); then
+    if [[ -e $COUNTED ]]; then fresh_reading; else sample_now; fi
+  fi
+  read_counters
+  boot=$(boot_time) || boot=0
   need_level_and_admitted
   quota_read "$QUOTA_SECONDS"
   # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ),
@@ -1676,7 +1727,9 @@ status() {
   TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program "$stacks_seen" '
     ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end), cpu_load: $cpu}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
-    -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR" --argjson cpu "$cpu"
+    -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR" --argjson cpu "$cpu" \
+    --rawfile record <(cat "$ALLOWANCE" 2>/dev/null || true) --rawfile counters "$work/counters" \
+    --slurpfile counted <(cat "$COUNTED" 2>/dev/null || echo null) --argjson boot "$boot"
 }
 
 # The estimates, team-capacity-costs/1, into $work/costs.json: the roles and, with no argument or

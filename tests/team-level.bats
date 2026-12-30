@@ -814,3 +814,16 @@ team-level: could not stop conventioner-9 of T9 (team-stack: docker compose stop
   AGENT_TEAM_ROLE=coordinator run_bin -0 --separate-stderr team-level minor
   assert_equal "$(jq -c '[.mode, .level]' "$RECORD")" '["manual","minor"]'
 }
+
+@test "tick keeps the CPU allowance's record, which status reads and never writes" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 4, "ceiling_cores": 8, "allowance_core_hours": 5}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 --separate-stderr team-capacity sample
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.left == 2.5' <<<"$output" >/dev/null
+  [[ ! -e $record ]]
+  run_bin -0 --separate-stderr team-level tick
+  jq -e '.schema == "allowance/1" and .left == 2.5 and .shrink == 1 and (.at | fromdateiso8601) > now - 600' \
+    "$record" >/dev/null
+}

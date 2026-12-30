@@ -144,6 +144,32 @@ week_unknown() {
   done
 }
 
+# Status's present allowance, within 0.06 of <core-hours>: the clock runs on between the record and
+# the look, 0.06 being most of a minute at a base of 4.
+assert_left() {
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e --argjson want "$1" '(.allowance.left - $want) | fabs < 0.06' <<<"$output" >/dev/null ||
+    {
+      echo "left is $(jq -c .allowance <<<"$output"), not $1"
+      return 1
+    }
+}
+
+# Status's present allowance, the kept record's less <core-hours> within 0.06, then its record kept
+# in that one's place, as the level step keeps it: assert_charged <core-hours>
+assert_charged() {
+  local record="$HOME/.local/state/agent-team/level/allowance.json" was
+  was=$(jq .left "$record")
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e --argjson was "$was" --argjson want "$1" '($was - .allowance.left - $want) | fabs < 0.06' \
+    <<<"$output" >/dev/null ||
+    {
+      echo "left went from $was to $(jq -c .allowance <<<"$output"), not down $1"
+      return 1
+    }
+  jq -c .allowance.record <<<"$output" >"$record"
+}
+
 @test "a malformed command line is a usage error" {
   run_bin -2 team-capacity
   assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json]"
@@ -955,7 +981,7 @@ team_reading() {
     jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1702,null]'
   # One systemctl call for the team's slice, every task's slice and every live team session's scope.
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
 }
 
 @test "sample: a cgroup's use is its working set, so page cache never counts and a group it cannot read counts its processes" {
@@ -1002,7 +1028,7 @@ team_reading() {
       (.sessions | map([.id, .memory / $mib, .cpu_seconds]))])' "$STATE_DIR/readings.jsonl")" \
     '[["T7",1536,[["a1b2c3d4",512,60]]],["T9",300,[["b1b2c3d4",300,40]]]]'
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
 @test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
@@ -1271,7 +1297,7 @@ team_cpu_of() {
   proc 400 1 2048 99 /
   unit agent-team.slice CPUUsageNSec=5000000000
   run_bin -0 team-capacity sample
-  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service"]'
+  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice"]'
   assert_equal "$(jq -c '[.tasks, .team_cpu_nsec, .systemd]' "$STATE_DIR/readings.jsonl")" '[[],5000000000,true]'
 }
 
@@ -5514,4 +5540,213 @@ LAST="the machine is under critical memory pressure and it was the last admitted
   level none
   run_bin -0 team-capacity plan
   assert_equal "$output" "Within budget at none (0%): 0.0 GiB reserved of 0.0 GiB: nothing to stop or stow."
+}
+
+# The workers' slice's cgroup under the sandbox's cgroup root.
+workers_slice() {
+  echo "$TEAM_CGROUP_ROOT/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice"
+}
+
+# A cgroup's CPU counter, in CPU seconds: cgroup_cpu <directory> <seconds>
+cgroup_cpu() {
+  mkdir -p "$1"
+  printf 'usage_usec %s\nuser_usec 0\n' "$(($2 * 1000000))" >"$1/cpu.stat"
+}
+
+# A machine with a base of 4 cores, a ceiling of 8 and an allowance of 5 core-hours, <more> settings
+# merged over them: allowance_machine [<json>]
+allowance_machine() {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  jq -cn --argjson more "${1:-{\}}" '{base_cores: 4, ceiling_cores: 8, allowance_core_hours: 5} + $more' \
+    >"$HOME/.config/agent-team/capacity.json"
+  # The reading that says what to count, so status takes none between a record and its look.
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
+# The allowance's record, taken <seconds> ago: allowance_record <left> <seconds> <counters json>
+# [<filter>]
+allowance_record() {
+  mkdir -p "$HOME/.local/state/agent-team/level"
+  jq -cn --argjson left "$1" --argjson ago "$2" --argjson counters "$3" \
+    "{schema: \"allowance/1\", at: (now - \$ago | floor | todate), left: \$left, shrink: 1, limited: null, burst: null,
+      counters: \$counters} | ${4:-.}" >"$HOME/.local/state/agent-team/level/allowance.json"
+}
+
+@test "status: an hour at 6 cores against a base of 4 takes 2 core-hours of the allowance" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 22600
+  allowance_record 5 3600 '{"workers": 1000}'
+  assert_left 3
+}
+
+@test "status: the allowance fills at the base, never over what it may hold" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 11800
+  allowance_record 1 3600 '{"workers": 1000}'
+  assert_left 2
+  allowance_record 4.5 3600 '{"workers": 1000}'
+  assert_left 5
+}
+
+@test "status: use never takes the allowance under a tenth of it, or one interval's overrun" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 100000
+  allowance_record 0 300 '{"workers": 0}'
+  assert_left -0.5
+  allowance_machine '{"ceiling_cores": 8, "base_cores": 2, "allowance_core_hours": 2}'
+  allowance_record 0 300 '{"workers": 0}' '.shrink = 0.25'
+  assert_left -0.5
+  jq -e '.allowance.of == 0.5' <<<"$output" >/dev/null
+}
+
+@test "status: a counter that fell counts whole, a new one counts and one gone is skipped" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  allowance_record 3 0 '{"workers": 7200, "teamd": 500}'
+  assert_left 2
+}
+
+@test "status: a record from ahead of the clock counts as no time" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  allowance_record 3 -7200 '{"workers": 0}'
+  assert_left 2
+}
+
+@test "status: ten hours with the machine off refill the allowance" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 100
+  allowance_record 0 36000 '{"workers": 50000}'
+  assert_left 5
+}
+
+@test "status: with no record, or one cut off, the allowance starts at half" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  assert_left 2.5
+  echo '{"schema":"allowance/1","left":4' >"$(mkdir -p "$HOME/.local/state/agent-team/level" && echo "$_")/allowance.json"
+  assert_left 2.5
+  assert_contains "$stderr" "unreadable"
+  run_bin -0 --separate-stderr team-capacity status
+  assert_contains "$output" "allowance: 2.5 of 5 core-hours left above a base of 4 cores"
+}
+
+# A running stub container's process <pid> in the control group <path>: container <name> <pid>
+# <path>
+container() {
+  docker_state containers 'map(if .Name == "/" + $name then .State.Pid = $pid else . end)' \
+    --arg name "$1" --argjson pid "$2"
+  proc "$2" 1 1 0 - "$3"
+}
+
+@test "status: the team's and its gate's containers count by their own control groups, a new one and one gone too" {
+  load_docker
+  docker_stub
+  container conventioner-2-backend-1 501 /system.slice/docker-aaa.scope
+  container nmtest-1895520-frontend-1 502 /user.slice/docker-bbb.scope
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/system.slice/docker-aaa.scope" 3600
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/user.slice/docker-bbb.scope" 4600
+  cgroup_cpu "$(workers_slice)" 0
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "container:/user.slice/docker-bbb.scope": 1000,
+                         "container:/system.slice/docker-gone.scope": 9999}'
+  assert_left 1
+  jq -e '.allowance | .record.counters | keys == ["container:/system.slice/docker-aaa.scope",
+    "container:/user.slice/docker-bbb.scope", "workers"]' <<<"$output" >/dev/null
+}
+
+# The counter of <unit>, in <slice> when it is a service, at <seconds>: unit_cpu <unit> <seconds>
+# [<slice>]
+unit_cpu() {
+  local path
+  path=$(user_cgroup "$1" ${3:+"$3"})
+  unit "$1" "ControlGroup=$path"
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup$path" "$2"
+}
+
+# The coordinator, with a child, and the assistant, at 3600, 1800 and 900 CPU seconds, the
+# coordinator's in the control group <path> when given.
+coordinator_side_processes() {
+  proc 300 99 10 3600 "$TEAM_HOME" "${1:-}"
+  proc 310 300 10 1800 "$TEAM_HOME" "${1:-}"
+  proc 400 99 10 900 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+}
+
+@test "status: teamd's unit and the coordinator's and assistant's process trees count" {
+  coordinator_side_processes
+  unit_cpu agent-team-teamd.service 900
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "teamd": 0, "lead:300": 0, "lead:310": 0, "lead:400": 0}'
+  assert_left 1
+}
+
+@test "status: the lead slice's counter takes the place of its processes' and teamd's" {
+  coordinator_side_processes "$(user_cgroup agent-team-c0000001.scope agent-lead.slice)"
+  unit_cpu agent-lead.slice 6300
+  unit_cpu agent-team-teamd.service 900 agent-lead.slice
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "lead": 0, "lead:400": 0}'
+  assert_left 1
+  # No teamd's, and none of the two processes the slice holds; workers, unread here, stays.
+  jq -e '.allowance.record.counters | keys == ["lead", "lead:400", "workers"]' <<<"$output" >/dev/null
+}
+
+# The CPU so far that the sampler of the run <id> last wrote: run_cpu <id> <seconds>
+run_cpu() {
+  echo "1 1 $(($2 * 100))" >"$STATE_DIR/runs/$1/use"
+}
+
+# The cost line of the run <id>: run_cost <id> <cpu seconds> [<seconds ago>]
+run_cost() {
+  jq -cn --arg run "$1" --argjson cpu "$2" --argjson ago "${3:-0}" '{at: (now - $ago | floor | todate), kind: "test:x",
+    peak_bytes: 1, cpu_seconds: $cpu, seconds: 60, measure: "footprint", run: $run}' >>"$STATE_DIR/costs.jsonl"
+}
+
+@test "status on macOS: a run over three looks is charged as it goes, and its whole use once" {
+  as_macos
+  allowance_machine
+  allowance_record 5 0 '{}'
+  run_entry r1 test:x 4242 100
+  run_cpu r1 3600
+  assert_charged 1
+  run_cpu r1 7200
+  assert_charged 1
+  # It ends, and its cost line holds the whole; r2 came and went between two looks, and r0 ended
+  # before the record.
+  exec {RUN_FD}>&-
+  run_cost r1 9000
+  run_cost r2 3600
+  run_cost r0 3600 3600
+  assert_charged 1.5
+  assert_charged 0
+}
+
+@test "status on macOS: teamd's tree and the team's processes outside runs count, a run's and another program's not" {
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  proc 910 900 10 1800 /
+  proc 500 1 10 3600 "$TEAM_HOME"
+  proc 600 1 10 7200 /
+  run_entry r1 test:x 4242 100
+  proc 4242 1 10 7200 "$TEAM_HOME"
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 3
+}
+
+@test "status on macOS: the containers' CPU counts for the time since the last look that the machine was on" {
+  load_docker
+  docker_stub
+  as_macos # after docker_stub, whose uname says Linux
+  docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "600.00%" else "0.00%" end))'
+  allowance_machine
+  allowance_record 5 3600 '{}'
+  assert_left 3
+  # Ten hours, the machine off for all but the last ten minutes.
+  export TEAM_BOOT_TIME=$((EPOCHSECONDS - 600))
+  allowance_record 1 36000 '{}'
+  assert_left 5
 }
