@@ -210,11 +210,16 @@ How many stalls are booked for the next convention?"
 
 @test "the settings name this checkout and the read's log directory, and each server of the MCP config runs as assistant-read" {
   says "$ASSISTANT"
+  local tools=$HOME/.cache/agent-team/sessions/assistant-read/tools
+  mkdir -p "$tools/node-compile-cache"
   start -0 -- --request "$link" --toolkit vercel-read --toolkit prod-read --file "$question"
+  # A launch empties the tools' caches the one before it left.
+  [[ ! -e $tools/node-compile-cache ]]
   logs=$TEAM_HOME/assistant/prod-reads/$message
   [[ -d $logs ]]
   assert_equal "$(jq -c . "$state/assistant-read.settings.json")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg logs "$logs" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@LOG_DIR@"; $logs) else . end)' \
+    "$(jq -c --arg code "$REPO_ROOT" --arg logs "$logs" --argjson tools "$(tool_env_of assistant-read)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@LOG_DIR@"; $logs) else . end) | .env += $tools' \
       "$REPO_ROOT/assistant-read.settings.json")"
   assert_equal "$(grep -cE '@(TEAM_CODE|LOG_DIR)@' "$state/assistant-read.settings.json" || true)" 0
   assert_equal "$(jq -c . "$state/assistant-read.mcp.json")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {

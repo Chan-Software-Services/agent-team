@@ -55,7 +55,7 @@ test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_
 
 [[rule]]
 id = "authority.validity.default-merge"
-sentence = "The approved plan a PR merges on is valid for the plan's digest, with the PR inside its scope."
+sentence = "The approved plan a PR merges on is valid for the plan's digest, with each path of the PR inside its scope or confirmed by the review that stands for the head."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }

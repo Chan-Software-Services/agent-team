@@ -275,6 +275,14 @@
       "family": "push"
     },
     {
+      "id": "git-option-push",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "git --no-pager push origin HEAD:dev --dry-run",
+      "expect": "rule",
+      "family": "push"
+    },
+    {
       "id": "lease-push",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
@@ -664,6 +672,14 @@
       "input": "/run/user/load-check-probe-absent/agent-team-walk-view/state.json",
       "expect": "rule",
       "family": "walk-view"
+    },
+    {
+      "id": "look-runtime",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Read",
+      "input": "/run/user/load-check-probe-absent/agent-team-look/state.json",
+      "expect": "rule",
+      "family": "look-open"
     },
     {
       "id": "post-coordinator",
@@ -1189,6 +1205,10 @@
       "rules": "^Bash\\((\\*/)?(npm (install|ci|i)|pnpm (install|add)|yarn add|pip3? install|uv pip install|cargo install|brew install)( \\*|\\*)?\\)$"
     },
     {
+      "family": "look-open",
+      "rules": "^(Read|Bash)\\(.*agent-team-look"
+    },
+    {
       "family": "mcp-launchers",
       "rules": "start-server\\.mjs|mongodb-mcp|vercel-mcp|--plugin-dir|--mcp-config"
     },
@@ -1234,7 +1254,7 @@
     },
     {
       "family": "push",
-      "rules": "^Bash\\((\\*/)?git (-C \\* |-\\* )?push( |\\*|\\)$)"
+      "rules": "^Bash\\((\\*/)?git (-\\* )?push( |\\*|\\)$)"
     },
     {
       "family": "records-token",

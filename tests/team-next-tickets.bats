@@ -161,7 +161,7 @@ launched T7-builder-02 c0000001
 worktree $HOME/slots/proj/3 for ticket 03
 brief $TEAM_HOME/tasks/T7/brief-build-03.md"
   assert_contains "$stderr" "team-worker: no room for session:builder"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03; run team-next T7 --fill to try again"
   assert_equal "$(fill_launches | jq -r .ticket)" "02"
   [[ -d $HOME/slots/proj/3/.scratch/task ]]
 
@@ -663,7 +663,10 @@ relaunch_ready() {
   ticket 03-third "Blocked by: 01" "Touches: three.txt"
   ticket 04-fourth "Blocked by: 01" "Touches: four.txt"
   run_bin -0 team-next T7 --fill
-  rm "$STUB_FIXTURES/launches-live" "$STUB_FIXTURES/agents"
+  # Their admissions go with their sessions: one is released once its launch is a minute old and its
+  # session not listed, so what they reserved would depend on how long the test had taken.
+  rm "$STUB_FIXTURES/launches-live" "$STUB_FIXTURES/agents" \
+    "$HOME/.local/state/agent-team/capacity/admitted.json"
 }
 
 # stowed_here <cause>: T7 stowed on home-pc for <cause>, its task worktree and both ticket
@@ -1102,23 +1105,25 @@ ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched 
   "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
   runs=$!
   listed c0000002 "{\"pid\": $runs}"
-  # The two first launches' reservations still stand: no room for one more builder of 0.5 GiB.
-  capacity_room $((1280 * 1048576))
+  # No room for a builder of 0.5 GiB.
+  capacity_room $((256 * 1048576))
   run_bin --separate-stderr team-next T7 --fill
   kill "$runs"
   assert_equal "$status" 75
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 02, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 02, 04; run team-next T7 --fill to try again"
 }
 
 @test "T287: a relaunch refused for room stops --fill with exit 75 and its line, and a rerun relaunches the rest" {
   relaunch_ready
   stowed_here level
-  # The two first launches' reservations still stand: room for one more builder of 0.5 GiB, not two.
-  capacity_room $((1792 * 1048576))
+  # Room for one builder of 0.5 GiB and not two. The one launched stays listed, so its admission
+  # stands.
+  capacity_room $((768 * 1048576))
+  touch "$STUB_FIXTURES/launches-live"
   run_bin -75 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md"
   assert_equal "$(sed -n 3p <<<"$output")" "launched T7-builder-02 c0000003"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03, 04; run team-next T7 --fill to try again"
   capacity_room $((16 * 1073741824))
   live c0000003 1000
   run_bin -0 --separate-stderr team-next T7 --fill

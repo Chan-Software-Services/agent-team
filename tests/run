@@ -49,12 +49,20 @@
 # taking seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a
 # builder does on its machine while CI checks every script: each shell script among the paths
 # changed since <base> and in the working tree (the paths bats --changed starts from, below), and
-# each shell script that sources a changed path, by its file name, where a line runs source or .
-# (first or after another command) or in a "# shellcheck source=" directive, the file read past
-# its command substitutions, and each that sources one of those in turn, so a changed library is
-# checked where it is read; a deleted path is never checked itself, only its sourcers. A changed
-# .shellcheckrc checks every script. It prints the scripts first, checks nothing, and says so, when
-# the change reaches no shell script, and --list prints them, one path per line, and checks none.
+# each shell script that sources a changed path, by its file name, and each that sources one of
+# those in turn, so a changed library is checked where it is read (tests/shellcheck-passes states
+# the rule), and each with a source command or a trap that the rule cannot read when a changed
+# file's name stands near it, though it may source none; a deleted path is never checked itself,
+# only its sourcers. A changed .shellcheckrc checks every script. It prints the scripts first,
+# checks nothing, and says so, when the change reaches no shell script, and --list prints them, one
+# path per line, and checks none.
+# It skips each of those scripts whose check passed on this machine, in any worktree, when neither
+# it, a file that the rule follows for it, shellcheck's version, its flags, SHELLCHECK_OPTS nor the
+# settings file has changed since, marks it "(reused)" in the list and counts it in the first line;
+# the lock goes by the scripts left.
+# tests/shellcheck-passes keeps those passes, says what one covers and which source commands the
+# rule does not follow, and is used with CI=true for the picks alone, so CI checks afresh, as
+# tests/run shellcheck does.
 # With --shard, bats runs shard k of n of the files as tests/shards splits them, by each file's
 # seconds in CI (TESTS_TIMINGS' file, else tests/timings.tsv), as CI's shard jobs do; --list
 # prints that shard's files and runs none. A shard with no file (n above the file count) passes,
@@ -314,62 +322,19 @@ bats_files() {
     $1 == k && (changed == "" || $3 in chosen) { print root "/" $3 }'
 }
 
-# The shell scripts shellcheck --changed checks (see the header), one path per line, sorted.
+# The shell scripts of $every that shellcheck --changed picks (see the header), one path per line,
+# sorted.
 changed_scripts() {
-  local paths scripts checked lines status=0
+  local paths
   paths=$(changed_paths | sort -u) || return 1
-  scripts=$(shell_scripts)
-  mapfile -t checked <<<"$scripts"
   if grep -qxF .shellcheckrc <<<"$paths"; then
-    echo "$scripts"
-    return
+    echo "$every"
+  else
+    printf '%s\n\n%s\n' "$paths" "$every" | shellcheck_passes pick
   fi
-  # Each script's lines that may source a file, as "<script>:<line>", then the changed paths, then
-  # the scripts: a script is checked when it changed, or when a file such a line sources has the
-  # file name of a changed path or of a script checked for that.
-  lines=$(cd "$root" && grep -HE '(^|[^[:alnum:]_.-])source[[:space:]]|(^|[;&|[:space:]])\.[[:space:]]|#[[:space:]]*shellcheck[[:space:]]+source=' -- "${checked[@]}") ||
-    status=$?
-  ((status <= 1)) || return 1
-  {
-    [[ -z $lines ]] || echo "$lines"
-    echo
-    echo "$paths"
-    echo
-    echo "$scripts"
-  } | awk '
-    function name(path) { sub(/.*[\/=]/, "", path); return path }
-    $0 == "" { part++; next }
-    part == 0 {
-      script = $0; sub(/:.*/, "", script)
-      line = substr($0, length(script) + 2)
-      # A comment sources nothing but by its directive; any other line wherever it runs source or
-      # ., after another command or a # as well as first.
-      runs = "#[[:space:]]*shellcheck[[:space:]]+source="
-      if (line !~ /^[[:space:]]*#/) runs = runs "|(^|[^[:alnum:]_.-])source[[:space:]]+|(^|[;&|[:space:]])\\.[[:space:]]+"
-      while (match(line, runs)) {
-        line = substr(line, RSTART + RLENGTH)
-        # The file is the first word, past its command substitutions, nested ones from the inside
-        # out, such as $(dirname "$0") or $(cd "$(dirname "$0")" && pwd).
-        file = line
-        while (gsub(/\$\([^()]*\)/, "", file)) {}
-        sub(/[[:space:];].*/, "", file)
-        gsub(/["\047\\]/, "", file)
-        if (file != "") sourcers[name(file)] = sourcers[name(file)] "\n" script
-      }
-      next
-    }
-    part == 1 { changed[$0] = 1; queue[++last] = name($0); next }
-    { scripts[$0] = 1; if ($0 in changed) pick[$0] = 1 }
-    END {
-      for (at = 1; at <= last; at++) {
-        if (queue[at] in followed) continue
-        followed[queue[at]] = 1
-        n = split(sourcers[queue[at]], users, "\n")
-        for (i = 2; i <= n; i++) if (!(users[i] in pick)) { pick[users[i]] = 1; queue[++last] = name(users[i]) }
-      }
-      for (script in pick) if (script in scripts) print script
-    }' | LC_ALL=C sort
 }
+
+shellcheck_passes() { (cd "$root" && tests/shellcheck-passes "$@"); }
 
 # The paths --changed starts from (see the header), one per line, relative to the checkout. It
 # returns the status of a failing git diff (a base with no merge base with HEAD, say) before it
@@ -610,23 +575,30 @@ shellcheck_admission() {
   fi
 }
 
-# Checks each script named, relative to the root, with a shellcheck -x of its own, parallelism's
-# count at once, and prints each one's findings once all have ended, in the order named (see the
-# header).
+# How every script is checked, and what a kept pass was given (tests/shellcheck-passes).
+shellcheck_flags=(-x)
+
+# Checks each script named, relative to the root, with a shellcheck of its own, parallelism's count
+# at once, and prints each one's findings once all have ended, in the order named (see the header).
+# It leaves in $clean the places, among those named, of the scripts whose check exited 0 and printed
+# nothing.
 run_shellcheck() {
   local scripts=("$@") count out i color='' failed=0
   count=$(parallelism) || return 1
   out=$(team_mktemp -d) || return 1
   # Its output goes to a file, so shellcheck cannot tell that this run's goes to a terminal.
-  [[ ! -t 1 ]] || color=--color=always
+  [[ ! -t 1 ]] || color=' --color=always'
   # shellcheck disable=SC2016 # expanded by each script's bash
   for i in "${!scripts[@]}"; do printf '%s\0%s\0' "$i" "${scripts[i]}"; done |
     (cd "$root" && xargs -0 -r -n 2 -P "$count" bash -c '
       rc=0
-      shellcheck -x ${1:+"$1"} "$3" >"$0/$2" 2>&1 || rc=$?
+      shellcheck $1 "$3" >"$0/$2" 2>&1 || rc=$?
       ((rc < 2)) || echo "shellcheck: $3 ended $rc" >>"$0/$2"
-      ((rc == 0))' "$out" "$color") || failed=1
-  for i in "${!scripts[@]}"; do [[ ! -e $out/$i ]] || cat "$out/$i"; done
+      ((rc == 0)) && : >"$0/$2.passed"' "$out" "${shellcheck_flags[*]}$color") || failed=1
+  clean=()
+  for i in "${!scripts[@]}"; do
+    if [[ -s $out/$i ]]; then cat "$out/$i"; elif [[ -e $out/$i.passed ]]; then clean+=("$i"); fi
+  done
   ((failed == 0))
 }
 
@@ -897,6 +869,8 @@ run_bats() {
 
 selected=''
 if [[ -n $changed && $what == shellcheck ]]; then
+  # In a checkout without one of the directories find says so, and lists the others.
+  every=$(shell_scripts) || true
   selected=$(changed_scripts) || die "could not read the paths changed since $base"
 elif [[ -n $changed && $what == rust ]]; then
   selected=$(changed_rust_paths) || die "could not read the paths changed since $base"
@@ -924,11 +898,28 @@ SECONDS=0
 if [[ -n $changed && $what == shellcheck && -z $selected ]]; then
   echo "shellcheck: no shell script changed since $base, so none is checked"
 elif [[ -n $changed && $what == shellcheck ]]; then
-  mapfile -t scripts <<<"$selected"
-  shellcheck_admission "${#scripts[@]}"
-  echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: ${#scripts[@]} of $(shell_scripts | wc -l) scripts"
-  printf '  %s\n' "${scripts[@]}"
-  run_shellcheck "${scripts[@]}" || fail=1
+  # Each picked script as "<reused|check> TAB <ticket> TAB <script>", with no ticket where no pass
+  # is read or kept.
+  found='' unusable=''
+  if [[ ${CI:-} != true ]]; then
+    found=$(shellcheck_passes find "${shellcheck_flags[@]}" <<<"$selected") || found=$'unusable\ttests/shellcheck-passes failed'
+    if [[ $found == unusable$'\t'* ]]; then unusable=${found#*$'\t'} found=''; fi
+  fi
+  [[ -n $found ]] || found=$'check\t\t'${selected//$'\n'/$'\ncheck\t\t'}
+  mapfile -t left < <(grep '^check' <<<"$found")
+  # The run this may start instead looks for passes again, so it reuses those kept while it waited.
+  ((${#left[@]} == 0)) || shellcheck_admission "${#left[@]}"
+  picked=$(wc -l <<<"$found")
+  echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: $picked of $(wc -l <<<"$every") scripts picked, $((picked - ${#left[@]})) reused, ${#left[@]} checked"
+  sed -E $'s/^check\t[^\t]*\t(.*)/  \\1/; s/^reused\t[^\t]*\t(.*)/  \\1 (reused)/' <<<"$found"
+  [[ -z $unusable ]] || echo "shellcheck: no pass is reused or kept: $unusable"
+  if ((${#left[@]} > 0)); then
+    run_shellcheck "${left[@]#check$'\t'*$'\t'}" || fail=1
+    if [[ ${CI:-} != true && -z $unusable && ${#clean[@]} -gt 0 ]]; then
+      # A pass that cannot be kept, which the program says, is a check to run again and no failure.
+      for i in "${clean[@]}"; do echo "${left[i]}"; done | shellcheck_passes keep "${shellcheck_flags[@]}" || true
+    fi
+  fi
 elif [[ $what == all || $what == shellcheck ]]; then
   mapfile -t scripts < <(shell_scripts)
   shellcheck_admission "${#scripts[@]}"

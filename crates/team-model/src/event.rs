@@ -920,6 +920,7 @@ events! {
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
         checks: Option<Vec<Value>> = "checks",
+        confirmed: Option<Vec<Value>> = "confirmed",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",

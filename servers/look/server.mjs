@@ -54,30 +54,45 @@ function readPage(directory) {
 }
 
 // `directories` is an object of names to directories, whose pages it holds from now on.
-// `address(name)` gives an address of that page that works for one load.
-export async function serve(directories) {
-  const documents = new Map(Object.entries(directories).map(([name, directory]) =>
-    [name, documentOf(readPage(directory))]));
+// `path(name)` gives a path that page answers at for one load, and `answer(request, response)`
+// answers a request for a page: 404 for a path it did not give, or gave and answered.
+export function pagesOf(directories) {
+  const documents = new Map(Object.entries(directories)
+    .map(([name, directory]) => [name, documentOf(readPage(directory))]));
   const keys = new Map();
-  const server = createServer((request, response) => {
-    const key = request.method === "GET"
-      && request.url.match(/^\/page\/([0-9a-f]{32})(?:\?.*)?$/)?.[1];
-    const name = keys.get(key);
-    keys.delete(key);
-    response.writeHead(name === undefined ? 404 : 200, HEADERS);
-    response.end(name === undefined ? "no such page" : documents.get(name));
-  });
-  await new Promise((listening, failed) => {
-    server.once("error", failed);
-    server.listen(0, "127.0.0.1", listening);
-  });
   return {
-    address(name) {
+    path(name) {
       if (!documents.has(name)) throw new Error(`no page named ${name}`);
       const key = randomBytes(16).toString("hex");
       keys.set(key, name);
-      return `http://127.0.0.1:${server.address().port}/page/${key}`;
+      return `/page/${key}`;
     },
+    answer(request, response) {
+      const key = request.method === "GET"
+        && request.url.match(/^\/page\/([0-9a-f]{32})(?:\?.*)?$/)?.[1];
+      const name = keys.get(key);
+      keys.delete(key);
+      response.writeHead(name === undefined ? 404 : 200, HEADERS);
+      response.end(name === undefined ? "no such page" : documents.get(name));
+    },
+  };
+}
+
+export async function listen(server, port) {
+  await new Promise((listening, failed) => {
+    server.once("error", failed);
+    server.listen(port, "127.0.0.1", listening);
+  });
+  return server.address().port;
+}
+
+// Those pages on a free port, for this process's own browser: `address(name)` is `path`'s, whole.
+export async function serve(directories) {
+  const pages = pagesOf(directories);
+  const server = createServer(pages.answer);
+  const port = await listen(server, 0);
+  return {
+    address: (name) => `http://127.0.0.1:${port}${pages.path(name)}`,
     close: () => new Promise((closed) => {
       server.close(closed);
       server.closeAllConnections();
