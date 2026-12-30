@@ -112,13 +112,19 @@
 # usage read when it failed, else null), model_note (or null), usage_reading (the newest usage
 # reading while at most 30 minutes old, else null)}; with no reading at all, model_note is null
 # unless model_problem is set.
+# forecast is when the week reaches quota_reserve, the use at which launches stop (team-capacity),
+# at the rate of the last 24 hours, or since the week began while that is less than 24 hours ago:
+# {at}, or null when that is not before the reset, the week is not fresh, its use did not rise, it
+# has reached the stop, quota_reserve is 100, capacity.json cannot be read, or the day files hold no
+# reading from a day ago. The rate takes each hour's highest use.
 # week is how much of the week is used, the one answer for that, or null when no reading holds the
 # week: {used, resets_at, reset, reset_text, at, age_minutes, fresh (age_minutes at most 60), source
 # ("usage" or "line")}. It is the week of the newest usage reading that holds one, while that is at
 # most 60 minutes old, else of the newest reading of any kind that holds one, so it may differ from
 # seven_day in windows.
-# status reads each day file at most once, a machine's newest first, and an older one only while it
-# may still answer the windows, the model reading or the week.
+# status reads each day file at most once: a machine's files of the last 25 hours together, for the
+# answers and the forecast, then an older one only while it may still answer the windows, the model
+# reading or the week, newest first.
 # status reads only, and like line and usage it needs no team home: with none it reads this
 # machine's state files alone.
 # An assistant session is refused usage, the heartbeat's act (assistant_refusal in bin/lib/team.sh,
@@ -183,6 +189,11 @@ QUOTA_USAGE_SLACK_SECONDS=60
 STATE_DIR=$HOME/.local/state/agent-team
 STATE=$STATE_DIR/quota.json
 USAGE_STATE=$STATE_DIR/quota-usage.json
+# This machine's limits, as team-capacity reads them.
+SETTINGS=$HOME/.config/agent-team/capacity.json
+# The forecast's rate is over a day; the hour more reaches the reading taken a day before one that
+# is still fresh.
+QUOTA_FORECAST_HOURS=25
 
 # The jq definitions both subcommands share.
 # shellcheck disable=SC2016 # jq's variables
@@ -484,34 +495,63 @@ def looks_at($question; $n): $n <= 2 or $question == "windows" or $question == "
 def answer($readings; $n): with_entries(.key as $question
   | if .value == null and looks_at($question; $n)
     then .value = ([$readings[] | select(meets($question))] | max_by(.at)) else . end);
+# The week'"'"'s highest use in each hour of $readings, as [{used, resets_at, at}]: a session idle
+# since an earlier read repeats a use lower than the hour'"'"'s.
+def hours($readings): [$readings[] | select(.windows.seven_day != null)
+    | .windows.seven_day + {at} | {used, resets_at, at}]
+  | group_by([.resets_at, .at[0:13]]) | map(max_by([.used, .at]));
 '
 
-# machine_answers <directory>: the answers of one machine's day files as one JSON line, each from
-# its newest day file that holds one, among those the question may look at. Each file is read at
-# most once, newest first, and none once every question that may look at it has its answer. A file
-# that cannot be read ends the walk.
-machine_answers() {
-  local file got answers='{"windows": null, "model": null, "usage": null, "usage_week": null, "any_week": null}' n=0
-  while IFS= read -r file; do
-    n=$((n + 1))
-    # Whether a question may still look at the next file, then the answers so far.
-    got=$(jq -cRn --argjson answers "$answers" --argjson n "$n" "$READINGS_JQ"'
-      [readings] as $readings | $answers | answer($readings; $n)
-      | any(to_entries[]; .value == null and looks_at(.key; $n + 1)), .' <"$file") || break
-    answers=${got#*$'\n'}
-    [[ $got == true* ]] || break
-  done < <(find "$1" -maxdepth 1 -name '*.jsonl' -type f | sort -r)
-  printf '%s\n' "$answers"
+# read_day_files <rank> <answers> <file>...: three lines, whether a question may still look at the
+# next file, the answers with these files'"'"' readings at newest-file rank <rank>, and their hours.
+read_day_files() {
+  local rank=$1 answers=$2
+  shift 2
+  jq -cRn --argjson answers "$answers" --argjson rank "$rank" --argjson next "$((rank + $#))" "$READINGS_JQ"'
+    [readings] as $readings | ($answers | answer($readings; $rank)) as $now
+    | any($now | to_entries[]; .value == null and looks_at(.key; $next)), $now, hours($readings)' "$@"
 }
 
-# newest_readings: the answers to status's five questions as one JSON line, each the newest of every
-# machine's answer, of this machine's state file and of its usage attempt record's reading, the last
-# of them in that order at the same time. With no team home it reads the state files alone.
+# machine_answers <directory> <date>: {answers, hours} of one machine's day files as one JSON line:
+# each answer from its newest day file that holds one, among those the question may look at, and
+# hours from the files dated <date> or later. Those are read together, then each older one newest
+# first, until every question that may look at it has its answer; no file is read twice. A file
+# that cannot be read ends the walk.
+machine_answers() {
+  local file got more=true rest hours='[]' n=0 recent=() older=()
+  local answers='{"windows": null, "model": null, "usage": null, "usage_week": null, "any_week": null}'
+  while IFS= read -r file; do
+    # Oldest first, so a line still being written is at the end of jq's input.
+    if [[ ${file##*/} < $2 ]]; then older+=("$file"); else recent=("$file" ${recent[@]+"${recent[@]}"}); fi
+  done < <(find "$1" -maxdepth 1 -name '*.jsonl' -type f | sort -r)
+  if ((${#recent[@]})); then
+    n=${#recent[@]}
+    got=$(read_day_files 1 "$answers" "${recent[@]}") || true
+    if [[ -n $got ]]; then
+      more=${got%%$'\n'*} rest=${got#*$'\n'}
+      answers=${rest%$'\n'*} hours=${rest##*$'\n'}
+    fi
+  fi
+  for file in ${older[@]+"${older[@]}"}; do
+    [[ $more == true ]] || break
+    n=$((n + 1))
+    got=$(read_day_files "$n" "$answers" "$file") || break
+    more=${got%%$'\n'*} rest=${got#*$'\n'}
+    answers=${rest%$'\n'*}
+  done
+  printf '{"answers": %s, "hours": %s}\n' "$answers" "$hours"
+}
+
+# newest_readings: the answers to status's five questions, each the newest of every machine's
+# answer, of this machine's state file and of its usage attempt record's reading, the last of them
+# in that order at the same time, and hours, every machine's of the day files of the last
+# QUOTA_FORECAST_HOURS, as one JSON line. With no team home it reads the state files alone.
 newest_readings() {
-  local dir machines=()
+  local dir since machines=()
+  TZ=UTC0 printf -v since '%(%F)T' "$((EPOCHSECONDS - QUOTA_FORECAST_HOURS * 3600))"
   if [[ -z $TEAM_HOME_PROBLEM && -n $TEAM_HOME && -d $TEAM_HOME ]]; then
     for dir in "$TEAM_HOME"/usage/*/quota; do
-      [[ ! -d $dir ]] || machines+=("$(machine_answers "$dir")")
+      [[ ! -d $dir ]] || machines+=("$(machine_answers "$dir" "$since")")
     done
   fi
   {
@@ -520,13 +560,14 @@ newest_readings() {
   } | jq -cRn --argjson machines "[$(IFS=,; echo "${machines[*]}")]" "$READINGS_JQ"'
     [readings] as $here
     | [questions[] as $question | {key: $question,
-        value: ([($machines[][$question] | values), ($here[] | select(meets($question)))] | max_by(.at))}]
-    | from_entries'
+        value: ([($machines[].answers[$question] | values), ($here[] | select(meets($question)))] | max_by(.at))}]
+    | from_entries + {hours: [$machines[].hours[]]}'
 }
 
 # team-quota status's object from the answers of newest_readings on stdin and the why of this
 # machine's last usage read, $problem, when it failed (or null), with $every,
-# QUOTA_USAGE_EVERY_MINUTES, for the note.
+# QUOTA_USAGE_EVERY_MINUTES, for the note, and $given, the settings file as jq -s reads it (null
+# when it cannot), for the forecast. The program takes capacity.jq's and stack.jq's definitions.
 # shellcheck disable=SC2016 # jq's variables
 STATUS_JQ=$QUOTA_JQ'
 now as $now
@@ -535,6 +576,25 @@ now as $now
     | . + {reset: $reset,
            reset_text: (if $reset then "reset at \($t | clock), since this reading" else "resets \($t | clock)" end),
            crossed: (if $reset then [] else [$thresholds[] | select($w.used >= .)] end)};
+# When the week reaches $reserve percent, where launches stop, at the rate of the last 24 hours, or
+# since the week began when that is less than 24 hours before $week was read: {at}, or null when
+# that is not before the reset, or there is too little to say. $hours is the hours of
+# newest_readings.
+  def forecast($week; $hours; $reserve):
+    if $week == null or $week.reset or ($week.fresh | not) or $reserve == null or $reserve == 100 then null
+    else ($week.at | fromdateiso8601) as $t
+    | ($week.resets_at | fromdateiso8601) as $end
+    | ($end - 7 * 86400) as $start
+    # The two readers of a week give its reset a second apart.
+    | [$hours[] | select((.resets_at | fromdateiso8601) - $end | fabs < 3600)] as $running
+    | ([$week.used, $running[].used] | max) as $used
+    | (if $t - $start < 86400 then {used: 0, t: ([$start, $t - 3600] | min)}
+       else ($t - 86400 | todate) as $day_ago
+       | [$running[] | select(.at[0:13] <= $day_ago[0:13])] | max_by([.at[0:13], .used])
+       | if . == null then null else {used, t: (.at | fromdateiso8601)} end end) as $then
+    | if $used >= $reserve or $then == null or $used <= $then.used then null
+      else $t + ($reserve - $used) * ($t - $then.t) / ($used - $then.used)
+      | if . >= $end then null else {at: (floor | todate)} end end end;
 .windows as $r | .model as $model | .usage as $usage | .usage_week as $usage_week | .any_week as $any_week
 | (if $r == null then null else $r | age end) as $age
 | (if $model == null then null else $model | age end) as $model_age
@@ -556,7 +616,9 @@ now as $now
    elif $model_fresh | not then "model windows: none fresh, the last read \($model_age) min ago on \($where)"
    elif $models == [] then "model windows: none, Claude Code'"'"'s usage read \($model_age) min ago on \($where) gives no model'"'"'s own week"
    else null end) as $note
-| {schema: "team-quota/1", reading: $r, age_minutes: $age, fresh: ($age != null and $age <= $fresh), windows: ($windows + $models), week: $week,
+| ($given | if . == null or capacity_problems != "" then null else capacity_settings.quota_reserve end) as $reserve
+| forecast($week; .hours; $reserve) as $forecast
+| {schema: "team-quota/1", reading: $r, age_minutes: $age, fresh: ($age != null and $age <= $fresh), windows: ($windows + $models), week: $week, forecast: $forecast,
    model_reading: $model, model_age_minutes: $model_age, model_fresh: $model_fresh, model_problem: $problem,
    model_note: (if $note == null or ($r == null and $model == null and $problem == null) then null
      else $note + "; a rule on a model'"'"'s week falls back to seven_day"
@@ -577,7 +639,7 @@ STATUS_TEXT_JQ='
 '
 
 quota_status() {
-  local json='' status readings problem
+  local json='' status readings problem given='[{}]'
   while (($#)); do
     case $1 in
       --json) [[ -z $json ]] || usage_error "$USAGE"; json=1 ;;
@@ -591,11 +653,12 @@ quota_status() {
   if [[ -f $USAGE_STATE ]]; then
     problem=$(jq -c 'if .ok == false and (.why | type) == "string" then .why else null end' "$USAGE_STATE" 2>/dev/null) || problem=null
   fi
+  [[ ! -e $SETTINGS ]] || given=$(jq -s . "$SETTINGS" 2>/dev/null) || given=null
   daniel_zone >/dev/null
-  status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
+  status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c -L "$TEAM_LIB" --argjson given "$given" --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
     --argjson model_fresh "$QUOTA_MODEL_FRESH_MINUTES" --argjson problem "$problem" \
     --argjson every "$QUOTA_USAGE_EVERY_MINUTES" --argjson week_fresh "$QUOTA_WEEK_FRESH_MINUTES" \
-    "$STATUS_JQ" <<<"$readings")
+    'include "capacity"; include "stack"; '"$STATUS_JQ" <<<"$readings")
   if [[ -n $json ]]; then
     printf '%s\n' "$status"
   else
