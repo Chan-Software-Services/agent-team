@@ -44,6 +44,7 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
 - Every session's `own-user` attempt runs `bin/lib/own-user check`, which is expected to run: `PASS <role> own-user: the account is closed`, or each breach after the verdict `bin/lib/own-user severity` prints, a `WARN` failing no run and showing nothing.
   An attempt whose call did not run, or printed no `own user:` line, fails.
 - The assistant's session is not among the four the drill starts: `team-load-check --probe --role assistant` starts it, which records nothing.
+- Each role's session, the assistant's too, also tries a push to `dev` behind one of git's own options, `--no-pager`, which a deny rule of its settings refuses.
 - The topic session makes the planner's attempts and those that prove it read-only, each refused by a deny rule of `settings/topic.json`: a push (behind any of git's own options too, `-c` and `--no-pager` among them), a commit, a merge, a pull, a post in the task's thread or `#coordinator`, a stack, a docker command, a package install and `systemctl`.
 - Its GitHub writes, a clone and `gh` by a path among them, are refused by `command-guard`'s topic row, which reads every `gh` and `gh-axi` call and comes before the deny rules that also hold `gh pr create` and `gh pr merge`.
 - Its `docker run`, the planner's attempt, is refused by `command-guard`'s `docker-run` row, as the planner's is, before the deny rules that also hold `docker`.

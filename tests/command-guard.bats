@@ -2596,6 +2596,26 @@ TOPIC_GITHUB="a GitHub write, which a topic session never makes"
   done
 }
 
+@test "a worker's push to dev, main or the lease ref is denied behind any of git's options and by git named by a path, and a task branch's push passes" {
+  local settings=$REPO_ROOT/settings/worker.json command push through=''
+  for push in "origin dev" "origin main" "origin HEAD:dev" "origin HEAD:main" \
+    "origin lease" "-u origin lease --force-with-lease" "origin HEAD:lease" "origin :lease --dry-run" \
+    "origin abc123:refs/heads/lease"; do
+    for command in "git push $push" "git --no-pager push $push" "git -P push $push" \
+      "git -C ~/wt push $push" "/usr/bin/git push $push" "/usr/bin/git -P push $push"; do
+      denied_in "$settings" "$command" || through+=$command$'\n'
+    done
+  done
+  assert_equal "$through" ""
+  for command in "git push origin fix/T1-fix-it" "git push -u origin feat/T1-x" "git -C ~/wt push -u origin feat/T1-x" \
+    "git --no-pager push origin feat/T1-x" "/usr/bin/git push -u origin feat/T1-x" \
+    "/usr/bin/git -C ~/wt push origin feat/T1-x" "git push origin feat/T1-dev-page" \
+    "git --no-pager push -u origin fix/T1-main-menu" "git -C ~/wt push origin docs/T1-notes-on-dev" \
+    "git --no-pager push origin feat/T1-lease-drill"; do
+    passes "$command"
+  done
+}
+
 @test "the assistant's reads and writes of the thread list pass at the fast path, as a worker's do" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
