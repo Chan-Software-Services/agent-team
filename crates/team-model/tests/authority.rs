@@ -571,7 +571,7 @@ fn each_row_of_the_verbs_table_is_one_principals_and_names_its_rule() {
     for principal in every_principal() {
         let held = verbs(&principal);
         assert!(
-            VERBS.iter().any(|row| row.verbs == held),
+            VERBS.iter().any(|row| row.verbs() == held),
             "{principal} holds a row of the table"
         );
     }
