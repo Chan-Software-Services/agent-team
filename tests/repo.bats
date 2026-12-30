@@ -2909,8 +2909,9 @@ team-review-status https://github.com/me/shop/pull/5 a1b2c3d4e5f60718293a4b5c6d7
 COMMANDS
 }
 
-@test "GitHub's CI and the macOS Rust job run on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run on the pull requests and by hand, and no workflow but the comment checker's release runs on a push, none for a fork's target" {
+@test "GitHub's CI and the macOS Rust job run on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run on the pull requests and by hand, and no workflow but the comment checker's release and the guide's pages runs on a push, none for a fork's target" {
   local workflow triggers ci=$REPO_ROOT/.github/workflows/ci.yml release=$REPO_ROOT/.github/workflows/comment-check-release.yml
+  local pages=$REPO_ROOT/.github/workflows/guide-pages.yml
   # The top-level keys under on:, the branches its pull_request names, and merge_group's types.
   for workflow in ci.yml rust-macos.yml; do
     assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$REPO_ROOT/.github/workflows/$workflow")" \
@@ -2933,14 +2934,40 @@ COMMANDS
     branches: [dev]
     paths: [crates/comment-check/**, Cargo.lock]
   workflow_dispatch:'
+  # The guide is served from dev, so its pages are published on a push that changes them.
+  assert_equal "$(sed -n '/^on:$/,/^[a-z]/{/^ /p}' "$pages")" '  push:
+    branches: [dev]
+    paths: [docs/guide/**]
+  workflow_dispatch:'
   for workflow in "$REPO_ROOT"/.github/workflows/*.yml; do
     triggers='push|pull_request_target|schedule'
-    [[ $workflow != "$release" ]] || triggers='pull_request_target|schedule'
+    [[ $workflow != "$release" && $workflow != "$pages" ]] || triggers='pull_request_target|schedule'
     if grep -nE "^\s*($triggers):" "$workflow"; then
       echo "$workflow runs on a push, a schedule or with a fork's target's secrets" >&2
       return 1
     fi
   done
+}
+
+@test "the guide's pages workflow publishes docs/guide alone, with no permission at its top, the three a deploy needs on its one job and every action pinned, and cancels no run under way" {
+  local file=$REPO_ROOT/.github/workflows/guide-pages.yml checkout
+  grep -qxF 'permissions: {}' "$file"
+  assert_equal "$(sed -n '/^concurrency:$/,/^[a-z]/s/^  //p' "$file")" $'group: guide-pages\ncancel-in-progress: false'
+  assert_equal "$(sed -n '/^jobs:$/,$s/^  \([A-Za-z0-9_-]*\):$/\1/p' "$file")" guide-pages
+  assert_equal "$(sed -n '/^    permissions:$/,/^    [a-z]/s/^      //p' "$file")" $'contents: read\npages: write\nid-token: write'
+  grep -qx '    runs-on: ubuntu-24.04' "$file"
+  # A run by hand on another branch would publish pages no review has seen.
+  grep -qxF "    if: github.ref == 'refs/heads/dev'" "$file"
+  grep -qx '    environment: github-pages' "$file"
+  grep -qx '    timeout-minutes: [0-9]*' "$file"
+  # Three actions, each at a full sha with its version, the checkout at CI's pin.
+  assert_equal "$(grep -c -E '^ *(- )?uses: ' "$file")" 3
+  assert_equal "$(sed -n -E 's/^ *(- )?uses: ([^@]+)@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$/\2/p' "$file")" \
+    $'actions/checkout\nactions/upload-pages-artifact\nactions/deploy-pages'
+  checkout=$(grep -m1 -o 'actions/checkout@.*' "$REPO_ROOT/.github/workflows/ci.yml")
+  grep -qF "uses: $checkout" "$file"
+  grep -qx '          persist-credentials: false' "$file"
+  assert_equal "$(sed -n 's/^          path: //p' "$file")" docs/guide
 }
 
 # The code checkout follows dev, so only a change bound for dev can take a hooked script from a
@@ -3717,7 +3744,8 @@ comment-check-release.yml release-build
 comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64, ubuntu-24.04)
 comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
 comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
-comment-check-release.yml release-publish'
+comment-check-release.yml release-publish
+guide-pages.yml guide-pages'
   assert_equal "$listed" "$expected"
   json=$(jq -Rnc '[inputs | capture("^(?<workflow>[^ ]+) (?<check>.*)$")]' <<<"$expected")
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
@@ -4931,7 +4959,7 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they wait for memory alone, as a test run; three
+# end-to-end run, would cost more than they do, so they wait for room alone, as a test run; three
 # or more wait for the lock, which names the run it holds for.
 @test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, and runs one or two as a test run" {
   local copy=$BATS_TEST_TMPDIR/copy call

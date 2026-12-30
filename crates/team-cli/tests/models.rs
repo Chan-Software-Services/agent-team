@@ -259,8 +259,9 @@ fn an_unknown_field_is_refused_by_check_alone() {
 fn templates_prints_each_template_and_its_category() {
     let (code, out, err) = Fixture::new(None, None).run(&["templates"]);
     assert_eq!((code, err.as_str()), (Some(0), ""));
-    assert_eq!(out.lines().count(), 19);
+    assert_eq!(out.lines().count(), 20);
     assert!(out.lines().any(|line| line == "memory-review planner"));
+    assert!(out.lines().any(|line| line == "guide builder"));
     assert_eq!(out.lines().next(), Some("planner-feature planner.feature"));
     assert_eq!(out.lines().last(), Some("topic topic"));
 }

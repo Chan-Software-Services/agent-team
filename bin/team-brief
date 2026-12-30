@@ -23,6 +23,8 @@
 #               deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
+#               guide (a builder that makes an edition of the guide: --set edition=,
+#               edition_model= (Fable or Opus) and previous= (the last edition's date, or none)),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
 #               --set role=, brief= its last brief, from= what it resumes after, snapshot= what
 #               became of the uncommitted changes the stow found),
@@ -58,7 +60,7 @@
 # branch_ci too, local_checks or not, "Run only the tests you wrote or changed, never the whole
 # suite, which CI runs on your branch's head: " and its changed_tests; with a list in force of
 # test_commands (team project <name> test_commands), each of these ends "Run each test command in a
-# call of its own, and it starts once the machine has memory for it: when its call moves to the
+# call of its own, and it starts once the machine has room for it: when its call moves to the
 # background, wait for it there and never start it a second time, and when it exits 75, do what its
 # last line says: report paused with that line, or run it again."), ui, pick, task_branch and
 # task_worktree (the task worktree's branch and path, the same as branch and worktree without
@@ -179,9 +181,9 @@
 # (team-next's, on the findings verdict) logged such a ci, findings adds ", and the failed checks
 # <names> in <that report>", refused as unfilled while the report does not exist;
 # goal the first sentence of the plan's ## Goal section, its first line of text past any HTML
-# comment, a list marker dropped. A derived fact with no source is refused as unfilled, naming its
-# --set, only when the template uses it; GitHub unreadable for head is
-# refused naming --set head=.
+# comment, a list marker dropped, and for guide the guide's own when the plan has none. A derived
+# fact with no source is refused as unfilled, naming its --set, only when the template uses it;
+# GitHub unreadable for head is refused naming --set head=.
 # since is always derived, the caller's --set or --set-file since= added after it as "The
 # coordinator adds: <text>": after fetching origin/<base> into the worktree (and reviewed and head,
 # when it lacks them; a failed fetch of the base is exit 75, nothing written), it gives the latest
@@ -477,11 +479,11 @@ elif [[ -n $changed_tests ]]; then
   values[tests]="Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: $changed_tests"
 fi
 # The shell of a builder of a project with test_commands routes each of them through a wait for
-# memory (team-worker), so its brief says what that wait looks like.
+# room (team-worker), so its brief says what that wait looks like.
 test_commands=$(team_project "$project" test_commands)
 if [[ -n $test_commands ]]; then
   [[ ${values[tests]} == *. ]] || values[tests]+=.
-  values[tests]+=" Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again."
+  values[tests]+=" Run each test command in a call of its own, and it starts once the machine has room for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again."
 fi
 # A builder of a project with branch_ci ends its round with CI's run of the head it pushed, which
 # team-ci-run finds or starts and waits on; under a Disclosure section a ticket's builder pushes
@@ -861,6 +863,7 @@ fi
 if deriving goal; then
   # The first sentence of the plan's ## Goal, one sentence per line as the team writes Markdown.
   goal=$(plan_text Goal)
+  [[ -n $goal || $template != guide ]] || goal='a guide to the whole system, in an edition a phone can read'
   if [[ -n $goal ]]; then values[goal]=$goal; else underivable goal "$(tilde "$plan_file") has no ## Goal sentence; --set goal="; fi
 fi
 if deriving head; then

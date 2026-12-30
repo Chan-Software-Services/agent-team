@@ -47,6 +47,7 @@ fn the_table_has_thirty_one_categories_and_seven_roles_in_order() {
     );
     assert!(TEMPLATES.iter().all(|(_, category)| is_category(category)));
     assert_eq!(template_category("retro"), Some("planner.retro"));
+    assert_eq!(template_category("guide"), Some("builder"));
     assert_eq!(template_category("resume"), None);
 }
 
