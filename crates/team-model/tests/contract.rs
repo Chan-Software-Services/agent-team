@@ -485,6 +485,7 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
         unreachable!("review has optional fields");
     };
     assert_eq!(optional.shift_remove("report"), Some(json!("string")));
+    assert_eq!(optional.shift_remove("confirmed"), Some(json!("array")));
     let Some(Value::Object(done)) = generated["kinds"].get_mut("done") else {
         unreachable!("done is a kind");
     };
@@ -961,6 +962,7 @@ fn the_pre_merge_check_kind_is_team_merges_line_of_one_checks_run() {
 #[test]
 fn a_review_may_list_the_checks_it_passed() {
     assert_eq!(fields_of("review")["optional"]["checks"], json!("array"));
+    assert_eq!(fields_of("review")["optional"]["confirmed"], json!("array"));
 }
 
 #[test]

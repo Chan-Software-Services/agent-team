@@ -32,6 +32,10 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 {{proofs}}
 
+## Files outside the approved scope
+
+{{outside_scope}}
+
 ## Check
 
 1. Every finding in `{{task_dir}}/review.md` that went back to the builder (each `blocking`, `note: correctness`, `note: security` and `note: real-data`, and, in a review that holds one of those, each plain `note` whose scope is `change`, except a `note: design`) is fixed at `{{head}}`, or the task records Daniel's decision to keep it; every other plain `note` is queued as the task's follow-up, not for this task.
@@ -52,7 +56,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   A fix you name and a test plan's expected result are one you have checked as you check the change, and a widening finding's fix undoes or narrows what the earlier fix added (reverting it, or making the earlier finding a documented limit in the code's header), never adds to it, unless that leaves a `blocking` or `note: security` finding open, which you say.
   Give in it the count of each kind among the findings that stand at `{{head}}`, its new ones and any earlier one sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` and `note: user` counted with them by its scope, the numbers of the `change` notes it counts and of its new `before` notes, the numbers of the `note: design` ones and of the `note: user` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `{{team_code}}/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: there is no PR yet, and the re-review of the PR, once the builder opens it, posts the comment and sets the status.
-- Report a `verdict`: `verdict` `pass` with `target` `{{head}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `{{head}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `user` the user notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; `confirmed` the paths "Files outside the approved scope" has you confirm; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
 {{> path}}
 {{> preferences}}
 

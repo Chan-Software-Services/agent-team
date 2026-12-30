@@ -8,8 +8,8 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
 
   --root <dir>      a directory under which removing and renaming stay allowed; one that is no
                     directory is refused (exit 3)
-  --session <file>  add the roots of a worker's or gate agent's session, read from its session
-                    file (below), which bin/lib/confine-session wrote at the launch
+  --session <file>  add the roots of a worker's session, read from its session file (below), which
+                    bin/lib/confine-session wrote at the launch
   --shell           run the session file's shell, with the words after -- as its arguments,
                     on macOS after --noprofile (below); a usage error without --session
   --entry <form>    set AGENT_TEAM_CONFINE_SHELL=1 (shell) or AGENT_TEAM_CONFINE_PREFIX=1 (prefix)

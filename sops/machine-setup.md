@@ -110,7 +110,7 @@ Once the tools stage is done, `~/agent-team/bin/team-bootstrap --stage teamd` bu
 - `~/.no-mistakes/config.yaml` comes back with `team-secrets restore`, one of stage 7's steps, and the doctor's `gate-agent` line fails until it runs the gate on the agent `bin/lib/gate-models.json` names, set up the way the team runs that agent, warns while a model differs from that file's, and on a Claude gate only warns while nothing but its `--settings` is missing.
   On opencode: `agent: opencode`, and `agent_path_override` naming the wrapper for `opencode` by this machine's full path (no-mistakes does not expand `~`), where a copy saved on another machine names that machine's.
   OpenCode is OpenCode 2, the npm package `@opencode/cli` at `bin/lib/tools.lock`'s pin, which the `tool opencode` line's fix installs after removing OpenCode 1's `opencode-ai` (both own the `opencode` command), so one `--stage tools` run moves a machine.
-  The move is Daniel's to allow: home-pc moves after a merge on Daniel's yes, with the coordinator running `team-bootstrap --stage tools`, then `team-doctor`, then, on a machine whose gate runs on Claude, the probe once by hand, since only an opencode gate has the doctor run it (`node ~/agent-team/bin/lib/opencode-probe.mjs ~/agent-team/bin/lib/opencode-gate ~/agent-team "$(mktemp -d)" 90`, which prints one line and exits 0); the MacBook moves at its next use, by Daniel, with the same commands.
+  The move is Daniel's to allow: home-pc moves on Daniel's yes once the pin has merged, with the coordinator running `team-bootstrap --stage tools`, then `team-doctor`, then, on a machine whose gate runs on Claude, the probe once by hand, since only an opencode gate has the doctor run it (`node ~/agent-team/bin/lib/opencode-probe.mjs ~/agent-team/bin/lib/opencode-gate ~/agent-team "$(mktemp -d)" 90`, which prints one line and exits 0); the MacBook moves at its next use, by Daniel, with the same commands.
   The wrapper loads the directory `~/agent-team/bin/lib/opencode-guard/` as an opencode plugin through `OPENCODE_CONFIG_CONTENT`, whose `plugins` OpenCode adds to `opencode-gate.json`'s without changing that file, and starts opencode with its updater off (`OPENCODE_DISABLE_AUTOUPDATE=1`), so the version the doctor checks is the version the gate runs; the plugin runs `command-guard` before every shell call of the gate's agents, so they are refused what `command-guard` refuses a Claude gate's agents (below), with the session's git worktree as their own and no job tmp, and passes only the other tools its list, `bin/lib/opencode-guard/tools.js`, allows (the file, search, question, skill, subagent and web tools).
   It refuses every other name: Code Mode's `execute`, which runs commands the guard cannot read, and `automation_create`, `opencode_worktree_remove` and `opencode_session_move`, which store a command to run later, delete a worktree's files and move the session out of its worktree, each with its own reason, and any name with no row in the list (a tool a later OpenCode adds, an MCP server's or another plugin's) with one general reason, until Daniel judges the tool and gives it a row there.
   The wrapper's `OPENCODE_CONFIG_CONTENT` also sets `formatter` to `false`, which turns off every formatter a config file names, the worktree's own `opencode.json` included: OpenCode's `write`, `edit` and `patch` start a file's formatter after they write it, a command the plugin never reads.
@@ -321,7 +321,8 @@ A dead assistant alone starts nothing.
 ### The walk view's network
 
 The walk view is a page this host serves on its loopback, showing a headless browser that whoever opens it drives.
-Daniel reaches it from their own devices through Tailscale, or over SSH.
+A prototype opened with `look open` is served at the same address, one of the two at a time, and only over Tailscale.
+Daniel reaches the walk view from their own devices through Tailscale, or over SSH.
 `~/agent-team/toolkits/frontend/scripts/walk-view --help` names its commands, and `walk-view try` starts it on a page made to feel the delay.
 Without the steps below it is reached over SSH alone.
 
@@ -345,7 +346,7 @@ Daniel does these once, in this order.
    The first grant keeps Daniel's own devices as they are with each other, and the test makes Tailscale refuse a later edit that opens one of those seven ports to this host.
    What shuts every other port is that no grant or rule names `tag:team-host` as a source: keep it so.
 2. On this host: `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled`, then `sudo tailscale up --advertise-tags=tag:team-host --accept-dns=false --accept-routes=false`, whose link Daniel opens.
-3. On this host: `sudo tailscale serve --bg --http=80 http://127.0.0.1:7979`, which stays through a reboot; with no view running, nothing answers behind it.
+3. On this host: `sudo tailscale serve --bg --http=80 http://127.0.0.1:7979`, which stays through a reboot; with neither a view nor a prototype open, nothing answers behind it.
 4. Tailscale's app on the phone, signed in with the same account.
 5. With the PC, the MacBook and the phone on, the agent runs `~/agent-team/toolkits/frontend/scripts/walk-view check`, which must say `ok` for each of the three; no Tailscale link is printed before that.
    A device added later is tested the same way before a link is printed again, and one no longer used is removed in Tailscale's admin page.
@@ -359,6 +360,7 @@ To undo it:
 What the setup leaves open:
 
 - A view's link holds its key, and is in the output of the `walk-view try` that started it: whoever reads it there and reaches the page can use the view while it runs.
+- A prototype's link holds its key, and is in the task's thread and in the output of the `look open` that gave it: whoever reads it there and reaches the page can see the prototype while it is open.
 - Any account on this host, not only the team's user, can reach port 9222, the view's browser, while a view runs.
 
 ### What waits, and what is shared

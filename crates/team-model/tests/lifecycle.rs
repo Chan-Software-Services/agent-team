@@ -763,7 +763,7 @@ fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_tas
 }
 
 #[test]
-fn a_small_or_bug_task_builds_from_its_open_a_research_retro_architecture_or_memory_review_task_plans_and_a_path_the_table_lacks_plans()
+fn a_small_or_bug_task_builds_from_its_open_and_a_task_of_any_other_path_plans_one_the_table_lacks_included()
  {
     for (path, want) in [
         ("small", "building"),
@@ -772,6 +772,7 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_retro_architecture_or_mem
         ("retro", "planning"),
         ("architecture", "planning"),
         ("memory-review", "planning"),
+        ("queue-audit", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -2003,6 +2004,7 @@ fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order
             "retro planning none report false",
             "architecture planning none report false",
             "memory-review planning none report false",
+            "queue-audit planning none report false",
             "topic planning none answer false",
             "optimize planning daniel pr-with-proof false",
         ]
@@ -2056,6 +2058,7 @@ fn a_task_of_a_path_with_no_plan_approval_takes_a_builder_whatever_its_phase() {
         "retro",
         "architecture",
         "memory-review",
+        "queue-audit",
         "topic",
     ] {
         let mut ledger = Ledger::new();

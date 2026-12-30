@@ -35,6 +35,12 @@ The coordinator's short statement of a task when it opens it, `plan.md` today.
 **Plan**:
 A build task's spec and tickets, in versions; an approval names a version.
 
+**Scope**:
+The files and directories an approved plan says its change touches.
+
+**Confirmed path**:
+A changed file outside the scope that the review which stands for the head says the approved change needs, with its reason.
+
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
@@ -143,6 +149,10 @@ The task queue, the proposals approved and not yet opened.
 **Queue review**:
 The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
 It ends in one list of what waits on Daniel.
+
+**Queue audit**:
+The weekly task that reads every item of the queue in full and gives each a verdict with its evidence.
+It changes nothing: the coordinator applies its fixes, and Daniel answers its choices.
 
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
@@ -278,6 +288,12 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Background job**:
+Work `teamd` starts by itself, at its start, at a heartbeat mark or on an event, and not to answer a request.
+
+**Test home**:
+The shared layout of a machine and its team home that a test of `teamd` starts the engine from, in place of a layout of its own.
+
 **Memory**:
 One fact a session keeps for later sessions, a file of a memory directory, with the day it was last checked once it has been, the end it names when it has one, and the word of Daniel's it records when it records one.
 _Avoid_: memory note
@@ -332,3 +348,4 @@ Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):
 - "Claim" for a worker's report.
 - "Finding" for what a sweep or the reconciler finds, which is an attention item.
 - "Handoff" for a hand-off between sessions; the lease handoff keeps it.
+- "Loop" for a background job that runs once; one that repeats until it is told to stop keeps it.

@@ -4,7 +4,7 @@ kind: adr
 describes: [bin/team-merge, bin/team-next, bin/lib/ledger.jq, sops/merging.md]
 verified: 2026-12-27
 sources: [T1093, T938, T922]
-status: accepted
+status: superseded by 2026-12-29-a-reviewer-confirms-a-file-outside-the-scope
 ---
 
 # A pull request merges once its gates pass, on every project and path, and asks Daniel for nothing
