@@ -31,7 +31,7 @@ gate_rules_drift() {
   # its name alone ('^Name$'), with the reason; none does today.
   local -a workers=() left_out=(
     # A worker's branch and history: the base branch, the lease, a reset, a clean, a skipped hook.
-    '^Bash\(git (-C \* )?push '
+    '^Bash\((\*/)?git (-\* )?push '
     '^Bash\(git (reset |clean|branch -D)'
     '--no-verify|^Bash\(git commit .*-n'
     # Git's hooks path and config.
