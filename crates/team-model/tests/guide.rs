@@ -273,6 +273,12 @@ fn a_directory_named_home_or_users_inside_a_path_is_no_private_thing() {
         "./home/x and ../Users/x",
         "a-dir/home/x, a.d/Users/x, a_1/home/x",
         "tests//home/x",
+        "var/home/x and mnt/c/Users/x",
+        "https://example.org/var/home/x",
+        "http://example.org:8080/mnt/c/Users/x",
+        "HTTPS://user@example.org/a%20b/home/x",
+        "[x](https://example.org/a/home/x)",
+        "<a href=\"https://example.org/a/Users/x\">x</a>",
     ] {
         assert_eq!(home_lines_in_plain_text(path), BTreeSet::new(), "{path}");
         assert_eq!(home_lines_on_a_page(path), BTreeSet::new(), "{path}");
@@ -302,33 +308,41 @@ fn a_row_of_the_parts_table_for_a_directory_named_home_is_no_private_thing() {
 
 #[test]
 fn an_absolute_path_into_a_home_directory_is_found_however_it_is_written() {
+    let second = BTreeSet::from([2]);
+    let found = |written: &str| {
+        let text = format!("x\n{written}");
+        assert_eq!(home_lines_in_plain_text(&text), second, "{written}");
+        assert_eq!(home_lines_on_a_page(&text), second, "{written}");
+    };
     for root in ["home", "Users"] {
-        let path = format!("/{root}/someone");
-        for written in [
-            path.clone(),
-            format!("see {path}"),
-            format!("\"{path}\""),
-            format!("'{path}'"),
-            format!("({path})"),
-            format!("[{path}]"),
-            format!("{{{path}}}"),
-            format!("<code>{path}</code>"),
-            format!("`{path}`"),
-            format!("DIR={path}"),
-            format!("host:{path}"),
-            format!("a,{path}"),
-            format!("~{path}"),
-            format!("\u{e9}{path}"),
-            format!("/{path}"),
-            format!("file://{path}"),
-            format!("file:////{root}/someone"),
-            format!("file://localhost{path}"),
-            format!("see https://example.org:8080{path}"),
-        ] {
-            let text = format!("x\n{written}");
-            let second = BTreeSet::from([2]);
-            assert_eq!(home_lines_in_plain_text(&text), second, "{written}");
-            assert_eq!(home_lines_on_a_page(&text), second, "{written}");
+        found(&format!("see https://example.org:8080/{root}/someone"));
+        for above in ["", "/var", "/mnt/c", "/System/Volumes/Data"] {
+            let path = format!("{above}/{root}/someone");
+            for written in [
+                path.clone(),
+                format!("see {path}"),
+                format!("\"{path}\""),
+                format!("'{path}'"),
+                format!("({path})"),
+                format!("[{path}]"),
+                format!("{{{path}}}"),
+                format!("<code>{path}</code>"),
+                format!("`{path}`"),
+                format!("DIR={path}"),
+                format!("host:{path}"),
+                format!("a,{path}"),
+                format!("~{path}"),
+                format!("\u{e9}{path}"),
+                format!("/{path}"),
+                format!("file://{path}"),
+                format!("file:///{path}"),
+                format!("file://localhost{path}"),
+                format!("sftp://example.org{path}"),
+                format!("see https://example.org/?dir={path}"),
+                format!("see https://example.org/a,{path}"),
+            ] {
+                found(&written);
+            }
         }
     }
 }

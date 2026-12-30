@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -43,6 +44,11 @@ static DIGITS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[0-9]{17,}")
 static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(r#"(?:\A|[^A-Za-z0-9_./-]|[A-Za-z][A-Za-z0-9+.-]*://[^/\s"'<>]*)/+(?:home|Users)/"#)
 });
+static HTTP_URL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(r"(?i)\bhttps?://[A-Za-z0-9_.~%@:\[\]-]*(?:/[A-Za-z0-9_.~%+@!$&*-]*)*")
+});
+static HOME_BELOW: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r#"(?:\A|[^A-Za-z0-9_./-])/+(?:[^/\s"'<>]+/+)+(?:home|Users)/"#));
 static TASK: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\bT[0-9]+\b"));
 static OTHER_BULLET: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"\A\s*(?:[*+]\s|-`|`[^`]+`(?:, `[^`]+`)*:)"));
@@ -401,7 +407,18 @@ pub fn private(text: &str) -> BTreeSet<Hit> {
     for at in found(&TASK, text).filter(|at| at.as_str() != "T0") {
         hit(at.start(), Private::Task);
     }
+    let outside_urls = without_http_urls(text);
+    hits.extend(found(&HOME_BELOW, &outside_urls).map(|at| Hit {
+        line: line_of(&outside_urls, at.end()),
+        thing: Private::HomePath,
+    }));
     hits
+}
+
+fn without_http_urls(text: &str) -> Cow<'_, str> {
+    HTTP_URL
+        .as_ref()
+        .map_or(Cow::Borrowed(text), |regex| regex.replace_all(text, "URL"))
 }
 
 fn read_private(text: &str, page: bool) -> BTreeSet<Hit> {
