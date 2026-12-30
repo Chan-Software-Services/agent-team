@@ -8,7 +8,8 @@
 #   warm  a test's first input by a fresh python3, its second both ways, the rest by the judge (the
 #         default)
 #   both  by a fresh python3 and by the warm judge, the fresh answer used (the default in CI for a
-#         change of what the answers rest on, warm_rules_watched, against HEAD's first parent)
+#         change of what the answers rest on or of the corpus judged, warm_rules_watched, against
+#         HEAD's first parent)
 #   real  by a fresh python3
 # An input judged both ways with two answers (output, error text or status) fails its test in the
 # teardown, whatever the test asserted. A test that judges the literal PID of a live process of the
@@ -55,14 +56,16 @@ warm_rules_default() {
   echo warm
 }
 
-# warm_rules_watched: the files the judge's answers rest on, a line each: the guard's own script,
-# each module of its rule table, this helper, and the test files that call warm_rules, but for the
-# helper's own, tests/warm-rules.bats.
+# warm_rules_watched: the files whose change CI judges both ways, a line each, a directory for all
+# under it: the guard's own script, each module of its rule table, this helper, the test files that
+# call warm_rules, but for the helper's own, tests/warm-rules.bats, and the guard corpus and its
+# runner, which hold inputs of tests/guard-corpus.bats and tests/guard-injection.bats.
 warm_rules_watched() {
   printf '%s\n' bin/hooks/command-guard \
     bin/lib/{command_rules,command_text,broker_rules,delete_rules,fence_rules,kill_rules,outbound}.py \
     tests/helpers/warm-rules.bash tests/helpers/warm-rules/{judge.py,python3} \
-    tests/command-guard{,-broker,-delete,-kill}.bats tests/guard-{corpus,injection}.bats
+    tests/command-guard{,-broker,-delete,-kill}.bats tests/guard-{corpus,injection}.bats \
+    tests/fixtures/guard-corpus tests/helpers/guard-corpus.bash
 }
 
 # real_rules <reason>: judge the rest of the test's inputs by a fresh python3 alone, whatever
