@@ -306,6 +306,8 @@ function printed(stdout) {
 }
 
 const capture = (proto, args, options) => proto.run(["capture", ...args], options);
+// A failed run prints both streams: each row's own reason is on stdout.
+const assertExit = (result, status = 0) => assert.equal(result.status, status, `${result.stderr}${result.stdout}`);
 const sizeArgs = (list) => list.flatMap((size) => ["--size", size]);
 
 describe("each row's PNG", () => {
@@ -317,7 +319,7 @@ describe("each row's PNG", () => {
       const out = join(tempDir("capture"), "out");
       const mark = site.mark();
       const result = await capture(proto, ["--url", `${site.url}page`, "--engine", engine, ...sizeArgs(Object.keys(sizes)), "--out", out]);
-      assert.equal(result.status, 0, result.stderr);
+      assertExit(result);
       const { rows, index } = printed(result.stdout);
       assert.equal(index, join(out, "matrix.md"));
       assert.deepEqual(Object.keys(rows), Object.keys(sizes).map((size) => `${engine}/${size}`), "one row per size, in order");
@@ -339,14 +341,14 @@ describe("each row's PNG", () => {
 
       const fullOut = join(tempDir("capture"), "full");
       const full = await capture(proto, ["--url", `${site.url}page?long=1`, "--engine", engine, "--size", "laptop", "--full-page", "--out", fullOut]);
-      assert.equal(full.status, 0, full.stderr);
+      assertExit(full);
       const fullSize = pngSize(join(fullOut, `${engine}-laptop.png`));
       assert.equal(fullSize.width, 1440);
       assert.ok(fullSize.height >= 3000, `the full page is taller than the viewport: ${fullSize.height}`);
 
       const boxOut = join(tempDir("capture"), "box");
       const box = await capture(proto, ["--url", `${site.url}page`, "--engine", engine, "--size", "phone", "--size", "laptop", "--selector", "#box", "--out", boxOut]);
-      assert.equal(box.status, 0, box.stderr);
+      assertExit(box);
       assert.deepEqual(pngSize(join(boxOut, `${engine}-phone.png`)), { width: 600, height: 300 });
       assert.deepEqual(pngSize(join(boxOut, `${engine}-laptop.png`)), { width: 200, height: 100 });
       assert.deepEqual(pngPixel(join(boxOut, `${engine}-phone.png`), 300, 150), [250, 200, 0], "the element's own pixels");
@@ -363,10 +365,10 @@ describe("the window's login and the window itself", () => {
     const bare = join(tempDir("capture"), "bare");
     let mark = site.mark();
     const alone = await capture(proto, ["--url", `${site.url}page`, "--engine", "chromium", "--size", "laptop", "--out", bare]);
-    assert.equal(alone.status, 0, alone.stderr);
+    assertExit(alone);
     assert.deepEqual(site.since(mark).map((each) => each.cookie), [""], "with no window, no cookie");
 
-    assert.equal((await proto.run(["open", `${site.url}login`, "--target", "chromium/tablet"])).status, 0);
+    assertExit(await proto.run(["open", `${site.url}login`, "--target", "chromium/tablet"]));
     const followed = await proto.page("navigate", { url: `${site.url}page?tag=window` });
     assert.equal(followed.url, `${site.url}page?tag=window`);
     const before = await proto.page("metrics");
@@ -387,7 +389,7 @@ describe("the window's login and the window itself", () => {
       assert.equal((await proto.run(["status"])).stdout, status);
     }
     const result = await running;
-    assert.equal(result.status, 0, result.stderr);
+    assertExit(result);
     const rows = site.since(mark).filter((each) => each.tag === "capture");
     assert.equal(rows.length, 2);
     for (const row of rows) {
@@ -401,7 +403,7 @@ describe("the window's login and the window itself", () => {
     const here = join(tempDir("capture"), "here");
     mark = site.mark();
     const own = await capture(proto, ["--engine", "chromium", "--size", "laptop", "--out", here]);
-    assert.equal(own.status, 0, own.stderr);
+    assertExit(own);
     assert.deepEqual(site.since(mark).map((each) => [each.tag, each.width]), [["window", "1440"]]);
     assert.match(readFileSync(join(here, "matrix.md"), "utf8"), new RegExp(`${site.url.replaceAll(".", "\\.")}page\\?tag=window`));
   });
@@ -419,7 +421,7 @@ describe("the defaults", () => {
     const dir = checkout({ url: `${site.url}page`, matrix: { engines: ["firefox", "chromium"], sizes: ["phone", "1024x768"] } });
     const started = new Date();
     const result = await capture(proto, [], { cwd: dir });
-    assert.equal(result.status, 0, result.stderr);
+    assertExit(result);
     const { rows, index } = printed(result.stdout);
     assert.deepEqual(Object.keys(rows), ["firefox/phone", "firefox/1024x768", "chromium/phone", "chromium/1024x768"]);
     const out = index.slice(0, -"/matrix.md".length);
@@ -444,7 +446,7 @@ describe("the defaults", () => {
     const targets = engines.flatMap((engine) => Object.keys(presets).map((size) => `${engine}/${size}`));
     assert.deepEqual(Object.keys(rows), targets);
     const captured = available.filter((engine) => engine !== "firefox");
-    assert.equal(result.status, captured.length ? 0 : 1, result.stderr);
+    assertExit(result, captured.length ? 0 : 1);
     for (const target of targets) {
       const [engine, size] = target.split("/");
       if (engine === "firefox") {
@@ -493,13 +495,13 @@ describe("a row that fails", () => {
     };
 
     const selector = await run(`${site.url}page`, ["--selector", "#wide-only"]);
-    assert.equal(selector.status, 0, selector.stderr);
+    assertExit(selector);
     assert.equal(selector.rows["chromium/phone"], `no visible element matches "#wide-only" after 10 s`);
     assert.deepEqual(pngSize(selector.rows["chromium/laptop"]), { width: 120, height: 60 });
 
     const started = Date.now();
     const hang = await run(`${site.url}page?hang=narrow`, []);
-    assert.equal(hang.status, 0, hang.stderr);
+    assertExit(hang);
     assert.ok(Date.now() - started >= 30_000, "the load was waited for 30 s");
     assert.match(hang.rows["chromium/phone"], new RegExp(`^could not load ${site.url.replaceAll(".", "\\.")}page\\?hang=narrow in 30 s`));
     assert.deepEqual(pngSize(hang.rows["chromium/laptop"]), { width: 1440, height: 900 });
@@ -526,7 +528,7 @@ describe("a navigation off localhost", () => {
       // WebKit runs a location change a script makes while the page parses from a timer, about
       // 200 ms later, which a page that loads at once has passed before it is taken.
       const result = await capture(proto, ["--url", `${site.url}page?away=narrow&slow=1500`, "--engine", engine, "--size", "phone", "--size", "laptop", "--out", out]);
-      assert.equal(result.status, 0, result.stderr);
+      assertExit(result);
       assert.ok(Date.now() - started < 20_000, "a blocked navigation fails its row at once, not at the load's 30 s");
       const { rows } = printed(result.stdout);
       assert.equal(rows[`${engine}/phone`], `Blocked ${site.other}page: off localhost`);
@@ -788,7 +790,7 @@ describe("matrix.md and the file names", () => {
     const out = join(tempDir("capture"), "index");
     const url = `${site.url}page`;
     const result = await capture(proto, ["--url", url, "--engine", "chromium", "--engine", "firefox", "--size", "iPhone 15", "--size", "1024x768@2", "--out", out]);
-    assert.equal(result.status, 0, result.stderr);
+    assertExit(result);
     const unavailable = body.engines.find((engine) => engine.name === "firefox").reason;
     const device = `${iPhone.viewport.width}x${iPhone.viewport.height}@${iPhone.deviceScaleFactor}`;
     const lines = readFileSync(join(out, "matrix.md"), "utf8").split("\n");
@@ -814,7 +816,7 @@ describe("two captures at once", () => {
     const site = await fixture(t);
     if (!(await proto.engine(t, "chromium"))) return;
     const both = await Promise.all(["a", "b"].map((tag) => capture(proto, ["--url", `${site.url}page?slow=500&tag=${tag}`, "--engine", "chromium", "--size", "phone", "--size", "laptop", "--out", join(tempDir("capture"), tag)])));
-    for (const result of both) assert.equal(result.status, 0, result.stderr);
+    for (const result of both) assertExit(result);
     const times = (tag) => site.reports.filter((each) => each.tag === tag).map((each) => each.at);
     const [a, b] = [times("a"), times("b")];
     assert.equal(a.length, 2);
