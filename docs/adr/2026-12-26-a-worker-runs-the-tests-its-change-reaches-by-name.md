@@ -4,7 +4,7 @@ kind: adr
 describes: [tests/run, .github/workflows/ci.yml, bin/lib/nightly-suite, bin/team-heavy, bin/lib/test-names.json]
 verified: 2026-12-26
 sources: [T767 Q18, T780 Q1, H567]
-status: accepted
+status: superseded by 2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite
 ---
 
 # The whole test suite runs in CI, and on the machine a worker runs only the tests its change reaches, by name

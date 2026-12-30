@@ -1,8 +1,9 @@
 # SOP: moving a project to CI-only
 
 No session runs a whole test suite on the team's machine (Daniel's rule, 2026-11-15): the whole suite runs in CI.
-One exception is agent-team's nightly run on the MacBook (`docs/adr/2026-12-26-a-worker-runs-the-tests-its-change-reaches-by-name.md`).
+One exception is agent-team's nightly run on the MacBook (`docs/adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md`).
 The other is a project with no CI: its builder runs the whole suite once at its end, or its reviews and merges run its `local_checks`, until it moves to CI-only by the steps below.
+In CI, agent-team's whole suite runs on the merge queue's trial commit, while its branches and its pull requests to `dev` run what the change reaches.
 Each step says who takes it, and each rule why it holds.
 
 ## When
