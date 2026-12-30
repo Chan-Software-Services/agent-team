@@ -28,6 +28,7 @@
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team project <name> [<key>] | --list | --find <key> <value> | --check
+#   team screens <project> --before <commit> --after <commit> --out <dir>
 #   team check [--root <dir>] [--rule <id> | --write]
 #   team guide check <date> [--root <dir>] [--write]
 #   team guide new <date> --at <sha> [--root <dir>]
