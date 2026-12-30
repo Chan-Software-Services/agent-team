@@ -251,7 +251,7 @@ review() {
   head=$(commit_all "refactor: change the code alone")
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no skip or focus marker is added."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before."
 }
 
 @test "a test removed while another of its name stays is listed, by each name's count over the changed test files; a move between files still is not" {
@@ -290,7 +290,7 @@ review() {
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no skip or focus marker is added."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before."
 }
 
 @test "the list holds 30 items, then one line naming how many more and their files" {

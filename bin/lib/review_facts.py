@@ -249,7 +249,7 @@ MARKERS = {
 
 # What of a Rust source is no code: a comment, a string or a character literal (a lifetime, 'a, has
 # no closing quote). A block comment nests, so only its opening is matched here. A raw string's b or
-# c is left as code, which reads the same. Each alternative starts with its own character, so the
+# c is left as code, which reads the same. Each alternative starts with a fixed character, so the
 # search skips to those.
 RUST_NOT_CODE = re.compile(
     r"//[^\n]*"
