@@ -205,6 +205,61 @@ review() {
 - \`pkg/old_test.go\`: \`TestOld\`, removed with its file"
 }
 
+@test "Rust: a removed, renamed or deleted file's test, one under src/ and ignore markers added are listed; a test moved between files is not" {
+  open_t14
+  task_repo T14 main
+  # A quote as a character literal first, which opens no string that would hide what follows.
+  put crates/a/tests/cart.rs "const QUOTE: char = '\"';" '#[test]' 'fn totals() {}' '#[test]' 'fn old_name() {}' \
+    '#[test]' '#[cfg(unix)]' '// Why it runs alone.' '' '#[should_panic(expected = "full")]' 'fn refuses_a_full_cart() {}' \
+    '#[test]' 'fn flaky() {}' '#[test]' 'fn moves() {}' \
+    '#[tokio::test(flavor = "current_thread")]' 'async fn waits() {}' '#[test] fn one_line() {}'
+  put crates/a/tests/list.rs '#[test]' 'fn stays() {}'
+  put crates/a/src/lib.rs 'pub fn total() {}' '#[cfg(test)]' 'mod tests {' '    #[tokio::test]' \
+    '    pub(crate) async fn adds_up() {}' '}'
+  put crates/a/tests/gone.rs '#[test]' 'fn goes_with_its_file() {}'
+  put crates/a/tests/parked.rs '#[test]' 'fn parked_total() {}'
+  on_base T14 main
+  put crates/a/tests/cart.rs "const QUOTE: char = '\"';" '#[test]' 'fn new_name() {}' \
+    '#[test]' '#[ignore = "flaky on CI"]' 'fn flaky() {}'
+  put crates/a/tests/list.rs '#[test]' '#[cfg_attr(' '    target_os = "macos",' '    ignore' ')]' 'fn stays() {}' \
+    '#[test]' 'fn moves() {}'
+  put crates/a/src/lib.rs 'pub fn total() {}'
+  rm "$wt/crates/a/tests/gone.rs"
+  mv "$wt/crates/a/tests/parked.rs" "$wt/crates/a/tests/parked.rs.off"
+  head=$(commit_all "test: drop some")
+  review "$head"
+  assert_equal "$(dropped "$output")" "\`origin/main...$head\` drops these tests:
+
+- \`crates/a/src/lib.rs\`: \`adds_up\`, removed
+- \`crates/a/tests/cart.rs\`: \`totals\`, removed
+- \`crates/a/tests/cart.rs\`: \`old_name\`, removed
+- \`crates/a/tests/cart.rs\`: \`refuses_a_full_cart\`, removed
+- \`crates/a/tests/cart.rs\`: \`waits\`, removed
+- \`crates/a/tests/cart.rs\`: \`one_line\`, removed
+- \`crates/a/tests/cart.rs\`: 1 more skip marker, the first \`#[ignore]\`
+- \`crates/a/tests/gone.rs\`: \`goes_with_its_file\`, removed with its file
+- \`crates/a/tests/list.rs\`: 1 more skip marker, the first \`#[cfg_attr(.., ignore)]\`
+- \`crates/a/tests/parked.rs.off\`: \`parked_total\`, removed"
+}
+
+@test "Rust: comments, strings, #[cfg(test)] and a file with no test declare no test and mark nothing" {
+  open_t14
+  task_repo T14 main
+  put crates/a/src/lib.rs 'pub fn total() -> u32 { 1 }' '#[cfg(test)]' 'mod tests {}' \
+    '// #[test]' '// fn in_a_line_comment() {}' '/* /* nested */' '#[test]' 'fn in_a_block_comment() {}' '*/' \
+    'const SOURCE: &str = r#"' 'one " quote' '#[test]' 'fn in_a_raw_string() {}' '"#;'
+  local macro=('macro_rules! written {' '    ($($name:ident),*) => {$(' '        #[test]' '        fn $name() {}' '    )*};' '}')
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds, drops);'
+  on_base T14 main
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds);'
+  put crates/a/src/lib.rs 'pub fn total() -> u32 { 2 }' '// #[ignore]' '/// Not #[ignore = "yet"].' \
+    'const HINT: &str = "add \" #[ignore] to skip";'
+  head=$(commit_all "refactor: change the code alone")
+  review "$head"
+  assert_equal "$(dropped "$output")" \
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand."
+}
+
 @test "a test removed while another of its name stays is listed, by each name's count over the changed test files; a move between files still is not" {
   open_t14
   task_repo T14 main
@@ -241,7 +296,7 @@ review() {
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python) or \`func Test\` (Go) is gone, and no skip or focus marker is added."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand."
 }
 
 @test "the list holds 30 items, then one line naming how many more and their files" {
@@ -271,17 +326,23 @@ review() {
   put tests/a.bats '@test "runs `team-next`" {' '}'
   put 'tests/odd`name.bats' '@test "plain" {' '}'
   put tests/test_bytes.py 'def test_one():' '    pass'
+  put $'tests/two\nlines.bats' '@test "split name" {' '}'
+  put tests/zz.bats '@test "read after it" {' '}'
   on_base T14 main
   put tests/a.bats ''
   put 'tests/odd`name.bats' ''
   printf 'def test_one():\n    pass # \xff\n' >"$wt/tests/test_bytes.py"
+  put $'tests/two\nlines.bats' ''
+  put tests/zz.bats ''
   head=$(commit_all "test: odd ones")
   review "$head"
   assert_equal "$(dropped "$output")" "\`origin/main...$head\` drops these tests:
 
 - \`tests/a.bats\`: \`\"runs \\u0060team-next\\u0060\"\`, removed
 - \`\"tests/odd\\u0060name.bats\"\`: \`plain\`, removed
-- \`tests/test_bytes.py\`: cannot be read at \`${head:0:8}\`: read its diff by hand"
+- \`tests/test_bytes.py\`: cannot be read at \`${head:0:8}\`: read its diff by hand
+- \`\"tests/two\\nlines.bats\"\`: \`split name\`, removed
+- \`tests/zz.bats\`: \`read after it\`, removed"
 }
 
 @test "dropped_tests is never set, and a list git cannot give is refused with its reason, nothing written" {

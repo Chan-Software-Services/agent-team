@@ -2143,6 +2143,17 @@ week_reading() {
     >"$state/quota-usage.json"
 }
 
+# day_reading <machine> <at epoch> <week used> <resets_at>: a reading of the week alone, appended
+# to <machine>'s quota day file of <at> in the team home.
+day_reading() {
+  local at
+  at=$(date -u -d "@$2" +%FT%TZ)
+  mkdir -p "$TEAM_HOME/usage/$1/quota"
+  jq -cn --arg m "$1" --arg at "$at" --argjson used "$3" --arg reset "$4" \
+    '{at: $at, machine: $m, windows: {seven_day: {used: $used, resets_at: $reset}}, models: []}' \
+    >>"$TEAM_HOME/usage/$1/quota/${at%%T*}.jsonl"
+}
+
 # week_resets_in_3_days: RESETS, the week's reset 3 days from now, and RESET, as the texts say it.
 week_resets_in_3_days() {
   RESETS=$(date -u -d '+3 days' +%FT%TZ)
