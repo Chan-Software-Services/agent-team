@@ -1098,7 +1098,7 @@ resets $fable UTC"
 @test "status takes each hour's highest use for the forecast, so an idle session's old reading lowers none" {
   local read_at hour resets
   read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
-  # The start of the hour a day before the reading, or of an earlier one.
+  # The start of the hour that holds the time a day before the reading.
   hour=$(((read_at - 86400) / 3600 * 3600))
   # In that hour an idle session repeats 10 after a reading of 30, and at the end one repeats 20
   # after a reading of 50.
