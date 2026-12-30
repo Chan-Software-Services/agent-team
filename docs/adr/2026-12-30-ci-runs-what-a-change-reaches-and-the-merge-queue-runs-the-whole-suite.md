@@ -13,9 +13,11 @@ The whole suite ran in CI for every head that was checked: on a builder's branch
 For one merge the tests ran about eight times over, and the organization's 20 shared jobs were full, so most of a pull request's wait was for a machine.
 A fault has to be caught before `dev` changes, and the trial commit is what `dev` becomes, so the trial commit is the one head that needs every test.
 On the machine the suite would hold the CPU that live workers need, and one large test file can cost as much as many small changes together.
+GitHub's billing stays off, and this repository is public, so its Linux runners cost nothing but the wait for one.
+CI runs none of the bash suite on macOS, so without a run on the MacBook nobody would find a script that fails only there while the MacBook holds the team.
 
 On a builder's branch and on a pull request to `dev`, CI runs the checks the change reaches: the bats files `tests/run bats --changed` picks, every toolkit test when a toolkit changed and else all but those listed as using nothing of the team's outside the toolkits, and shellcheck and the Rust checks on what changed.
-On a trial commit it runs every bats file, every toolkit test, every script's shellcheck and the lease's whole spec, and the Rust workspace's checks when a change reaches a Rust path.
+On a trial commit it runs every bats file, every toolkit test, every script's shellcheck and the lease's whole spec, and the Rust workspace's checks when a change reaches a Rust path, else its crates' tests alone.
 A pull request to `main`, which has no queue, a run by hand that asks for it and any event the rule does not know run everything too.
 `tests/ci-base` says which of the two a run is and what it compares with, and a base it cannot read fails the run.
 The Rust workspace on a trial commit is the one exception: it compares with the commit the queue built on.
