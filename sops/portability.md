@@ -80,6 +80,7 @@ On a headless holder it also starts what is missing, `team-resume` after a reboo
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
 It also removes leftover stacks and stops idle ones, unless `stack.json` turns that off, and runs `team-janitor` daily once Daniel turns that on (`sops/docker.md`, "The heartbeat's steps").
 It is enabled only on the holder: `team-resume` enables it, `team-handoff` disables it, and a run on a machine that does not hold the lease changes nothing.
+`teamd` also has a heartbeat of its own that looks after the machine's settings (`sops/repairs.md`).
 
 ## Checkpoints
 

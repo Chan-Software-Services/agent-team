@@ -328,6 +328,7 @@ Daniel answers it through a door, as a message with Approve and Deny buttons, ne
 
 Daniel has given a lasting yes to repairs, which puts back a state that held before and never sets a new value.
 `teamd` alone repairs a machine setting, at its heartbeat on the lease holder, and no command starts such a repair ([the ADR](adr/2026-12-29-teamd-puts-a-broken-machine-setting-back-itself.md)).
+The services are the coordinator's to start and restart unasked, as `sops/repairs.md` says, which holds the whole rule.
 
 Four things are not taken (H259 not-taken):
 

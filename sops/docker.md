@@ -227,6 +227,7 @@ A browser-driving agent gets its own the same way: `~/agent-team/bin/team-stack 
 - Gate runs never call `team-stack`, so they are never held back; a running gate stack is reserved in the budget all the same, and their own turn-taking is Conventioner's end-to-end lock.
 - Each wait that ends, admitted or not, a refusal with `wait_minutes` 0 included, adds one line to `~/.local/state/agent-team/stacks/waits.jsonl`: `{start, end, project, task, admitted, reasons}`, the reasons being the last refusal's; the janitor reads it.
 
+A broken or changed `stack.json` is `teamd`'s to put back or ask about: `sops/repairs.md`.
 The machine's settings live in `~/.config/agent-team/stack.json`, a JSON object whose keys are all optional:
 
 | Key | Default | What it sets |
