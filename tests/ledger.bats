@@ -926,7 +926,7 @@ roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "03", "commits": ["abc1236"]}')" '[]'
 }
 
-@test "an answer to a STOW whose work_left is false ends its worker's running work whatever put it there, until findings or work left" {
+@test "an answer to a STOW whose work_left is false ends its worker's launch or earlier answer, until findings or work left" {
   local launch='{"event": "launch", "role": "builder", "session": "b1"}'
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
   local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
@@ -939,13 +939,69 @@ roles_after() { printf '%s\n' "$@" | unfinished_roles; }
     assert_equal "$role $(roles_after "${launch/builder/$role}" "${nothing/builder/$role}" "${answer/builder/$role}")" "$role [\"$role\"]"
     assert_equal "$role $(roles_after "${launch/builder/$role}" "${answer/builder/$role}" "${nothing/builder/$role}")" "$role []"
   done
-  # A round put it there, and findings sent back after the answer bring the builder back.
-  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$nothing")" '[]'
-  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$nothing" "$sent")" '["builder"]'
+  # Findings sent back after the answer bring the builder back.
+  assert_equal "$(roles_after "$launch" "$pr" "$answer" "$nothing" "$sent")" '["builder"]'
   assert_equal "$(roles_after "$launch" "$nothing" "$sent")" '["builder"]'
   # An answer whose work_left is true reads as one without it, and another cause's says nothing.
   assert_equal "$(roles_after "$launch" "$pr" "${nothing/false/true}")" '["builder"]'
   assert_equal "$(roles_after "$launch" "${nothing/stow/limit}")" '["builder"]'
+}
+
+@test "a round handed to the builder stays its unfinished work when its answer to a STOW says nothing is left, until the round is over" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
+  local base='{"event": "resumed", "brief": "brief-merge"}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  local round end
+  for round in "$sent" "$base"; do
+    # The round finds its builder ended, still in its launch, or answered with work left.
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "$nothing" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$round" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$pr" "$answer" "$round" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "$answer" "$nothing")" "$round [\"builder\"]"
+    # Once a report, a launch, a merge or a redesign ended the round, the answer ends what is left.
+    for end in "$pr" "$launch" '{"event": "merged", "url": "https://github.com/o/r/pull/3"}' \
+      '{"event": "launch", "role": "planner", "session": "p1"}'; do
+      assert_equal "$round $end $(roles_after "$launch" "$pr" "$round" "$end" "$answer" "$nothing" | jq -c '. - ["planner"]')" "$round $end []"
+      assert_equal "$round $end $(roles_after "$pr" "$launch" "$round" "$end" "$nothing" | jq -c '. - ["planner"]')" "$round $end []"
+    done
+  done
+}
+
+# The roles of a task's stow after its events, one JSON object each, and whether it waits to
+# resume: stow_after <event>...
+stow_after() {
+  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+    map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | lifecycle_fold | [.stow.roles, lifecycle_stowed_awaiting_resume]'
+}
+
+@test "an answer to a STOW whose work_left is false ends no launch of another session" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local stowing='{"event": "stowing", "machine": "m", "cause": "handoff", "roles": ["builder"]}'
+  local nothing='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stowed", "work_left": false}'
+  local -a two=("$launch" "$pr" "${launch/b1/b2}" "$stowing" "$nothing")
+  assert_equal "$(roles_after "${two[@]}")" '["builder"]'
+  assert_equal "$(stow_after "${two[@]}")" '[["builder"],false]'
+  assert_equal "$(roles_after "${two[@]}" "${nothing/b1/b2}")" '[]'
+  assert_equal "$(stow_after "${two[@]}" "${nothing/b1/b2}")" '[[],false]'
+}
+
+@test "an answer with work left after a stowed that named nobody has the task wait to resume its role, until a launch" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local stowed='{"event": "stowed", "machine": "m", "worktrees": [], "roles": []}'
+  local named='{"event": "stowed", "machine": "m", "worktrees": [], "roles": ["builder"]}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stowed"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed")" '[[],false]'
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$answer" "$answer")" '[["builder"],true]'
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$answer" "$launch")" '[null,false]'
+  # One that says nothing is left changes nothing in a stowed.
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$nothing")" '[[],false]'
+  assert_equal "$(stow_after "$launch" "$named" "$nothing")" '[["builder"],true]'
 }
 
 @test "of two ticket builders, one that answers its STOW with nothing left leaves the role to the other" {

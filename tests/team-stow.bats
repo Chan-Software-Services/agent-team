@@ -500,6 +500,19 @@ stowing laptop []
 stowed laptop []'
 }
 
+@test "a builder that says nothing is left before it was told of the findings sent back to it is named by each stow, and the plan resumes it" {
+  ended T1 a1a1a1a1
+  reviewed findings "[1]"
+  stow_answered a1a1a1a1 false
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]
+stowing laptop ["builder"]
+stowed laptop ["builder"]'
+}
+
 @test "nothing left ends an earlier answer with work left, in the same stow and over a failed one, which keeps no role" {
   pr_opened
   reviewed pass
@@ -537,11 +550,12 @@ stowing laptop []
 stowed laptop []'
 }
 
-@test "an answer after a stowed that named nobody makes the next stow from this machine name the worker, and once" {
+@test "an answer after a stowed that named nobody has the plan resume the worker, and the next stow from this machine name it, once" {
   pr_opened
   reviewed pass
   run_bin -0 team-stow T1
   answer T1 builder a1a1a1a1
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
 
   run_bin -0 --separate-stderr team-stow T1
   assert_contains "$output" "stowed: T1 roles builder;"

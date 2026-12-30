@@ -899,6 +899,7 @@ impl Table {
                 state
                     .session_ticket(get(event, "session"))
                     .map_or(Value::Null, Value::from),
+                or_null(get(event, "session")),
             )
         });
         let (ended, running) = std::mem::take(&mut state.running)
@@ -907,14 +908,18 @@ impl Table {
                 ends_launch(event, launch)
                     || nothing_left
                         .as_ref()
-                        .is_some_and(|(role, ticket)| launch.is_worker(role, ticket))
+                        .is_some_and(|(role, ticket, session)| {
+                            !launch.handed
+                                && launch.is_worker(role, ticket)
+                                && same(&launch.session, session)
+                        })
             });
         state.running = running;
         if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
             state.ended_builder = Some(builder.ended());
         }
         if let Some(role) = stow_answer(event) {
-            state.stow_role(role);
+            state.stow_role(role, nothing_left.is_none());
         }
     }
 
@@ -974,6 +979,7 @@ impl Table {
                 builds: launch_ticket(get(event, "ticket"), get(event, "brief")),
                 stowed: false,
                 round: false,
+                handed: false,
             };
             if launch.own_builder() {
                 state.ended_builder = None;
@@ -1575,6 +1581,7 @@ pub struct Running {
     pub builds: Option<String>,
     pub stowed: bool,
     pub round: bool,
+    pub handed: bool,
 }
 
 impl Running {
@@ -1582,6 +1589,7 @@ impl Running {
         Running {
             stowed: false,
             round: false,
+            handed: false,
             ..self
         }
     }
@@ -1705,7 +1713,7 @@ impl LifecycleState {
         }
     }
 
-    fn round(&mut self) {
+    fn builder_returns(&mut self) {
         self.running
             .extend(self.ended_builder.take().map(|builder| Running {
                 round: true,
@@ -1713,11 +1721,23 @@ impl LifecycleState {
             }));
     }
 
+    fn round(&mut self) {
+        self.builder_returns();
+        for launch in &mut self.running {
+            if launch.own_builder() {
+                launch.handed = true;
+            }
+        }
+    }
+
     fn round_over(&mut self) {
         let (returned, running): (Vec<Running>, Vec<Running>) = std::mem::take(&mut self.running)
             .into_iter()
             .partition(|launch| launch.round);
         self.running = running;
+        for launch in &mut self.running {
+            launch.handed = false;
+        }
         if let Some(builder) = Vec::into_iter(returned).next() {
             self.ended_builder = Some(builder.ended());
         }
@@ -1743,6 +1763,7 @@ impl LifecycleState {
             builds: ticket,
             stowed: false,
             round: false,
+            handed: false,
         };
         let runs = self
             .running
@@ -1752,25 +1773,31 @@ impl LifecycleState {
             return;
         }
         if worker.own_builder() {
-            self.round();
+            self.builder_returns();
         } else {
             self.running.push(worker);
         }
     }
 
-    fn stow_role(&mut self, role: &str) {
+    fn stow_role(&mut self, role: &str, left: bool) {
         let runs = self.running.iter().any(|launch| is(&launch.role, role));
-        if let Some(Stow {
-            state: StowState::Stowing,
+        let Some(Stow {
+            state,
             roles: Value::Array(roles),
             ..
         }) = &mut self.stow
-        {
-            if !runs {
-                roles.retain(|named| !is(named, role));
-            } else if !roles.iter().any(|named| is(named, role)) {
-                roles.push(Value::from(role));
-            }
+        else {
+            return;
+        };
+        let (adds, drops) = match state {
+            StowState::Stowing => (runs, !runs),
+            StowState::Stowed => (runs && left, false),
+            StowState::Failed => (false, false),
+        };
+        if drops {
+            roles.retain(|named| !is(named, role));
+        } else if adds && !roles.iter().any(|named| is(named, role)) {
+            roles.push(Value::from(role));
         }
     }
 
