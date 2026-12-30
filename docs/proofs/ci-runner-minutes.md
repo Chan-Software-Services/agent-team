@@ -5,7 +5,7 @@ task: T1128
 verified: 2026-12-30
 ---
 
-# Landing the 39 merges of a fixed list takes at least 5,675 runner minutes of CI, 145 a merge
+# Landing the 39 merges of a fixed list takes at least 5,674 runner minutes of CI, 145 a merge
 
 ## Metric
 
@@ -68,6 +68,7 @@ A plan that ran nothing at all on branches and pull requests, and lost no trial 
 | The Rust workspace's checks | 4.02 | 29 that reach a Rust path | 116 |
 | **All** | **145.5 on average** | | **5,675** |
 
+The sum is 5,674.9 minutes, or 145.5 a merge, and the title rounds both down.
 The bats files are those in each trial commit's own tree, at the price list's prices.
 The other prices are the middle times of the working steps alone, with no set-up.
 Where the price list cannot say how much of a check is needed, the bound counts nothing: a file with no timing, and in the clock's row the whole of a changed file that holds a `wall-clock` test, which is 13 of the 177.
