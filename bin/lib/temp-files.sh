@@ -41,8 +41,19 @@
 #                       loads, builds the same path itself.
 #   session_cache_dir <home> <task>
 #                       prints the path of the folder on disk that holds the tool caches of the
-#                       task's planner and reviewer sessions, a folder in it for each launch stem
-#                       (<role>.<project>): <home>/.cache/agent-team/sessions/<task>.
+#                       task's sessions: <home>/.cache/agent-team/sessions/<task>. A confined
+#                       planner's or reviewer's shell writes a folder in it for each launch stem
+#                       (<role>.<project>); tools, below, is what the settings' env of every
+#                       session but a confined builder's names.
+#   session_tool_env <home> <name> [fresh]
+#                       makes the folder tools, mode 700, in session_cache_dir's folder <name>, a
+#                       task or, for a session of no task, its role, and prints the settings' env
+#                       that keeps Node's compile cache, Playwright's transform cache and the
+#                       puppeteer package's browser profiles there, on disk, not in /tmp. fresh
+#                       empties tools first: a role's folder has no task whose close removes it,
+#                       so its launcher passes it once it holds that no session of the role runs,
+#                       and the folder holds one session's caches. It fails when the folder cannot
+#                       be emptied or made.
 # The paths are the script's, its main shell's: each is a line of the run's list, a file in TMPDIR
 # made at the first path (team-temp.<pid>.<random>), which a subshell appends to as the main shell
 # does, so a $(...) or a background job may make one, and the main shell's EXIT trap removes them
@@ -161,4 +172,13 @@ session_tmp_dir() {
 
 session_cache_dir() {
   echo "$1/.cache/agent-team/sessions/$2"
+}
+
+session_tool_env() {
+  local tools
+  tools=$(session_cache_dir "$1" "$2")/tools
+  [[ ${3:-} != fresh ]] || rm -rf -- "$tools" || return
+  (umask 077 && mkdir -p "$tools") || return
+  jq -cn --arg tools "$tools" '{NODE_COMPILE_CACHE: "\($tools)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tools)/playwright-transform", PUPPETEER_TMP_DIR: $tools}'
 }

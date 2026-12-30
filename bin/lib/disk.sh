@@ -166,12 +166,12 @@ disk_read_ledger() {
 }
 
 # The sessions Claude Code keeps, from claude agents --json --all: DISK_LISTED[<id>] its state,
-# DISK_PIDS[<id>] its pid when it has one, and DISK_CWDS the working directory of each entry that
-# has a pid. Fails, saying why on stderr, when the list cannot be read. The call runs with
-# disk_main's lock closed, so a process it leaves running (a background service it starts) never
-# holds the lock and skips every later run.
+# DISK_PIDS[<id>] its pid when it has one, and DISK_SESSIONS and DISK_CWDS the sessionId and working
+# directory of each entry that has a pid. Fails, saying why on stderr, when the list cannot be read.
+# The call runs with disk_main's lock closed, so a process it leaves running (a background service
+# it starts) never holds the lock and skips every later run.
 declare -gA DISK_LISTED=() DISK_PIDS=()
-DISK_CWDS=()
+DISK_SESSIONS=() DISK_CWDS=()
 disk_agents() {
   if [[ -n ${disk_lock:-} ]]; then
     bounded 30 claude agents --json --all {disk_lock}>&-
@@ -181,13 +181,14 @@ disk_agents() {
 }
 disk_read_sessions() {
   local disk_json disk_lines disk_kind disk_rest disk_id disk_state disk_pid
-  DISK_CWDS=()
+  DISK_SESSIONS=() DISK_CWDS=()
   if ! disk_json=$(disk_agents 2>"$TMP_WORK/agents.err"); then
     echo "claude agents --json --all failed: $(tmp_last_line "$TMP_WORK/agents.err")" >&2
     return 1
   fi
   if ! disk_lines=$(jq -r 'if type == "array" then .[] else error("not a list") end
       | (select((.id | type) == "string") | "id \(.id) \(.state // "unknown" | tostring) \(.pid // "" | tostring)"),
+        (select(.pid != null and (.sessionId | type) == "string") | "session \(.sessionId)"),
         (select(.pid != null and (.cwd | type) == "string") | "cwd \(.cwd)")' \
     <<<"$disk_json" 2>/dev/null); then
     echo "claude agents --json --all printed no list of sessions" >&2
@@ -196,6 +197,10 @@ disk_read_sessions() {
   while read -r disk_kind disk_rest; do
     if [[ $disk_kind == cwd ]]; then
       DISK_CWDS+=("$disk_rest")
+      continue
+    fi
+    if [[ $disk_kind == session ]]; then
+      DISK_SESSIONS+=("$disk_rest")
       continue
     fi
     read -r disk_id disk_state disk_pid <<<"$disk_rest"

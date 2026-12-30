@@ -30,13 +30,18 @@
 #                  when missing
 # A path still missing once those and the team state's rows below are made is left out of the
 # session's write set, which confine-session says on stderr.
-# A topic session has no worktree, git, stack or cache row: a read-only conversation writes its
-# task directory and its tmps alone.
+# A topic session has no worktree, git or stack row: a read-only conversation writes its task
+# directory, its tmps, the task's ui/, chrome-devtools-axi's state, /dev/null and /proc alone.
 
 # The task directory, as the scratch hook's .scratch/.
 topic,planner,reviewer dir @SCRATCH@
 # TMPDIR, Claude Code's CLAUDE_CODE_TMPDIR (each call's cwd file) and the ledger relay's spool.
 topic,planner,reviewer dir @SESSION_TMP@
+# A topic's settings put these tools' caches on disk, outside its write set, so its shell's stay
+# in its session tmp.
+topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
+topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
+topic env PUPPETEER_TMP_DIR @SESSION_TMP@
 # The job's own tmp.
 topic,planner,reviewer dir @JOB_TMP@
 # Every 2>/dev/null.
@@ -71,6 +76,9 @@ planner,reviewer env GOMODCACHE @SESSION_CACHE@/go-mod
 planner,reviewer env CARGO_HOME @SESSION_CACHE@/cargo
 planner,reviewer env PIP_CACHE_DIR @SESSION_CACHE@/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
+planner,reviewer env NODE_COMPILE_CACHE @SESSION_CACHE@/node-compile-cache
+planner,reviewer env PWTEST_CACHE_DIR @SESSION_CACHE@/playwright-transform
+planner,reviewer env PUPPETEER_TMP_DIR @SESSION_CACHE@
 # Empty, so neither tests/run rust (which sets sccache only when it is unset) nor cargo hands a
 # compile to the machine's sccache server, which runs outside the domain and would write the shared
 # ~/.cache/sccache for the session.
