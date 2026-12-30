@@ -243,6 +243,15 @@ FAKE
   assert_equal "$output" "WARN memory index: memory/conventioner/MEMORY.md cannot be read; fix: make memory/conventioner/MEMORY.md readable, then run team-doctor again"
 }
 
+@test "an index that is a link warns, naming it, though the file it leads to is a good one" {
+  project_of conventioner
+  index=$TEAM_HOME/memory/conventioner/MEMORY.md
+  mv "$index" "$BATS_TEST_TMPDIR/index.md"
+  ln -s "$BATS_TEST_TMPDIR/index.md" "$index"
+  run_bin -0 team-doctor
+  assert_equal "$output" "WARN memory index: team memory check did not answer: could not read $index: it is no plain file, so the memories are not checked: put a plain file there; fix: make what it names readable, then run team-doctor again"
+}
+
 @test "a memory directory it cannot read warns, naming it, with a fix for that" {
   # Empty, so the sandbox's removal needs no mode given back.
   mkdir "$TEAM_HOME/memory"
