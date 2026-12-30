@@ -1805,10 +1805,10 @@ make_pictures() {
 # pictures_failed <reason> <text>
 pictures_failed() {
   echo "team-merge: PR #$number is merged, but the message about its kept pictures was not sent: $1" >&2
-  printf '%s\n' "$2" >"$scratch/pictures-failed"
-  if ! post_to_thread "$scratch/pictures-failed"; then
+  if ! { printf '%s\n' "$2" >"$scratch/pictures-failed"; } 2>"$scratch/post-error" ||
+    ! post_to_thread "$scratch/pictures-failed"; then
     echo "team-merge: the line that says so failed too ($(post_reason)); post this text with team post $task --file <its file>:" >&2
-    cat "$scratch/pictures-failed" >&2
+    printf '%s\n' "$2" >&2
   fi
 }
 

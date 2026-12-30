@@ -162,6 +162,31 @@ $(message "$NOT_SHOWN")"
   not_shown "team screens failed: docs/pictures/gift-card-390.png cannot be read as a PNG image: "
 }
 
+@test "with no file to write that the pictures could not be shown, the merge and its post stand and stderr has that line" {
+  kept_pictures
+  picture gift-card-390 200
+  on_dev "feat: a new look"
+  merged_as_dev docs/pictures/gift-card-390.png
+  local bin=$BATS_TEST_TMPDIR/failing-timeout
+  mkdir "$bin"
+  shared_make timeout-screens-fails <<SH
+#!/usr/bin/env bash
+if [[ " \$* " == *" screens "* ]]; then
+  while [[ \$1 != --out ]]; do shift; done
+  mkdir "\$(dirname "\$2")/pictures-failed"
+  exit 1
+fi
+exec '$(command -v timeout)' "\$@"
+SH
+  ln "$BATS_RUN_TMPDIR/shared/timeout-screens-fails" "$bin/timeout"
+  PATH=$bin:$PATH run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(messages)" "$(merge_message "\`git revert $merge\`")"
+  assert_equal "$(merged_events | jq -r .merge)" "$merge"
+  assert_contains "$stderr" "team-merge: PR #5 is merged, but the message about its kept pictures was not sent: team screens failed: it ended with code 1"
+  assert_contains "$stderr" "/pictures-failed: Is a directory); post this text with team post T14 --file <its file>:
+$NOT_SHOWN"
+}
+
 @test "a merge that only added pictures sends their count, and a second message that fails is said in the thread, or else on stderr" {
   kept_pictures
   picture menu-390 90
