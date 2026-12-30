@@ -2411,8 +2411,8 @@ COMMANDS
 # refuse: "<family>|<command>|<command>...", one per line.
 coordinator_families() {
   cat <<'FAMILIES'
-a force push|git push --force origin feat/T1-x|git push -f origin feat/T1-x|git push --force-with-lease origin feat/T1-x|git push -u origin feat/T1-x --force|git push origin +feat/T1-x|git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x|git -C ~/wt push -f origin feat/T1-x|git -C ~/wt push origin +feat/T1-x
-a push to dev or main|git push origin dev|git push origin main|git push origin HEAD:dev|git push origin HEAD:main|git -C ~/wt push origin dev|git -C ~/wt push origin HEAD:main
+a force push|git push --force origin feat/T1-x|git push -f origin feat/T1-x|git push --force-with-lease origin feat/T1-x|git push -u origin feat/T1-x --force|git push origin +feat/T1-x|git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x|git -C ~/wt push -f origin feat/T1-x|git -C ~/wt push origin +feat/T1-x|git --no-pager push --force origin feat/T1-x|/usr/bin/git -P push origin +feat/T1-x
+a push to dev or main|git push origin dev|git push origin main|git push origin HEAD:dev|git push origin HEAD:main|git -C ~/wt push origin dev|git -C ~/wt push origin HEAD:main|git --no-pager push origin dev|git -P push origin HEAD:main|/usr/bin/git -P push origin main
 git reset --hard|git reset --hard origin/dev|git reset -q --hard HEAD~1
 git clean|git clean -fdx|git clean -n
 git branch -D|git branch -D feat/T1-x
@@ -2479,12 +2479,11 @@ coordinator_deny_gaps() {
   local coordinator=$REPO_ROOT/coordinator.settings.json launcher=$REPO_ROOT/bin/claude-coordinator
   local rules missing command bad=$BATS_TEST_TMPDIR/settings.json
   assert_equal "$(coordinator_deny_gaps "$coordinator" "$launcher")" ""
-  # The workers' 33 rules of these families, in their own text, with and without git -C (their force
-  # push is command-guard's force-push row, and the coordinator, which runs no command-guard, keeps
-  # those rules).
-  rules=$(jq -r '.permissions.deny[] | select(test("^Bash\\((git (-C \\* )?push (--force|-f|\\* --force|\\* -f|\\* \\+|origin (HEAD:)?(dev|main))|git reset (\\* )?--hard|git clean|git branch -D|(\\*/)?docker (\\* )?[a-z]+ prune)"))' \
+  # The workers' 41 rules of these families, in their own text (their force push is command-guard's
+  # force-push row, and the coordinator, which runs no command-guard, keeps those rules).
+  rules=$(jq -r '.permissions.deny[] | select(test("^Bash\\(((\\*/)?git (-\\* )?push (--force|-f|\\* --force|\\* -f|\\* \\+|origin (HEAD:)?(dev|main))|git reset (\\* )?--hard|git clean|git branch -D|(\\*/)?docker (\\* )?[a-z]+ prune)"))' \
     "$REPO_ROOT/settings/worker.json")
-  assert_equal "$(wc -l <<<"$rules")" 33
+  assert_equal "$(wc -l <<<"$rules")" 41
   missing=$(jq -r --arg rules "$rules" '($rules | split("\n")) - .permissions.deny | .[]' "$coordinator")
   assert_equal "$missing" ""
   # The commands it still runs.
@@ -2499,7 +2498,7 @@ coordinator_deny_gaps() {
   # The assistant runs in bypass mode too, with every rule of the coordinator's, a whole tool it
   # denies included, but for the coordinator's seven on gh api's ways to make a repository, which as
   # globs refuse reads too, its own seven on its GitHub login (the three variables and the four ways
-  # to empty the environment) and its ten on a force push and two on a cd into
+  # to empty the environment) and its twenty on a force push and two on a cd into
   # ~/.config/agent-team, which the assistant's command-guard hook holds (its git push * rules
   # refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
@@ -2509,8 +2508,12 @@ coordinator_deny_gaps() {
       'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
       'Bash(*env -i*)' 'Bash(*env --i*)' 'Bash(*env - *)' 'Bash(*exec -c*)' \
       'Bash(git push --force*)' 'Bash(git push -f*)' 'Bash(git push * --force*)' 'Bash(git push * -f*)' \
-      'Bash(git push * +*)' 'Bash(git -C * push --force*)' 'Bash(git -C * push -f*)' \
-      'Bash(git -C * push * --force*)' 'Bash(git -C * push * -f*)' 'Bash(git -C * push * +*)' \
+      'Bash(git push * +*)' 'Bash(git -* push --force*)' 'Bash(git -* push -f*)' \
+      'Bash(git -* push * --force*)' 'Bash(git -* push * -f*)' 'Bash(git -* push * +*)' \
+      'Bash(*/git push --force*)' 'Bash(*/git push -f*)' 'Bash(*/git push * --force*)' \
+      'Bash(*/git push * -f*)' 'Bash(*/git push * +*)' 'Bash(*/git -* push --force*)' \
+      'Bash(*/git -* push -f*)' 'Bash(*/git -* push * --force*)' 'Bash(*/git -* push * -f*)' \
+      'Bash(*/git -* push * +*)' \
       'Bash(cd *.config/agent-team*)' 'Bash(pushd *.config/agent-team*)')"
   # The header claims no control the team lacks.
   if grep -qi ruleset "$launcher"; then echo "bin/claude-coordinator names rulesets" >&2; return 1; fi
@@ -6930,14 +6933,20 @@ LIMITS
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
 # the registry fixture or bats, and an expression that begins with at least 6 literal characters
 # and holds no |, so no alternation widens it past that beginning, and none is a name another
-# program makes: mktemp's default, systemd's, Claude Code's or pytest's. Says the first line it
-# refuses on stderr and fails: leftovers_hold <file>
+# program makes: mktemp's default, systemd's, Claude Code's, pytest's, Node's, a browser's or
+# Go's. The three lines sops/tmp.md argues for, a tool's own name each, are excepted as written.
+# Says the first line it refuses on stderr and fails: leftovers_hold <file>
 leftovers_hold() {
   local file=$1 names line maker expression name count=0
   names=$(sed -n 's/^\[\([a-z0-9-]*\)\]$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
   while IFS= read -r line; do
     [[ -n $line && $line != '#'* ]] || continue
     count=$((count + 1))
+    case $line in
+      'go go-build[0-9]+') continue ;;
+      'node-gyp node-gyp-tmp-[A-Za-z0-9]{6}') continue ;;
+      'puppeteer puppeteer_dev_chrome_profile-[A-Za-z0-9]{6}') continue ;;
+    esac
     [[ $line =~ ^([a-z0-9-]+)\ ([^[:space:]]+)$ ]] || { echo "bin/lib/tmp-leftovers: '$line' is not <maker> <expression>" >&2; return 1; }
     maker=${BASH_REMATCH[1]} expression=${BASH_REMATCH[2]}
     [[ $maker == bats ]] || grep -Fxq -- "$maker" <<<"$names" ||
@@ -6946,7 +6955,9 @@ leftovers_hold() {
       { echo "bin/lib/tmp-leftovers: '$expression' does not begin with 6 literal characters" >&2; return 1; }
     [[ $expression != *'|'* ]] ||
       { echo "bin/lib/tmp-leftovers: '$expression' holds a |, which would widen the names it removes" >&2; return 1; }
-    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user; do
+    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user node-compile-cache \
+      node-gyp-tmp-AbC123 playwright-transform-cache-1000 playwright_chromiumdev_profile-AbC123 \
+      puppeteer_dev_chrome_profile-AbC123 go-build123456789; do
       if [[ $name =~ ^($expression)$ ]]; then
         echo "bin/lib/tmp-leftovers: '$expression' matches $name, which is not the team's" >&2
         return 1
@@ -6958,6 +6969,16 @@ leftovers_hold() {
 
 @test "every line of bin/lib/tmp-leftovers is a maker and an expression that begins with 6 literal characters, holds no | and matches no other program's name" {
   leftovers_hold "$REPO_ROOT/bin/lib/tmp-leftovers"
+}
+
+@test "the leftovers' check refuses a line for a tool's own name other than the three excepted" {
+  local line
+  for line in 'agent-team node-compile-cache' 'agent-team go-build[0-9]+' 'conventioner puppeteer_dev_chrome_profile-.*'; do
+    { cat "$REPO_ROOT/bin/lib/tmp-leftovers"; echo "$line"; } >"$BATS_TEST_TMPDIR/tmp-leftovers"
+    run leftovers_hold "$BATS_TEST_TMPDIR/tmp-leftovers"
+    assert_equal "$status" 1
+    [[ $output == *"matches "*", which is not the team's" ]]
+  done
 }
 
 @test "the leftovers' check refuses a line whose expression widens itself with an alternation" {

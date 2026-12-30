@@ -1,7 +1,8 @@
 # SOP: merging on passed gates
 
 Built by T186 (2026-11-02) and rebuilt by T276 (2026-11-12), with the circuit breaker of T938 (2026-12-22).
-T1093 (2026-12-27) took the merge words away: a PR merges by itself once its gates pass, on every project and every path, which is Daniel's decision of 2026-12-26 (`docs/adr/2026-12-27-a-pull-request-merges-once-its-gates-pass.md`).
+T1093 (2026-12-27) took the merge words away: a PR merges by itself once its gates pass, on every project and every path, which is Daniel's decision of 2026-12-26.
+T1184 (2026-12-29) lets a file outside the approved scope through when the review confirms that the change needs it, which is Daniel's decision of that day (`docs/adr/2026-12-29-a-reviewer-confirms-a-file-outside-the-scope.md`, which holds both).
 `team-merge --help` is the exact reference for what a merge is held to, and `team-log --help` for each event's fields; this SOP says what the gates are, what to do when one does not hold, how Daniel stops merges and gives them back, and what the coordinator does.
 
 ## The gates
@@ -16,7 +17,7 @@ Every gate holds, or the PR does not merge:
 - **The plan is approved** and unchanged: the task's latest `plan-approved` or `plan-approval-withdrawn` is an approval (`plan_approval` in `bin/lib/ledger.jq`), Daniel's or the coordinator's, and the plan's files hash as it recorded them (`plan_files` in `bin/lib/team.sh`), but for a `spec.md` the approval did not name that a small task's builder wrote for itself (`builders_own_spec` in `bin/lib/ledger.jq`).
   For an approval of Daniel's, their message was sent no earlier than the ask it answers and reads back from Discord, in the task's thread or `#coordinator`, from an author in `allowFrom`.
   A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope.
-- **The PR is the approved change**: it comes from the task's own branch for the project, GitHub's paged list of its files reads in full, and every changed path, a rename's old path too, is within the approval's `scope` when it has one.
+- **The PR is the approved change**: it comes from the task's own branch for the project, GitHub's paged list of its files reads in full, and every changed path, a rename's old path too, is within the approval's `scope` when it has one, or confirmed by the review that stands for the head ("A file outside the scope").
 - **The review holds**: the latest review of the exact head is a pass that logged its `guarded` list and its finding counts and counted no blocking, correctness, security or real-data finding.
   Only a review logged since the PR's first `pr` event counts, so a head reviewed before its PR opened, as where a gate pushes it and opens the PR, still owes the PR's review.
   A head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it.
@@ -79,7 +80,7 @@ Nobody asks Daniel to merge the PR anyway: the coordinator clears each reason, t
 | No plan is approved, or the approval was withdrawn | Put the plan to Daniel with the plan ask, or approve a small one yourself where Daniel did not withdraw it ("The plan approval") |
 | The approval's message, or a giving back's, does not read back | Ask Daniel again, and log their new message |
 | The plan changed since its approval | Read the change and approve the plan again, within what Daniel approved |
-| A changed path is outside the scope | Have the builder take the change out, or add the path to `scope.txt` and approve the plan again; a path Daniel's own approval does not cover goes to them as a plan ask |
+| A changed path is outside the scope and no standing review confirms it | Have the builder take the change out, or put it to Daniel as a plan ask; where the review that stands was never asked about it, have the head reviewed, with a `rereview` ("A file outside the scope") |
 | The PR is not from the task's branch, or no branch is logged | Log the move with `branch-renamed`, or have the builder deliver from the task's branch |
 | No review passed the head, or it logged no guarded list or counts | Have the head reviewed, with a `rereview` |
 | The review counted a serious finding | A fix round to the builder, then a review of the new head |
@@ -192,6 +193,19 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   It passes naming each queued project with its queue's settings, as "conventioner (dev on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 240 min)", each project the App posts for adding the App's pin.
 - `tests/merge-queue-drill` proves the path on a scratch repository (`sops/drills.md`, the merge queue drill), which is run before a base first gets a queue.
 
+## A file outside the scope
+
+A change that turns out to need a file its approved scope does not name merges with no ask when the review confirms the file.
+
+- The brief of every review lists each changed path outside the approved scope, a rename's old path too, by the rule the merge judges with (`in_scope` in `bin/lib/ledger.jq`).
+- For each, the reviewer answers whether the approved change needs it, and whether the plan's goal and decisions stay as they are.
+  Yes to both puts the path in the verdict's `confirmed`, with a reason of one line, which the `review` event carries.
+  A path the change does not need is a finding, and one whose need is unclear is left out of `confirmed` and explained in the review.
+- Only the review that stands for the head confirms: a later review that does not name the path takes the confirmation away, and a clean catch-up keeps it, as it keeps the pass.
+  A guard review neither confirms a path nor takes a confirmation away, a caught-up head's too, and a review logged with no `confirmed` confirms nothing.
+- A guarded path is confirmed like any other, and its line in the merge's post says it is guarded.
+- An approval that recorded no scope holds the PR to none, so there is nothing to confirm.
+
 ## The plan approval
 
 - Daniel approves a plan through the plan ask, which lists `scope.txt`, and the coordinator logs their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`.
@@ -202,6 +216,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   Where Daniel approved a plan of the task and recorded its scope, `team-log` refuses a coordinator's approval whose `scope.txt` holds a path Daniel's latest approval does not cover, itself or by a directory above it: "Daniel's approval at <ts> does not cover <paths>: take them out of scope.txt, or put the plan to Daniel again".
   It refuses one with no `scope.txt` there too.
   An approval of Daniel's that recorded no scope, and a task they never approved, are held to neither.
+  This judges plans: a file that a finished change needed outside the scope is the reviewer's to confirm, and `scope.txt` stays as approved ("A file outside the scope").
 - `team-log` records what was approved itself, never from the command line: `plan`, each of `tasks/T<n>/plan.md` in the team home, and `spec.md` and `scope.txt` in the task directory of the worktree of the task's first project, each that exists there, to its sha256; and `scope`, `scope.txt`'s non-blank lines, each a clean repository path, a directory ending in `/`.
 - `team-log` refuses a `by` but the two, Daniel's approval with no `ask` or `message`, an ask the task never logged or a message sent before it, the coordinator's with either, a closed task, no `plan.md`, a task whose first project's worktree is not a directory on this machine, since its `spec.md` and `scope.txt` could not be hashed, and a second approval whose `by` and `plan` equal the one standing.
 - Once any of the files changes after the approval, a small task's builder's own new `spec.md` aside, the PR does not merge, and `team-merge` names each file, until the plan is approved again.
@@ -304,7 +319,7 @@ No merge of another project is watched.
 - Its `merge-held` finding names a PR whose checks passed and whose gates do not hold, with the first reason; a PR whose merges are stopped raises none.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
-- `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The paths a merge post names", else "Its review names guarded areas: <areas>." when the review named one, the merge commit and how to revert it.
+- `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The paths a merge post names", else "Its review names guarded areas: <areas>." when the review named one, each path outside the approved scope that the review confirmed, with its reason and with no cap, the merge commit and how to revert it.
   The assistant's posted digest lists the merge under "Merged"; with no thread `team-merge` posts nothing; the coordinator posts with `team post` the text of any post it says failed.
   Under that post, when the merge changed, added or removed a picture under the directory the project's `kept_pictures` names, it posts one more message: the before and after of the most changed ones, with what each shows, and how many are new or gone, or that count alone when none changed.
   When those pictures cannot be made or sent, one line in the thread says so with the link to the pull request's files, and `team-merge` says why on stderr; the merge stands and nothing waits on it.

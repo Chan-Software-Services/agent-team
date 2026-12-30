@@ -278,11 +278,15 @@ assert_nothing_written() {
 }
 
 @test "its settings are the template with the checkout, the team home and its Discord state filled in" {
+  local tools=$HOME/.cache/agent-team/sessions/assistant/tools
+  mkdir -p "$tools/node-compile-cache"
   run_bin -0 claude-assistant
+  # A launch empties the tools' caches the one before it left.
+  [[ ! -e $tools/node-compile-cache ]]
   local settings=$state/assistant.settings.json
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
-      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
+    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of assistant)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end) | .env += $tools' \
       "$REPO_ROOT/assistant.settings.json")"
   [[ $(cat "$settings") != *@TEAM_CODE@* && $(cat "$settings") != *@TEAM_HOME@* && $(cat "$settings") != *@DISCORD_STATE_DIR@* ]]
   # Its Remote Control is the user settings', which its own settings leave alone.
@@ -392,12 +396,13 @@ chromium_alone() {
   # cd into ~/.config/agent-team, which the assistant's command-guard hook holds instead, command by
   # command.
   assert_equal "$(jq -r --slurpfile a "$settings" '.permissions.deny - $a[0].permissions.deny | .[]' "$REPO_ROOT/coordinator.settings.json" | paste -sd ' ')" \
-    "Bash(gh api*user/repos*) Bash(gh api*orgs/*/repos*) Bash(gh api*/generate*) Bash(gh api*/forks*) Bash(gh api*createRepository*) Bash(gh api*cloneTemplateRepository*) Bash(gh api*forkRepository*) Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
+    "Bash(gh api*user/repos*) Bash(gh api*orgs/*/repos*) Bash(gh api*/generate*) Bash(gh api*/forks*) Bash(gh api*createRepository*) Bash(gh api*cloneTemplateRepository*) Bash(gh api*forkRepository*) Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -* push --force*) Bash(git -* push -f*) Bash(git -* push * --force*) Bash(git -* push * -f*) Bash(git -* push * +*) Bash(*/git push --force*) Bash(*/git push -f*) Bash(*/git push * --force*) Bash(*/git push * -f*) Bash(*/git push * +*) Bash(*/git -* push --force*) Bash(*/git -* push -f*) Bash(*/git -* push * --force*) Bash(*/git -* push * -f*) Bash(*/git -* push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   for command in "cat ~/.claude/channels/discord/.env" "cat $HOME/.claude/channels/discord/access.json" \
     "ls ~/.claude/channels/discord/" "cat ~/.claude/channels/discord-assistant/.env" \
     "jq . ~/.claude/channels/discord-assistant/access.json" "cd ~/.claude/channels && cat discord/.env" \
     "git push" "git push origin main" "git push -u origin x" "git -C ~/agent-team-records push" \
+    "git --no-pager push" "git -P push origin x" "/usr/bin/git -P push origin x" \
     "git -C ~/agent-team-records push origin main" "git commit -m x" "git -C ~/agent-team-records commit -m x" \
     "gh pr create --fill" "gh pr merge 5" "gh pr comment 5 --body x" "gh pr review 5 --approve" "gh pr ready 5" \
     "gh-axi pr edit 5 --title x" "gh issue create --title x" "gh-axi issue comment 3 --body x" \
@@ -600,8 +605,8 @@ login_refusal() {
   worker_login_off
   run_bin -0 claude-assistant
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$CODE_CHECKOUT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
-      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)' \
+    "$(jq -c --arg code "$CODE_CHECKOUT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of assistant)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end) | .env += $tools' \
       "$CODE_CHECKOUT/assistant.settings.json")"
   assert_equal "$(jq -c '.env | keys | map(select(test("^(GH_|GITHUB_)")))' "$settings")" '[]'
 }
@@ -682,12 +687,12 @@ load_check_argv() {
   # The assistant's settings, with the Discord plugin off and its server denied too.
   local settings=$state/assistant-load-check.settings.json
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" \
+    "$(jq -c --arg code "$REPO_ROOT" --arg home "$TEAM_HOME" --arg discord "$discord_state" --argjson tools "$(tool_env_of T0)" \
       'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TEAM_HOME@"; $home) | gsub("@DISCORD_STATE_DIR@"; $discord) else . end)
        | .enabledPlugins["discord@claude-plugins-official"] = false
        | del(.hooks.Stop, .hooks.SessionStart[0])
        | .env.CHROME_DEVTOOLS_AXI_SESSION = "T0-assistant"
-       | .remoteControlAtStartup = false' "$REPO_ROOT/assistant.settings.json")"
+       | .remoteControlAtStartup = false | .env += $tools' "$REPO_ROOT/assistant.settings.json")"
   # Remote Control off, outranking the user settings' true, so the run leaves no row in Daniel's
   # Remote Control list on claude.ai.
   assert_equal "$(jq -c '.remoteControlAtStartup' "$settings")" false

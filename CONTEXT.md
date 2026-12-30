@@ -35,6 +35,12 @@ The coordinator's short statement of a task when it opens it, `plan.md` today.
 **Plan**:
 A build task's spec and tickets, in versions; an approval names a version.
 
+**Scope**:
+The files and directories an approved plan says its change touches.
+
+**Confirmed path**:
+A changed file outside the scope that the review which stands for the head says the approved change needs, with its reason.
+
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 

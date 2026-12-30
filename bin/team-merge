@@ -39,8 +39,10 @@
 #   the PR is the task's: its head branch is the task's logged branch for the project (its latest
 #   opened, worktree-added or branch-renamed event's), and every path it changes is within the
 #   approval's scope when it has one (an entry ending in / covers every path under it, any other
-#   that path only). The paths are GitHub's list of the PR's files, each rename's old path too,
-#   which must number the PR's changedFiles.
+#   that path only), or is one the review that stands for the head confirms the change needs (its
+#   confirmed list; a guard review's counts for nothing). One reason names the paths that are
+#   neither, at most 30 and how many more. The paths are GitHub's list of the PR's files, each
+#   rename's old path too, which must number the PR's changedFiles.
 #   the review holds: the latest review of the head logged since the PR's first pr event is a pass
 #   that logged its guarded list and its finding counts, with no blocking, correctness, security or
 #   real-data finding. A head team-catch-up made, with no review of its own, stands on the review of
@@ -269,12 +271,13 @@
 # message to the task's thread and none to #coordinator (the posted digest, bin/team-digest, lists
 # the merge in #assistant): the task and its title, the PR's URL; the PR's paths that match
 # bin/lib/guarded, at most five and how many more, with their areas, or, when none does, the guarded
-# areas its review named, if any; the merge commit; and how to revert: the PR page's Revert button,
-# or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and for a
-# rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges. With no thread, it
-# posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or
-# door-discord is down or Discord refuses it) is said on stderr with its full text, for the
-# coordinator to post with team post; the merge stands and the exit stays 0.
+# areas its review named, if any; every path outside the approved scope that its review confirmed,
+# each with its reason and, when it is guarded, its areas; the merge commit; and how to revert: the
+# PR page's Revert button, or on the base git revert -m 1 <merge> for a merge, git revert <merge>
+# for a squash, and for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its
+# merges. With no thread, it posts nothing, saying so on stderr. A post that fails (teamd refuses it
+# on a fenced machine, or door-discord is down or Discord refuses it) is said on stderr with its
+# full text, for the coordinator to post with team post; the merge stands and the exit stays 0.
 # Under that post, for a project whose kept_pictures names a directory, the merge's before and after
 # pictures go to the thread as one message, when a file of the PR is under it or GitHub's list of
 # its files was not read in full: the base is fetched, team screens compares the merge with the base
@@ -785,6 +788,17 @@ fetch_pr() {
   fi
   [[ $fetched == ok ]]
 }
+# A gate reason unless <reviewed>, whose review the head stands on, is the head, or git shows that
+# the head, which team-catch-up made from it, adds clean merges of the base alone: the ledger's word
+# is checked, never trusted: stands_on <reviewed>
+stands_on() {
+  ! ledger_jq 'same_head($a; $b)' -ne --arg a "$1" --arg b "$head" >/dev/null || return 0
+  if ! fetch_pr; then
+    later gate_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${1:0:7}, which team-catch-up made it from: $fetch_error"
+  elif ! clean_base_merges "$primary" "$1" "$head" "origin/$base" >"$scratch/clean"; then
+    gate_reasons+=("the head ${head:0:7} does not stand on the review of ${1:0:7}, which team-catch-up made it from: $(<"$scratch/clean")")
+  fi
+}
 
 # The bar the PR's project is held to (own_bar): false; the team's own ({"own": true}) with the
 # reviewer App's id, null while it is off; or a project whose agent-review the App posts beside it
@@ -862,12 +876,14 @@ if jq -e .holds <<<"$gates" >/dev/null; then ledger_holds=1; fi
 # is approved, which is a reason already): the plan's files now against the approval's, a giving
 # back of the merges read back, Daniel's message read back for an approval of theirs, and on a head
 # GitHub showed, the PR's branch, a caught-up head against git, and the PR's files read in full,
-# each within the approval's scope when it has one, and on a project whose agent-review the reviewer
+# each within the approval's scope when it has one, or confirmed by the review that stands for the
+# head, and on a project whose agent-review the reviewer
 # App posts (own_bar) the base's rules pinning agent-review to the App, with no way past them.
 # by, message and channel are what the merged event names: whose approval, and for Daniel's their
 # message and where it stands.
-# guarded is guarded_changes' list of the PR's paths, once they are read.
-by='' message='' channel='' guarded='[]'
+# guarded is guarded_changes' list of the PR's paths, once they are read, and confirmed scope_gate's
+# {path, reason} list of those outside the scope that the review confirmed.
+by='' message='' channel='' guarded='[]' confirmed='[]'
 approval=$(jq -c '.facts // empty' <<<"$gates")
 if [[ -n $approval ]]; then
   [[ -z $breaker_untold ]] ||
@@ -952,16 +968,8 @@ if [[ -n $approval ]]; then
     if [[ -n $task_branch && $branch != "$task_branch" ]]; then
       gate_reasons+=("PR #$number comes from $branch, not $task_branch, $task's branch for $project")
     fi
-    # A head team-catch-up made stands on the review of the head it was made from only while git
-    # shows it adds clean merges of the base alone: the ledger's word is checked, never trusted.
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
-    if ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
-      if ! fetch_pr; then
-        later gate_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${reviewed:0:7}, which team-catch-up made it from: $fetch_error"
-      elif ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >"$scratch/clean"; then
-        gate_reasons+=("the head ${head:0:7} does not stand on the review of ${reviewed:0:7}, which team-catch-up made it from: $(<"$scratch/clean")")
-      fi
-    fi
+    stands_on "$reviewed"
     rc=0
     pr_file_reasons "$scratch" "$project" "$repo" "$number" "$(jq -r '.changedFiles // "unknown number of"' "$scratch/pr")" || rc=$?
     ((rc != 2)) || jq_failed
@@ -974,9 +982,15 @@ if [[ -n $approval ]]; then
     guarded=$PR_GUARDED
     if ((rc == 0)); then
       if ((${#PR_FILE_REASONS[@]} == 0)); then files_read=1; fi
-      outside=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") ||
-        jq_failed $?
-      while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$outside"
+      outside=$(scope_gate "$events" "$head" "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") || jq_failed $?
+      line=$(jq -r '.reasons[]' <<<"$outside")
+      if [[ -n $line ]]; then gate_reasons+=("$line"); fi
+      confirmed=$(jq -c .confirmed <<<"$outside")
+      # A confirmation can come from an earlier head than the review: a guard review gives none.
+      if [[ $confirmed != '[]' ]]; then
+        confirming=$(ledger_jq 'confirming_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
+        [[ $confirming == "$reviewed" ]] || stands_on "$confirming"
+      fi
     fi
   fi
 fi
@@ -1826,9 +1840,12 @@ say_pictures_unmade() {
 
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
-# list, at most five, with their areas, or else the areas the review that stands for the head
-# named. A post that fails is said on stderr with its text, for the coordinator to post; the merge
-# stands and the exit stays 0. The pictures compare the merge with <before>, the base as it was.
+# list, at most five, with their areas, or else the areas the latest review that stands for the head
+# named, a guard review too; and every path outside the approved scope which the latest such review
+# that is no guard review confirmed (confirmed_paths), each with its reason and, when it is guarded,
+# its areas, however many. A post that fails is said on stderr with its text, for the coordinator to
+# post; the merge stands and the exit stays 0. The pictures compare the merge with <before>, the
+# base as it was.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
@@ -1847,14 +1864,18 @@ else
       ;;
   esac
   title=$(jq -r 'map(select(.event == "opened")) | first | .title // empty' <<<"$events")
-  touches=$(ledger_jq 'reviewed_head($head) as $reviewed
+  touches=$(ledger_jq '$guarded[0] as $guarded | reviewed_head($head) as $reviewed
     | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last | .guarded // []) as $named
     | if $guarded != [] then
         ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more" else and_text end) as $paths
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."
       elif $named != [] then "Its review names guarded areas: \($named | join(", "))."
-      else empty end' -r --arg head "$head" --argjson guarded "$guarded" <<<"$events") || touches=''
-  printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} \
+      else empty end' -r --arg head "$head" --slurpfile guarded <(printf '%s' "$guarded") <<<"$events") || touches=''
+  beyond=$(ledger_jq '(INDEX($guarded[0][]; .path)) as $areas
+    | select(. != []) | "It changes \(length) \(if length == 1 then "path" else "paths" end) outside the approved scope that the review confirmed the change needs:",
+    (.[] | "- \(.path | shown_path)\(if $areas[.path] then " (guarded: \($areas[.path].areas | join(", ")))" else "" end): \(.reason)")' \
+    -r --slurpfile guarded <(printf '%s' "$guarded") <<<"$confirmed") || beyond=''
+  printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} ${beyond:+"$beyond"} \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
   if post_to_thread "$scratch/post"; then
