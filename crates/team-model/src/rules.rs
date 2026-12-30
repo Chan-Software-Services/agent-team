@@ -11,6 +11,7 @@ pub const AREAS: &[(&str, &str)] = &[
     ("config", include_str!("../rules/config.toml")),
     ("doc", include_str!("../rules/doc.toml")),
     ("effects", include_str!("../rules/effects.toml")),
+    ("guide", include_str!("../rules/guide.toml")),
     ("registry", include_str!("../rules/registry.toml")),
     ("toolkits", include_str!("../rules/toolkits.toml")),
 ];
