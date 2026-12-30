@@ -19,7 +19,7 @@ It was fixed before anything was built.
 **Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust`, on pull requests and trial commits, and `future-clock` already went by what a change touches.
 **After** is the same runs with what this branch's `tests/run` picks for each.
 
-The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch--08/work/`.
+The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch/work/proof/`.
 In that second directory the metric is one line, `python3 measure.py`, once `R` in `port.py` names a checkout of this branch.
 
 This is a proof about minutes.
@@ -37,6 +37,8 @@ It does not show that the rule picks every test that could fail; the merge queue
   A branch's `rust` job costs 16.30 before, when it checked the whole workspace, and one of those two after, when it does a pull request's work.
 - A `toolkits` job without the inward tests costs 12.3 minutes, measured on GitHub in run 52679502622 on this change's own workflow.
   That is 0.5 of a whole one, where the plan had assumed 0.3.
+  That run skipped the step `Follow the code checkout with the real cargo`, which `ci.yml` also runs where a run's picked bats files hold `tests/code-follow-cargo.bats`.
+  So after adds the step's middle time to the 12.3 for each such run, 2.25 minutes on a pull request and 2.45 on a branch; a whole job's price holds the step already.
 - Before and after use this one price list, and every run is priced as though it ran to its end.
   The list's jobs really held their runners for 51,042 minutes, less than the 52,613 priced for before; cancelled runs, which stopped early, are one reason.
 - A trial commit's `rust` job has one price, 15.53, whether or not the commit reaches a Rust path.
@@ -87,7 +89,7 @@ The laid files are in the compared base too, so they are no part of a run's chan
 For the other 219, `port.py`, a port of the rule, gives the bats files, and `shellcheck` takes the average share of the scripts that the asked runs of the same event had.
 Whether a run's `toolkits` job runs the inward tests, and whether it reaches a Rust path, `measure.py` reads from the changed paths for all 302; for Rust it holds the 83 to the shell's answer.
 
-The commands, from `tasks/T1128/scratch--08/work/`, with a checkout of this branch and a scratch clone of it (`git clone --shared --no-checkout`):
+The commands, from `tasks/T1128/scratch/work/proof/`, with a checkout of this branch and a scratch clone of it (`git clone --shared --no-checkout`):
 
 ```bash
 python3 trees.py <clone>                                      # each run's base and tree, to trees.tsv
@@ -115,6 +117,7 @@ prices, minutes (pull request, branch, queue):
   zizmor         0.12   0.12   0.12
   test           0.05   0.05   0.05
   the whole of the 247 timed bats files 100.6; toolkits without the inward tests 12.3
+  the code follow's step in a passed toolkits job: pull_request 2.25 (n 130), workflow_dispatch 2.45 (n 110), merge_group 2.23 (n 44)
   rust on a pull request: 4.82 with a Rust path (n 106), 0.37 without (n 35)
 
 the port against the shell, on the 83 runs asked:
@@ -125,25 +128,27 @@ the port against the shell, on the 83 runs asked:
 
 302 branch and pull request runs, 46 trial commits, 39 landed; files with no timing counted at 20 s: 5
 runs that pick every bats file: {'pull_request': '93 of 147', 'workflow_dispatch': '131 of 155'}
+toolkits jobs after, pull_request: {'neither': 23, "no inward tests, with the code follow's step": 71, 'whole, by a toolkit path': 53}
+toolkits jobs after, workflow_dispatch: {'neither': 5, "no inward tests, with the code follow's step": 114, 'whole, by a toolkit path': 36}
 minutes              bats   toolkits shellcheck       rust      other        all
 before pull_req      14755       3617        942        553       1459      21327
 before workflow      15378       3712       1000       2527       1460      24076
 before merge_gr       4615       1030        299        715        552       7210
-after  pull_req      12358       2460        201        553       1459      17032
-after  workflow      14819       2326        259        703       1460      19567
+after  pull_req      12360       2620        201        553       1459      17193
+after  workflow      14819       2605        259        703       1460      19847
 after  merge_gr       4615       1030        299        715        552       7210
-before 52613, 1349 a merge; after 43809, 1123 a merge; saved 16.7%
+before 52613, 1349 a merge; after 44250, 1135 a merge; saved 15.9%
 
 the bound's prices: {'toolkits': 18.24, 'shellcheck': 6.37, 'lease': 11.3} the workspace's checks 4.02
 the bound's parts: {'toolkits': 711, 'shellcheck': 249, 'lease': 441, 'bats': 3911, 'workspace': 116, 'clock': 160} of 29 with a Rust path
 the clock part: 177 changed bats files, 13 of them left out for a wall-clock tag
-bound 5588.1, 143.3 a merge; before is 9.42 times it, after 7.84 times
-the gap after, 38221 minutes:
+bound 5588.1, 143.3 a merge; before is 9.42 times it, after 7.92 times
+the gap after, 38662 minutes:
       524   0.09 of the bound  landed trial commits: what their prices hold beyond the bound
      1098   0.20 of the bound  the 7 trial commits that did not land
      8197   1.47 of the bound  branches and pull requests: the changed files' own bats files
-    18980   3.40 of the bound  branches and pull requests: the bats files the rule picks beyond them
-     9422   1.69 of the bound  branches and pull requests: every other job
+    18982   3.40 of the bound  branches and pull requests: the bats files the rule picks beyond them
+     9861   1.76 of the bound  branches and pull requests: every other job
 
 the failed bats files of the list:
   outside 51952515682 workflow_dispatch tests/team-op-approve.bats in the run's tree asked of the shell
@@ -190,7 +195,7 @@ measured, middle minutes from creation:
   the last required check was {'test': 238, 'toolkits': 2}
 replayed on 19 runners, middle minutes to the last job:
   before  pull_request 91  workflow_dispatch 59  merge_group 69  mean wait of a job 16.6
-  after   pull_request 46  workflow_dispatch 41  merge_group 42  mean wait of a job 4.7
+  after   pull_request 48  workflow_dispatch 42  merge_group 42  mean wait of a job 5.0
 ```
 
 The first part is what the list's runs that passed at their first attempt took, from creation to the end of `test`, of the last required check in `ci.yml` and of the last job.
@@ -221,24 +226,22 @@ Both counts are evidence for the rule and no proof of it.
 
 ## Gap
 
-By the same prices CI took 52,613 minutes for the 39 merges before this change, 9.42 times the bound, and takes 43,809 after it, 7.84 times.
-That is 1,349 minutes a merge before and 1,123 after, 16.7% less.
-The 38,221 minutes above the bound are:
+By the same prices CI took 52,613 minutes for the 39 merges before this change, 9.42 times the bound, and takes 44,250 after it, 7.92 times.
+That is 1,349 minutes a merge before and 1,135 after, 15.9% less.
+The 38,662 minutes above the bound are:
 
 | What it is made of | Minutes | Times the bound |
 | - | - | - |
 | Trial commits that landed: set-up, what the bound leaves out, and `rust` at its one price | 524 | 0.09 |
 | The 7 trial commits that did not land | 1,098 | 0.20 |
 | Branches and pull requests: the changed files' own bats files | 8,197 | 1.47 |
-| Branches and pull requests: the bats files the rule picks beyond them | 18,980 | 3.40 |
-| Branches and pull requests: every other job | 9,422 | 1.69 |
-| **All** | **38,221** | **6.84** |
-
-Each ratio is rounded by itself, so the parts add up to 6.85.
+| Branches and pull requests: the bats files the rule picks beyond them | 18,982 | 3.40 |
+| Branches and pull requests: every other job | 9,861 | 1.76 |
+| **All** | **38,662** | **6.92** |
 
 A changed file's own bats files are a changed bats file itself and those that `port.py` pairs by name with a changed script.
 So about half of the gap is what the rule picks beyond a change's own tests.
 It is that large because 224 of the 302 runs still pick every bats file: their changes hold a path that every test depends on.
 
-The saving is 8,804 minutes: about 2,956 of bats files, 2,543 of toolkit tests, 1,824 of `rust` and 1,482 of `shellcheck`.
-With the plan's 0.3 for a `toolkits` job without the inward tests it would have been 18.8%, and with the measured 0.5 it is 16.7%.
+The saving is 8,363 minutes: about 2,954 of bats files, 2,104 of toolkit tests, 1,824 of `rust` and 1,482 of `shellcheck`.
+With the plan's 0.3 for a `toolkits` job without the inward tests, and no price for the code follow's step, it would have been 18.8%; with the measured 0.5 and the step it is 15.9%.
