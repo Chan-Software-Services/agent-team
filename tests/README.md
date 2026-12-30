@@ -78,18 +78,18 @@ What the shards and the `shellcheck`, `toolkits` and `rust` jobs check rests on 
 | - | - | - | - | - |
 | Pull request to `dev` | the merge commit's first parent | those the change reaches | when a Rust path changed | when a lease path changed |
 | By hand on a branch, as `team-ci-run` starts it | the merge base with `origin/dev` | those the change reaches | when a Rust path changed | when a lease path changed |
-| By hand with the input `whole`, or on `dev` itself | none | all | always | always |
+| By hand with the input `whole`, or level with `dev` | none | all | always | always |
 | Pull request to `main` | none | all | always | always |
 | Merge queue's trial commit | none, but the queue's for the workspace | all | when a Rust path changed since the queue's base | always |
 
 So a check that the picking leaves out still stops a change at the merge queue, and `gh workflow run ci.yml --ref <branch> -f whole=true` runs every one on a branch before that.
-No input narrows what a run checks, and every job starts on every event, since the picking is in its steps and never in the job's own `if:`.
+No input but `clock-base`, `future-clock`'s, narrows what a run checks, and every job starts on every event, since the picking is in its steps and never in the job's own `if:`.
 With a base, `shard-plan` makes the shards' list first (`tests/run bats --changed <base> --list`), prints its count and its files, and hands it to the shards as `selected.txt` in the `timings` artifact, beside `timings.tsv`, so a rerun shard runs by the list its run's others did.
 Each shard then runs its share of the listed files (`tests/run bats --shard <k>/<n> --files <list>`), and when the list cannot be made `shard-plan` fails, and `test` with it.
 On a trial commit `shard-plan` makes the list that `--changed` would give from the queue's base instead, `changed.txt` in the same artifact, and the shards, which run every file, name it to `tests/run` by `TESTS_CHANGED_FILES`.
 A bats file that fails there and is not on that list gets a warning titled `bats file left out`, which counts what the pull request's run missed; a list that cannot be made there is a warning too, and the shards run as ever.
-The `toolkits` job's first step after its checkout makes its own lists the same way: with a base it runs the toolkit tests that `tests/run toolkits --changed <base>` picks, every one when a toolkit changed and all but the inward ones for any other change, and fails when a list cannot be made; on a trial commit it runs every one and names the list by `TESTS_CHANGED_FILES`.
-Its set-up steps run on every event.
+The `toolkits` job's first step after its checkout makes its own lists the same way: with a base it runs the toolkit tests that `tests/run toolkits --changed <base>` picks, every one when a toolkit path changed and all but the inward ones for any other change, and fails when a list cannot be made; on a trial commit it runs every one and names the list by `TESTS_CHANGED_FILES`.
+Its set-up steps run on every event, but for the two that save a cache, which skip a trial commit.
 `tests/repo.bats` holds these steps and runs their scripts on stand-ins.
 On a trial commit the `data` job reads what it adds to the commit the queue built it on (the merge group's base and head shas).
 Except on a change bound for `main`, that job also runs `bin/lib/hook-paths removed`, which fails a change that leaves a file that a hook in the base's settings runs unfit for the sessions that go on running it (the script's header says when); `tests/repo.bats` holds the step.

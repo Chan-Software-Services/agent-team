@@ -13,10 +13,11 @@
 # toolkits job runs only the toolkit tests it can affect (tests/run toolkits --changed), and the
 # rust job checks the workspace only for a Rust path (tests/run rust --changed) and the lease's
 # spec only for a lease path (tests/lease-spec --changed). On a trial commit, on a pull request to
-# main and by hand with the whole input there is no base, and each checks everything, so what the
-# picking leaves out still stops at the merge queue; but on a trial commit the rust job picks the
-# workspace's check from the queue's base. Every job starts on every event: the picking is in its
-# steps, never in an if: of the job, and no input narrows what a run checks.
+# main and by hand with the whole input or on a branch level with dev there is no base, and each
+# checks everything, so what the picking leaves out still stops at the merge queue; but on a trial
+# commit the rust job picks the workspace's check from the queue's base. Every job starts on every
+# event: the picking is in its steps, never in an if: of the job, and no input but clock-base,
+# future-clock's, narrows what a run checks.
 # With a base, shard-plan makes the shards' list once, prints it and hands it on in the timings
 # artifact, and the shards share the listed files as they do the whole suite. On a trial commit it
 # makes the list --changed would give from the queue's base instead, by which tests/run names, as a
@@ -417,8 +418,9 @@ jobs:
 
   # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. With a base
   # (tests/ci-base) it runs the toolkit tests the change can affect: every one when a toolkit
-  # changed, and all but the inward ones for any other change (tests/run toolkits --changed). With
-  # none it runs every one. Its set-up steps run on every event. Its limit, twice its
+  # path changed, and all but the inward ones for any other change (tests/run toolkits --changed).
+  # With none it runs every one. Its set-up steps run on every event, but for the two that save a
+  # cache, which skip a trial commit. Its limit, twice its
   # longest healthy run (35.0 minutes on 2026-12-26, every step passed, then cancelled at the limit
   # of that day), also holds a run whose first two fetches of the browsers' system libraries ran out
   # their limits (tests/playwright-deps).
