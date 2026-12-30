@@ -4,12 +4,19 @@
     reason = "a failed expectation is the test's report"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
-use team_core::queue::{LookProblem, check, list};
+use team_core::findings::triage;
+use team_core::proposing::{self, Approver, Fields};
+use team_core::queue::{
+    ApplyError, ApplyStep, Applying, LookFiles, LookProblem, apply, check, list,
+};
 use team_core::replay::Replay;
-use team_model::ids::{BodyHash, Ts};
+use team_model::event::{ProposalKind, ProposalSize};
+use team_model::finding::FindingState;
+use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
+use team_model::proposal::ProposalState;
 
 const NOW: &str = "2026-11-30T12:00:00Z";
 const REVIEW: &str = "2026-11-20T10:00:00Z";
@@ -909,4 +916,449 @@ fn the_check_reads_the_list_the_command_writes() {
          0 faults a user would hit that no reviewer had marked\n\
          search: slow (T1, T2, T4)\n"
     );
+}
+
+const LOOK: &str = "T9";
+const CAUSE_ONE: &str = "proj-notes-one-t9";
+const CAUSE_TWO: &str = "proj-notes-two-t9";
+const TWO_CAUSES: &str = "one\tS\tsmall\t3\tT8 merged\tmend one\ntwo\tS\tbug\t2\t-\tmend two\n";
+
+struct Looked {
+    ledger: Ledger,
+    list: String,
+    rows: String,
+    causes: String,
+    said: BTreeMap<String, String>,
+}
+
+impl Ledger {
+    fn found(&mut self, task: &str, text: &str) -> String {
+        self.held(task, REVIEW, &[text]).remove(0)
+    }
+
+    fn found_open(&mut self, task: &str, text: &str) -> String {
+        self.opened(task, "proj", "feature", LONG_AGO);
+        let found = self.notes("proj", task, REVIEW, &[text]).remove(0);
+        self.merged_in_part(task, MERGE);
+        found
+    }
+
+    fn expire(&mut self, finding: &str) {
+        let task = finding.split('/').next().expect("a task").to_owned();
+        self.event(&task, "finding-expired", NOW, &json!({"finding": finding}));
+    }
+
+    fn folded(&mut self, event: &Value) {
+        self.replay
+            .fold_line(event.to_string().as_bytes())
+            .expect("the line folds");
+    }
+
+    fn perform(&mut self, step: ApplyStep) {
+        let at = Ts::new(NOW).expect("a time");
+        let unchecked = Err(String::new());
+        let event = match step {
+            ApplyStep::Propose {
+                proposal,
+                fields,
+                body,
+            } => {
+                let hash = BodyHash::of(body.as_bytes());
+                self.bodies.insert(hash.clone(), body);
+                proposing::propose(&self.replay, &proposal, &fields, &hash, &unchecked, &at)
+            }
+            ApplyStep::Amend { proposal, body } => {
+                let hash = BodyHash::of(body.as_bytes());
+                self.bodies.insert(hash.clone(), body);
+                proposing::amend(
+                    &self.replay,
+                    &proposal,
+                    &Fields::default(),
+                    Some(&hash),
+                    &unchecked,
+                    &at,
+                )
+                .map(|event| event.expect("the body changes"))
+            }
+            ApplyStep::Triage {
+                finding,
+                fate,
+                proposal,
+                pattern,
+            } => triage(
+                &self.replay,
+                &finding,
+                fate,
+                proposal.as_ref(),
+                pattern.as_deref(),
+                &at,
+            ),
+            ApplyStep::Approve { proposal, reason } => {
+                proposing::approve(&self.replay, &proposal, &Approver::Coordinator(reason), &at)
+            }
+            ApplyStep::Drop { proposal, reason } => {
+                proposing::drop(&self.replay, &proposal, &reason, &at)
+            }
+        }
+        .expect("the step is one the ledger takes");
+        self.folded(&event);
+    }
+
+    fn state_of(&self, proposal: &str) -> Option<ProposalState> {
+        self.replay
+            .queue
+            .proposals()
+            .state(&ProposalId::new(proposal).expect("a proposal"))
+    }
+
+    fn finding(&self, finding: &str) -> FindingState {
+        self.replay
+            .findings
+            .state(&FindingId::new(finding).expect("a finding"))
+            .expect("recorded")
+    }
+
+    fn body_of(&self, proposal: &str) -> &str {
+        let id = ProposalId::new(proposal).expect("a proposal");
+        let held = self.replay.queue.proposals().get(&id).expect("proposed");
+        &self.bodies[&held.body]
+    }
+}
+
+impl Looked {
+    fn new(ledger: Ledger, rows: &[String], causes: &str) -> Looked {
+        let list = ledger.listed();
+        let said = BTreeMap::from([
+            ("one".to_owned(), "Make one right.\n".to_owned()),
+            ("two".to_owned(), "Make two right.\n".to_owned()),
+        ]);
+        Looked {
+            ledger,
+            list,
+            rows: rows.concat(),
+            causes: causes.to_owned(),
+            said,
+        }
+    }
+
+    fn plan_for(&self, task: &str) -> Result<Applying, ApplyError> {
+        let files = LookFiles {
+            list: &self.list,
+            rows: &self.rows,
+            causes: &self.causes,
+            bodies: &self.said,
+        };
+        apply(
+            &self.ledger.replay,
+            "proj",
+            &TaskId::new(task).expect("a task"),
+            &files,
+            &|hash| self.ledger.bodies.get(hash).cloned(),
+        )
+    }
+
+    fn plan(&self) -> Applying {
+        self.plan_for(LOOK)
+            .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    fn write(&mut self, writes: usize) -> usize {
+        let mut written = 0;
+        for _ in 0..4 {
+            for step in self.plan().steps {
+                if written == writes {
+                    return written;
+                }
+                self.ledger.perform(step);
+                written += 1;
+            }
+        }
+        written
+    }
+
+    fn run(&mut self) -> Applying {
+        self.write(usize::MAX);
+        let plan = self.plan();
+        assert_eq!(plan.steps, [], "the run ends");
+        plan
+    }
+}
+
+fn left(applying: &Applying) -> Vec<String> {
+    applying.left.iter().map(ToString::to_string).collect()
+}
+
+fn two_causes() -> (Looked, [String; 5]) {
+    let mut ledger = Ledger::new();
+    let found = [
+        ledger.found("T1", "first line\n    second line\n\n    fourth line"),
+        ledger.found("T2", "two"),
+        ledger.found("T3", &"é".repeat(130)),
+        ledger.found("T4", "four"),
+        ledger.found_open("T8", "five"),
+    ];
+    ledger.opened(LOOK, "proj", "notes-look", LONG_AGO);
+    let [first, second, third, fourth, fifth] = &found;
+    let rows = [
+        patch(first, "one", "shape", "-"),
+        patch(second, "two", "-", "user"),
+        dropped(third, "gone", "bin/a:2 no longer has it"),
+        dropped(fourth, "repeat", &format!("{second} says it")),
+        dropped(fifth, "harmless", "bin/a:3 reads well"),
+    ];
+    (Looked::new(ledger, &rows, TWO_CAUSES), found)
+}
+
+#[test]
+fn applying_a_look_approves_one_proposal_for_each_cause_and_gives_each_note_its_fate() {
+    let (mut look, [first, second, third, fourth, fifth]) = two_causes();
+    let end = look.run();
+    let ledger = &look.ledger;
+    let queue = &ledger.replay.queue;
+
+    assert_eq!(left(&end), Vec::<String>::new());
+    assert_eq!(
+        end.report,
+        format!(
+            "5 notes: 2 into 2 causes, 3 dropped\n\
+             dropped: 1 gone, 0 no effect now, 1 repeats, 1 harmless wording\n\
+             1 faults a user would hit that no reviewer had marked\n\
+             search: none\n\
+             ## Dropped\n\
+             {fifth} (harmless): five: bin/a:3 reads well\n\
+             {third} (gone): {}: bin/a:2 no longer has it\n\
+             {fourth} (repeat): four: {second} says it\n",
+            "é".repeat(120)
+        )
+    );
+    for (cause, task) in [(CAUSE_ONE, "T1"), (CAUSE_TWO, "T2")] {
+        let id = ProposalId::new(cause).expect("a proposal");
+        assert_eq!(ledger.state_of(cause), Some(ProposalState::Approved));
+        assert_eq!(queue.project(&id), Some("proj"));
+        assert_eq!(
+            queue.from(&id),
+            [task, LOOK].map(|task| TaskId::new(task).expect("a task"))
+        );
+        let held = queue.proposals().get(&id).expect("proposed");
+        assert_eq!(held.kind, ProposalKind::Work);
+    }
+    assert_eq!(
+        ledger.body_of(CAUSE_ONE),
+        format!(
+            "Make one right.\n\n## Notes\n\n### {first}\n\n\
+             - Note 1 (change): first line\n    second line\n\n    fourth line\n"
+        )
+    );
+    for found in [&first, &second] {
+        assert_eq!(ledger.finding(found), FindingState::Kept);
+    }
+    for found in [&third, &fourth, &fifth] {
+        assert_eq!(ledger.finding(found), FindingState::LetGo);
+    }
+    let listed = ledger.replay.findings.listed();
+    let pattern = |found: &str| {
+        listed
+            .iter()
+            .find(|listed| listed.finding.as_str() == found)
+            .and_then(|listed| listed.pattern.as_deref())
+    };
+    assert_eq!(pattern(&first), Some("shape"));
+    assert_eq!(pattern(&second), None);
+}
+
+#[test]
+fn each_cause_keeps_the_fields_of_its_row() {
+    let (mut look, _) = two_causes();
+    let steps = look.plan().steps;
+    let [
+        ApplyStep::Propose { fields: one, .. },
+        ApplyStep::Propose { fields: two, .. },
+    ] = steps.as_slice()
+    else {
+        panic!("{steps:?}");
+    };
+    assert_eq!(one.summary.as_deref(), Some("mend one"));
+    assert_eq!(one.priority, Some(3));
+    assert_eq!(one.size, Some(ProposalSize::Small));
+    assert_eq!(one.path.as_deref(), Some("small"));
+    assert_eq!(one.after, Some(vec!["T8 merged".to_owned()]));
+    assert_eq!(two.priority, Some(2));
+    assert_eq!(two.path.as_deref(), Some("bug"));
+    assert_eq!(two.after, None);
+    look.run();
+}
+
+fn ended(look: &Looked, found: &[String]) -> Vec<String> {
+    let ledger = &look.ledger;
+    [CAUSE_ONE, CAUSE_TWO]
+        .iter()
+        .map(|cause| format!("{:?}: {}", ledger.state_of(cause), ledger.body_of(cause)))
+        .chain(
+            found
+                .iter()
+                .map(|found| format!("{:?}", ledger.finding(found))),
+        )
+        .collect()
+}
+
+#[test]
+fn an_apply_stopped_anywhere_runs_on_to_the_end_of_an_unbroken_one() {
+    let (mut whole, found) = two_causes();
+    let writes = whole.write(usize::MAX);
+    assert_eq!(writes, 9);
+    for stop in 0..writes {
+        let (mut look, _) = two_causes();
+        look.write(stop);
+        let fated = found
+            .iter()
+            .all(|found| look.ledger.finding(found) != FindingState::Pending);
+        for cause in [CAUSE_ONE, CAUSE_TWO] {
+            assert!(
+                fated || look.ledger.state_of(cause) != Some(ProposalState::Approved),
+                "{cause} is approved with a note pending after {stop} writes"
+            );
+        }
+        look.run();
+        assert_eq!(ended(&look, &found), ended(&whole, &found), "{stop}");
+    }
+}
+
+fn pair() -> (Looked, [String; 3]) {
+    let mut ledger = Ledger::new();
+    let found = [
+        ledger.found("T1", "kept in"),
+        ledger.found("T2", "gone meanwhile"),
+        ledger.found_open("T8", "alone"),
+    ];
+    ledger.opened(LOOK, "proj", "notes-look", LONG_AGO);
+    let [first, second, third] = &found;
+    let rows = [
+        patch(first, "one", "-", "-"),
+        patch(second, "one", "-", "-"),
+        patch(third, "two", "-", "user"),
+    ];
+    (Looked::new(ledger, &rows, TWO_CAUSES), found)
+}
+
+#[test]
+fn a_note_that_expired_is_in_no_approved_body_and_an_emptied_cause_is_not_approved() {
+    for stop in [0, 2] {
+        let (mut look, [first, second, third]) = pair();
+        look.write(stop);
+        look.ledger.expire(&second);
+        look.ledger.expire(&third);
+        let emptied = ApplyStep::Drop {
+            proposal: ProposalId::new(CAUSE_TWO).expect("a proposal"),
+            reason: "its notes were all left".to_owned(),
+        };
+        assert_eq!(look.plan().steps.contains(&emptied), stop == 2, "{stop}");
+        let end = look.run();
+        let ledger = &look.ledger;
+
+        assert_eq!(
+            left(&end),
+            [
+                format!("left: {second}: expired"),
+                format!("left: {third}: expired"),
+            ],
+            "{stop}"
+        );
+        assert_eq!(ledger.state_of(CAUSE_ONE), Some(ProposalState::Approved));
+        assert!(ledger.body_of(CAUSE_ONE).contains(&first), "{stop}");
+        assert!(!ledger.body_of(CAUSE_ONE).contains(&second), "{stop}");
+        assert_eq!(
+            ledger.state_of(CAUSE_TWO),
+            (stop == 2).then_some(ProposalState::Dropped),
+            "{stop}"
+        );
+    }
+}
+
+#[test]
+fn a_note_given_another_fate_is_named_with_it() {
+    let (mut look, [_, second, _]) = pair();
+    look.ledger
+        .propose("proj-other", "work", "proj", 3, "other");
+    look.ledger.triaged(&second, "patch", "proj-other", None);
+    let end = look.run();
+    assert_eq!(left(&end), [format!("left: {second}: patch proj-other")]);
+    assert!(!look.ledger.body_of(CAUSE_ONE).contains(&second));
+}
+
+#[test]
+fn a_repeat_of_a_note_that_was_left_stays_pending() {
+    let (mut look, [_, second, _, fourth, _]) = two_causes();
+    look.ledger.expire(&second);
+    let end = look.run();
+    assert_eq!(
+        left(&end),
+        [
+            format!("left: {second}: expired"),
+            format!("left: {fourth}: pending"),
+        ]
+    );
+    assert_eq!(look.ledger.finding(&fourth), FindingState::Pending);
+    assert!(!end.report.contains(&format!("{fourth} (repeat)")));
+}
+
+fn kept_repeat() -> (Looked, String) {
+    let mut ledger = Ledger::new();
+    let kept = ledger.found("T6", "kept before");
+    ledger.propose("proj-fix", "work", "proj", 3, "fix");
+    ledger.triaged(&kept, "patch", "proj-fix", None);
+    let again = ledger.found("T7", "said again");
+    ledger.opened(LOOK, "proj", "notes-look", LONG_AGO);
+    let rows = [dropped(&again, "repeat", &format!("{kept} says it"))];
+    (Looked::new(ledger, &rows, ""), again)
+}
+
+#[test]
+fn a_repeat_of_a_kept_note_is_dropped_only_while_its_fault_is_in_hand() {
+    let (mut held, again) = kept_repeat();
+    assert_eq!(left(&held.run()), Vec::<String>::new());
+    assert_eq!(held.ledger.finding(&again), FindingState::LetGo);
+
+    let (mut let_go, again) = kept_repeat();
+    let_go.ledger.drop_proposal("proj-fix", NOW);
+    assert_eq!(left(&let_go.run()), [format!("left: {again}: pending")]);
+    assert_eq!(let_go.ledger.finding(&again), FindingState::Pending);
+
+    let (mut fixed, again) = kept_repeat();
+    fixed.ledger.approve("proj-fix", NOW);
+    fixed.ledger.opened("T20", "proj", "small", NOW);
+    fixed.ledger.take("proj-fix", "T20", NOW);
+    fixed.ledger.merged("T20", NOW);
+    assert_eq!(left(&fixed.run()), Vec::<String>::new());
+    assert_eq!(fixed.ledger.finding(&again), FindingState::LetGo);
+
+    let (mut unmet, again) = kept_repeat();
+    unmet.ledger.approve("proj-fix", NOW);
+    unmet.ledger.opened("T20", "proj", "small", NOW);
+    unmet.ledger.take("proj-fix", "T20", NOW);
+    unmet.ledger.closed("T20", NOW);
+    assert_eq!(left(&unmet.run()), [format!("left: {again}: pending")]);
+}
+
+#[test]
+fn apply_refuses_before_it_writes() {
+    let (look, _) = two_causes();
+    assert!(matches!(
+        look.plan_for("T77"),
+        Err(ApplyError::NoTask(task)) if task.as_str() == "T77"
+    ));
+
+    let (mut taken, _) = two_causes();
+    taken.ledger.propose(CAUSE_TWO, "work", "proj", 3, "other");
+    let refused = taken.plan_for(LOOK).expect_err("the id is taken");
+    assert!(
+        refused.to_string().starts_with(&format!("{CAUSE_TWO}: ")),
+        "{refused}"
+    );
+
+    let (mut wrong, _) = two_causes();
+    wrong.causes = String::new();
+    assert!(matches!(
+        wrong.plan_for(LOOK),
+        Err(ApplyError::Problems(problems)) if !problems.is_empty()
+    ));
 }

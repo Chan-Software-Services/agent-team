@@ -14,7 +14,7 @@ pub const SMALL_CAUSE_NOTES: usize = 10;
 
 const NONE: &str = "-";
 const USER: &str = "user";
-const REPEAT: &str = "repeat";
+pub(super) const REPEAT: &str = "repeat";
 const GROUNDS: [&str; 4] = ["gone", "no-effect", REPEAT, "harmless"];
 const SMALL: &str = "S";
 const MEDIUM: &str = "M";
@@ -202,17 +202,17 @@ impl fmt::Display for SearchFault {
     }
 }
 
-struct Row<'text> {
+pub(super) struct Row<'text> {
     line: usize,
-    finding: FindingId,
-    cause: Option<&'text str>,
-    pattern: Option<&'text str>,
-    ground: &'text str,
-    reason: &'text str,
+    pub(super) finding: FindingId,
+    pub(super) cause: Option<&'text str>,
+    pub(super) pattern: Option<&'text str>,
+    pub(super) ground: &'text str,
+    pub(super) reason: &'text str,
 }
 
 impl Row<'_> {
-    fn user(&self) -> bool {
+    pub(super) fn user(&self) -> bool {
         self.ground == USER
     }
 }
@@ -311,6 +311,13 @@ fn rows<'text>(list: &Read, text: &'text str) -> Rows<'text> {
     Rows { rows, problems }
 }
 
+pub(super) fn stays(reason: &str) -> Option<FindingId> {
+    reason.split_whitespace().find_map(|word| {
+        let word = word.trim_matches(|mark: char| !mark.is_ascii_alphanumeric());
+        FindingId::new(word).ok()
+    })
+}
+
 fn repeats(list: &Read, rows: &[Row<'_>]) -> Vec<LookProblem> {
     let patched: BTreeSet<&FindingId> = rows
         .iter()
@@ -320,12 +327,7 @@ fn repeats(list: &Read, rows: &[Row<'_>]) -> Vec<LookProblem> {
     rows.iter()
         .filter(|row| row.ground == REPEAT)
         .filter(|row| {
-            row.reason
-                .split_whitespace()
-                .find_map(|word| {
-                    let word = word.trim_matches(|mark: char| !mark.is_ascii_alphanumeric());
-                    FindingId::new(word).ok()
-                })
+            stays(row.reason)
                 .is_none_or(|stays| !patched.contains(&stays) && !list.kept.contains(&stays))
         })
         .map(|row| LookProblem::Row {
@@ -351,13 +353,23 @@ fn faults_of_users(rows: &[Row<'_>]) -> Vec<LookProblem> {
         .collect()
 }
 
-fn causes(
+pub(super) struct Cause<'text> {
+    pub(super) slug: &'text str,
+    pub(super) size: &'text str,
+    pub(super) path: &'text str,
+    pub(super) priority: &'text str,
+    pub(super) after: Option<&'text str>,
+    pub(super) summary: &'text str,
+}
+
+fn causes<'text>(
     list: &Read,
     rows: &[Row<'_>],
-    text: &str,
+    text: &'text str,
     has_body: &dyn Fn(&str) -> bool,
-) -> Vec<LookProblem> {
+) -> (Vec<Cause<'text>>, Vec<LookProblem>) {
     let mut known = BTreeSet::new();
+    let mut causes = Vec::new();
     let mut problems = Vec::new();
     for (line, text) in lines(text) {
         let cells: Vec<&str> = text.split('\t').collect();
@@ -434,6 +446,14 @@ fn causes(
                 .into_iter()
                 .map(|fault| LookProblem::Cause { line, fault }),
         );
+        causes.push(Cause {
+            slug: cause,
+            size,
+            path,
+            priority,
+            after: (*after != NONE).then_some(*after),
+            summary,
+        });
     }
     problems.extend(
         rows.iter()
@@ -444,7 +464,7 @@ fn causes(
                 fault: RowFault::NoCause(cause.to_owned()),
             }),
     );
-    problems
+    (causes, problems)
 }
 
 struct Due<'text> {
@@ -557,6 +577,12 @@ fn summary(list: &Read, rows: &[Row<'_>], due: &[Due<'_>]) -> String {
     lines.join("\n")
 }
 
+pub(super) struct Checked<'text> {
+    pub(super) summary: String,
+    pub(super) rows: Vec<Row<'text>>,
+    pub(super) causes: Vec<Cause<'text>>,
+}
+
 pub fn check(
     project: &str,
     list: &str,
@@ -564,6 +590,16 @@ pub fn check(
     causes_text: &str,
     has_body: &dyn Fn(&str) -> bool,
 ) -> Result<String, Vec<LookProblem>> {
+    parsed(project, list, rows_text, causes_text, has_body).map(|checked| checked.summary)
+}
+
+pub(super) fn parsed<'text>(
+    project: &str,
+    list: &str,
+    rows_text: &'text str,
+    causes_text: &'text str,
+    has_body: &dyn Fn(&str) -> bool,
+) -> Result<Checked<'text>, Vec<LookProblem>> {
     let list = read(list).map_err(|unread| {
         vec![match unread {
             Unread::Head => LookProblem::NotAList,
@@ -591,10 +627,15 @@ pub fn check(
     problems.extend(of_rows);
     problems.extend(repeats(&list, &rows));
     problems.extend(faults_of_users(&rows));
-    problems.extend(causes(&list, &rows, causes_text, has_body));
+    let (causes, of_causes) = causes(&list, &rows, causes_text, has_body);
+    problems.extend(of_causes);
     problems.extend(searches(&rows, causes_text, &due));
     if problems.is_empty() {
-        Ok(summary(&list, &rows, &due))
+        Ok(Checked {
+            summary: summary(&list, &rows, &due),
+            rows,
+            causes,
+        })
     } else {
         Err(problems)
     }

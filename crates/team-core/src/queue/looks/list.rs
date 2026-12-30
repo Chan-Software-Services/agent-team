@@ -254,7 +254,7 @@ fn kept(replay: &Replay, project: &str, bodies: Bodies<'_>) -> Vec<String> {
         .collect()
 }
 
-fn unfinished(replay: &Replay, proposal: &ProposalId) -> bool {
+pub(super) fn unfinished(replay: &Replay, proposal: &ProposalId) -> bool {
     match replay.queue.proposals().state(proposal) {
         Some(ProposalState::Proposed | ProposalState::Approved) => true,
         Some(ProposalState::Opened) => replay

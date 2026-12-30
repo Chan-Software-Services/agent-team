@@ -1045,6 +1045,7 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<Value>, Error> {
 pub struct Noted {
     pub head: Option<String>,
     pub text: String,
+    pub block: String,
 }
 
 #[must_use]
@@ -1053,7 +1054,8 @@ pub fn noted(body: &str, review: &Ts, number: u64) -> Option<Noted> {
     let entry = format!("- Note {number} (");
     let mut head = None;
     let mut inside = false;
-    for text in body.lines() {
+    let mut lines = body.lines();
+    while let Some(text) = lines.next() {
         if let Some(heading) = text.strip_prefix("## ") {
             inside = false;
             head = heading
@@ -1070,9 +1072,12 @@ pub fn noted(body: &str, review: &Ts, number: u64) -> Option<Noted> {
             && let Some(rest) = text.strip_prefix(&entry)
             && let Some((_, said)) = rest.split_once("): ")
         {
+            let more = lines.take_while(|line| line.is_empty() || line.starts_with("    "));
+            let block = std::iter::once(text).chain(more).collect::<Vec<_>>();
             return Some(Noted {
                 head,
                 text: said.to_owned(),
+                block: block.join("\n").trim_end().to_owned(),
             });
         }
     }

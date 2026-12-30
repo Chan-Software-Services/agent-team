@@ -1,7 +1,9 @@
+mod apply;
 mod check;
 mod list;
 mod patterns;
 
+pub use apply::{ApplyError, ApplyStep, Applying, LookFiles, apply};
 pub use check::{CauseFault, LookProblem, RowFault, SMALL_CAUSE_NOTES, SearchFault, check};
 pub use list::{EXPIRED_UNLOOKED_DAYS, list};
 pub use patterns::{COUNTED_DAYS, DUE_TASKS};

@@ -34,8 +34,9 @@ pub use audits::{Audit, audits};
 use health::{Blocker, Hold, Target};
 pub(crate) use looks::on_look_path;
 pub use looks::{
-    COUNTED_DAYS, CauseFault, DUE_TASKS, EXPIRED_UNLOOKED_DAYS, Look, LookProblem, RowFault,
-    SMALL_CAUSE_NOTES, SearchFault, check, list, look,
+    ApplyError, ApplyStep, Applying, COUNTED_DAYS, CauseFault, DUE_TASKS, EXPIRED_UNLOOKED_DAYS,
+    Look, LookFiles, LookProblem, RowFault, SMALL_CAUSE_NOTES, SearchFault, apply, check, list,
+    look,
 };
 use memory::stage;
 pub use memory::{is_open, open_review, reviews, until};
