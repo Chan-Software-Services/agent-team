@@ -390,7 +390,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat --no-lease-watch --no-inbox` for its team home, ending once idle.
     - `teamd-paths.bash`: the key, instance lock and socket paths of a home's test `teamd serve`, which `teamd-start.bash` and `common.bash` source.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
-    - `warm-rules.bash`: the inputs of `command-guard`'s tests judged in forks of one Python a test that has the rule table loaded, on Linux alone: `warm_rules`, `real_rules` and `warm_rules_end`, and `WARM_RULES`, which says what a fresh `python3` judges too.
+    - `warm-rules.bash`: the inputs a test judges with `command-guard` run in forks of one Python a test that has the rule table loaded, on Linux alone: `warm_rules`, `real_rules` and `warm_rules_end`, and `WARM_RULES`, which says what a fresh `python3` judges too.
     - `warm-rules/`: the stand-in `python3` that hands the judge the guard's call and the real Python any other, and `judge.py`, the judge.
   - `tests/layout-lines`: names each table row, over-long line and bullet out of order in a `LAYOUT.md`'s Layout section; `tests/repo.bats` runs it on this file, and the git pre-commit hook on a staged one the commit changes.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.

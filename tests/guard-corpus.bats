@@ -35,6 +35,7 @@
 
 load helpers/common
 load helpers/guard-corpus
+load helpers/warm-rules
 
 CORPUS=$GUARD_CORPUS/allowed.jsonl
 
@@ -44,11 +45,13 @@ CORPUS=$GUARD_CORPUS/allowed.jsonl
 # thread list that a fake Discord answers as a thread of that channel, and a report it may attach.
 setup() {
   guard_world
+  warm_rules
 }
 
 # The gate's test stops the process it started, by its pid.
 teardown() {
   [[ -z ${GATE_PID:-} ]] || kill "$GATE_PID" 2>/dev/null || true
+  warm_rules_end
 }
 
 # Every call of the corpus a <role> makes reaches a hook of its settings, and each hook passes it
@@ -150,6 +153,7 @@ another_session_on() {
 
 @test "a gate agent's allowed calls pass every hook its settings run on them" {
   # The server a gate agent started in its scratch, whose kill the corpus holds.
+  real_rules "a live PID is judged by the guard's own ancestors"
   (cd "$WT/.scratch/gate/web.Ab12Cd" && exec sleep 300) >/dev/null 2>&1 3>&- &
   GATE_PID=$!
   allowed_for gate

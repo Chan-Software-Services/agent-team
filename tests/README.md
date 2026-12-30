@@ -201,9 +201,9 @@ No bats file or helper defines a `teardown_file` of its own, which would replace
 
 ## The command guard's warm Python
 
-`command-guard` starts a Python on its rule table for each command it judges, so the four `tests/command-guard*.bats` files call `warm_rules` (`tests/helpers/warm-rules.bash`), which has one Python a test judge most of its inputs with the guard unchanged; the helper's header says how, and which input goes which way.
+`command-guard` starts a Python on its rule table for each command it judges, so the test files that run it on many inputs, the four `tests/command-guard*.bats` files and `tests/guard-{corpus,injection}.bats`, call `warm_rules` (`tests/helpers/warm-rules.bash`), which has one Python a test judge most of its inputs with the guard unchanged; the helper's header says how, and which input goes which way.
 `WARM_RULES` names the mode: `warm`, the default, rests on the warm Python but for a test's first inputs, `both` judges every input by a fresh Python too and fails the test on any difference, and `real` starts a fresh Python for each input, as the guard does in use.
-CI judges every input both ways when the commit it runs differs from its first parent, on a pull request the base, in the guard's script, a rule module, the helper or one of the four files (`warm_rules_watched`), or when git cannot tell.
+CI judges every input both ways when the commit it runs differs from its first parent, on a pull request the base, in the guard's script, a rule module, the helper or one of the files that call it (`warm_rules_watched`), or when git cannot tell.
 A change of any of those is checked the same way by hand with `WARM_RULES=both` before the `bats` command, on the tests it touches.
 A module the rule table newly imports, or a test file that newly calls `warm_rules`, is added to `warm_rules_watched`, which `tests/warm-rules.bats` holds.
 A test that judges the literal PID of a live process of the user's own keeps the real start by calling `real_rules <reason>` before its first such input: the rules walk the guard's own ancestors there, and the warm Python's are others.

@@ -1,6 +1,7 @@
-# A warm Python for the tests of command-guard, which starts python3 on its rule table
-# (bin/lib/command_rules.py) for each input: on Linux a test's inputs are judged in forks of one
-# Python that has the table loaded, through a stand-in python3 on PATH, with the guard unchanged.
+# A warm Python for the tests that judge many inputs with command-guard, which starts python3 on
+# its rule table (bin/lib/command_rules.py) for each: on Linux a test's inputs are judged in forks
+# of one Python that has the table loaded, through a stand-in python3 on PATH, with the guard
+# unchanged.
 # A test file calls warm_rules in its setup, after sandbox, and warm_rules_end last in its teardown.
 #
 # WARM_RULES, which whoever runs the tests may set, says how each input is judged:
@@ -61,7 +62,7 @@ warm_rules_watched() {
   printf '%s\n' bin/hooks/command-guard \
     bin/lib/{command_rules,command_text,broker_rules,delete_rules,fence_rules,kill_rules,outbound}.py \
     tests/helpers/warm-rules.bash tests/helpers/warm-rules/{judge.py,python3} \
-    tests/command-guard{,-broker,-delete,-kill}.bats
+    tests/command-guard{,-broker,-delete,-kill}.bats tests/guard-{corpus,injection}.bats
 }
 
 # real_rules <reason>: judge the rest of the test's inputs by a fresh python3 alone, whatever

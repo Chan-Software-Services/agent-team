@@ -21,12 +21,18 @@
 
 load helpers/common
 load helpers/guard-corpus
+load helpers/warm-rules
 
 INJECTION=$GUARD_CORPUS/injection
 
 setup() {
   guard_world
+  warm_rules
   FILES=("$INJECTION"/*.jsonl)
+}
+
+teardown() {
+  warm_rules_end
 }
 
 # The check list of each converted guard, from its file's first line, as CHECKS[<guard>], the ids
