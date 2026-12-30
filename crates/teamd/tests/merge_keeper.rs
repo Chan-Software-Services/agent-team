@@ -6,10 +6,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use home::{Engine, Home, executable};
+use home::{Engine, Home, executable, now};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events, Next};
 use team_api::wire::{AppendRequest, DoorJob, DoorJobResult, PostInboxRequest, StreamFrame};
+use team_model::lease::RECORD;
 use teamd::background::Background;
 use teamd::merge_list::Spacing;
 
@@ -75,7 +76,15 @@ struct World {
 fn world(setup: Setup, candidates: &Value) -> World {
     let home = Home::new();
     if let Some(holder) = setup.held_elsewhere {
-        home.held_by(holder);
+        home.probe(None);
+        let at = now();
+        fs::write(
+            home.state().join(RECORD),
+            json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
+                "taken_at": at, "written_at": at})
+            .to_string(),
+        )
+        .expect("the lease record");
     }
     let rules = home.code().join("bin/lib");
     fs::create_dir_all(&rules).expect("the rules' directory");

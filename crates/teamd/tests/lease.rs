@@ -207,10 +207,8 @@ impl Teamd {
     fn mine(&self, lease: &Lease) -> String {
         let tip = self.origin(lease);
         let record = LocalLease::of(lease, &tip, Time::parse(NOW).expect("a time"));
-        let state = self.platform.state_dir();
-        fs::create_dir_all(&state).expect("the state directory");
         fs::write(
-            state.join("lease.json"),
+            self.home.state().join(RECORD),
             serde_json::to_vec(&record).expect("the record encodes"),
         )
         .expect("the local record is written");
@@ -238,7 +236,7 @@ impl Teamd {
     }
 
     fn ledger_on_disk(&self, text: &str) {
-        fs::write(self.home.ledger(), text).expect("the ledger is written");
+        self.home.write_ledger(text);
         *self.baseline.lock().unwrap_or_else(PoisonError::into_inner) = text.len();
     }
 
@@ -248,7 +246,7 @@ impl Teamd {
 
     fn appended(&self) -> Vec<Value> {
         let baseline = *self.baseline.lock().unwrap_or_else(PoisonError::into_inner);
-        let text = fs::read_to_string(self.home.ledger()).unwrap_or_default();
+        let text = self.home.text();
         text.get(baseline..)
             .unwrap_or_default()
             .lines()
