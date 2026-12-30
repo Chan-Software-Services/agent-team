@@ -212,7 +212,7 @@ pub(super) struct Row<'text> {
 }
 
 impl Row<'_> {
-    pub(super) fn user(&self) -> bool {
+    fn user(&self) -> bool {
         self.ground == USER
     }
 }
@@ -311,7 +311,7 @@ fn rows<'text>(list: &Read, text: &'text str) -> Rows<'text> {
     Rows { rows, problems }
 }
 
-pub(super) fn stays(reason: &str) -> Option<FindingId> {
+pub(super) fn named_note(reason: &str) -> Option<FindingId> {
     reason.split_whitespace().find_map(|word| {
         let word = word.trim_matches(|mark: char| !mark.is_ascii_alphanumeric());
         FindingId::new(word).ok()
@@ -327,8 +327,8 @@ fn repeats(list: &Read, rows: &[Row<'_>]) -> Vec<LookProblem> {
     rows.iter()
         .filter(|row| row.ground == REPEAT)
         .filter(|row| {
-            stays(row.reason)
-                .is_none_or(|stays| !patched.contains(&stays) && !list.kept.contains(&stays))
+            named_note(row.reason)
+                .is_none_or(|named| !patched.contains(&named) && !list.kept.contains(&named))
         })
         .map(|row| LookProblem::Row {
             line: row.line,

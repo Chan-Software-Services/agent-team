@@ -7,7 +7,7 @@ use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId};
 use team_model::proposal::ProposalState;
 
 use super::super::{facts, whole};
-use super::check::{Cause, Checked, LookProblem, REPEAT, Row, parsed, stays};
+use super::check::{Cause, Checked, LookProblem, REPEAT, Row, named_note, parsed};
 use super::list::unfinished;
 use super::patterns::SEARCH_CAUSE;
 use crate::findings::{Listed, noted};
@@ -43,6 +43,7 @@ pub enum ApplyStep {
     },
     Amend {
         proposal: ProposalId,
+        fields: Box<Fields>,
         body: String,
     },
     Approve {
@@ -112,7 +113,20 @@ enum Standing {
     Left(String),
 }
 
-struct Look<'held, 'text> {
+impl Standing {
+    fn in_look(&self) -> bool {
+        match self {
+            Standing::Made | Standing::Due => true,
+            Standing::Left(_) => false,
+        }
+    }
+}
+
+fn heading(finding: &FindingId) -> String {
+    format!("\n### {finding}\n")
+}
+
+struct Planner<'held, 'text> {
     replay: &'held Replay,
     held: Bodies<'held>,
     rows: Vec<Row<'text>>,
@@ -120,7 +134,7 @@ struct Look<'held, 'text> {
     listed: BTreeMap<FindingId, Listed>,
 }
 
-impl<'text> Look<'_, 'text> {
+impl<'text> Planner<'_, 'text> {
     fn planned(&self, cause: &str) -> Option<&Planned<'text>> {
         self.planned
             .iter()
@@ -138,9 +152,18 @@ impl<'text> Look<'_, 'text> {
         self.merged(proposal) || unfinished(self.replay, proposal)
     }
 
+    fn held_body(&self, proposal: &ProposalId) -> String {
+        self.replay
+            .queue
+            .proposals()
+            .get(proposal)
+            .and_then(|held| (self.held)(&held.body))
+            .unwrap_or_default()
+    }
+
     fn patched(&self, row: &Row<'text>) -> Standing {
         let Some(planned) = row.cause.and_then(|cause| self.planned(cause)) else {
-            return Standing::Left(self.said(&row.finding));
+            return Standing::Left(self.left_line(&row.finding));
         };
         let listed = self.listed.get(&row.finding);
         let made = listed.is_some_and(|listed| {
@@ -148,16 +171,19 @@ impl<'text> Look<'_, 'text> {
                 && listed.fate == Some(FindingFate::Patch)
                 && listed.proposal.as_ref() == Some(&planned.id)
         });
-        let open = match planned.state {
-            None | Some(ProposalState::Proposed | ProposalState::Approved) => true,
+        let takes = || match planned.state {
+            None | Some(ProposalState::Proposed) => true,
+            Some(ProposalState::Approved) => {
+                self.held_body(&planned.id).contains(&heading(&row.finding))
+            }
             Some(ProposalState::Opened | ProposalState::Dropped | ProposalState::Expired) => false,
         };
         if made {
             Standing::Made
-        } else if open && listed.is_some_and(|listed| listed.state == FindingState::Pending) {
+        } else if listed.is_some_and(|listed| listed.state == FindingState::Pending) && takes() {
             Standing::Due
         } else {
-            Standing::Left(self.said(&row.finding))
+            Standing::Left(self.left_line(&row.finding))
         }
     }
 
@@ -171,7 +197,7 @@ impl<'text> Look<'_, 'text> {
             }
             Some(FindingState::Pending)
                 if row.ground != REPEAT
-                    || stays(row.reason).is_some_and(|staying| self.stands(&staying)) =>
+                    || named_note(row.reason).is_some_and(|staying| self.stands(&staying)) =>
             {
                 Standing::Due
             }
@@ -182,7 +208,7 @@ impl<'text> Look<'_, 'text> {
                 | FindingState::Expired
                 | FindingState::SentBack,
             )
-            | None => Standing::Left(self.said(&row.finding)),
+            | None => Standing::Left(self.left_line(&row.finding)),
         }
     }
 
@@ -216,7 +242,7 @@ impl<'text> Look<'_, 'text> {
         }
     }
 
-    fn said(&self, finding: &FindingId) -> String {
+    fn left_line(&self, finding: &FindingId) -> String {
         let Some(listed) = self.listed.get(finding) else {
             return format!("left: {finding}: not recorded");
         };
@@ -251,10 +277,7 @@ impl<'text> Look<'_, 'text> {
         self.rows
             .iter()
             .filter(|row| row.cause == Some(cause))
-            .filter(|row| match self.patched(row) {
-                Standing::Made | Standing::Due => true,
-                Standing::Left(_) => false,
-            })
+            .filter(|row| self.patched(row).in_look())
             .collect()
     }
 
@@ -262,7 +285,7 @@ impl<'text> Look<'_, 'text> {
         let mut body = format!("{}\n\n## Notes\n", said.trim_end());
         for row in notes {
             let block = self.note(&row.finding)?.block;
-            body.push_str(&format!("\n### {}\n\n{block}\n", row.finding));
+            body.push_str(&format!("{}\n{block}\n", heading(&row.finding)));
         }
         Ok(body)
     }
@@ -360,21 +383,22 @@ impl<'text> Look<'_, 'text> {
                 });
                 continue;
             }
-            let of_cause = self
-                .rows
-                .iter()
-                .filter(|row| row.cause == Some(slug))
-                .count();
-            if notes.len() < of_cause {
+            let held = self.held_body(&proposal);
+            let stale = self.rows.iter().any(|row| {
+                let noted = notes.iter().any(|note| note.finding == row.finding);
+                held.contains(&heading(&row.finding)) != noted
+            });
+            if stale {
                 let text = said.get(slug).map_or("", String::as_str);
-                let body = self.body(text, &notes)?;
-                let held = self.replay.queue.proposals().get(&proposal);
-                if held.is_some_and(|held| held.body != BodyHash::of(body.as_bytes())) {
-                    steps.push(ApplyStep::Amend {
-                        proposal: proposal.clone(),
-                        body,
-                    });
-                }
+                let fields = Fields {
+                    from: Some(self.from(&notes, task)),
+                    ..Fields::default()
+                };
+                steps.push(ApplyStep::Amend {
+                    proposal: proposal.clone(),
+                    fields: Box::new(fields),
+                    body: self.body(text, &notes)?,
+                });
             }
             steps.push(ApplyStep::Approve {
                 proposal,
@@ -384,15 +408,26 @@ impl<'text> Look<'_, 'text> {
         Ok(steps)
     }
 
+    fn never_approved(&self, planned: &Planned<'text>) -> Option<String> {
+        let state = match planned.state {
+            Some(state @ (ProposalState::Dropped | ProposalState::Expired)) => state,
+            None
+            | Some(ProposalState::Proposed | ProposalState::Approved | ProposalState::Opened) => {
+                return None;
+            }
+        };
+        let held = self.replay.queue.proposals().get(&planned.id)?;
+        let holds_a_note = !self.notes(planned.cause.slug).is_empty();
+        (held.approval.is_none() && holds_a_note)
+            .then(|| format!("left: {}: {}", planned.id, state.name()))
+    }
+
     fn report(&self, summary: String) -> Result<String, ApplyError> {
         let mut drops: Vec<&Row<'text>> = self
             .rows
             .iter()
             .filter(|row| row.cause.is_none())
-            .filter(|row| match self.dropped(row) {
-                Standing::Made | Standing::Due => true,
-                Standing::Left(_) => false,
-            })
+            .filter(|row| self.dropped(row).in_look())
             .collect();
         drops.sort_by_key(|row| row.ground != HARMLESS);
         let mut report = summary;
@@ -453,7 +488,7 @@ pub fn apply(
         }
         planned.push(Planned { cause, id, state });
     }
-    let look = Look {
+    let look = Planner {
         replay,
         held,
         rows,
@@ -474,9 +509,14 @@ pub fn apply(
         .rows
         .iter()
         .filter_map(|row| match look.standing(row) {
-            Standing::Left(said) => Some(said),
+            Standing::Left(line) => Some(line),
             Standing::Made | Standing::Due => None,
         })
+        .chain(
+            look.planned
+                .iter()
+                .filter_map(|planned| look.never_approved(planned)),
+        )
         .collect();
     Ok(Applying {
         left,

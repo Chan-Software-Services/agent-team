@@ -14,9 +14,9 @@ use team_api::fake::{Call, Fake, Reply};
 use team_api::report_tool::tool_schema;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
-    Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
-    ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
-    http_status,
+    Activity, CallLimit, EffectsStatus, ErrorEnvelope, FindingsApplyAnswer, FindingsApplyStep,
+    LedgerStatus, Life, NamedSession, QueueDropRequest, ReplayStatus, ReportShowAnswer, Running,
+    ScheduleStatus, SessionRow, SessionsAnswer, Status, http_status,
 };
 use team_model::authority::Verb;
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
@@ -564,6 +564,66 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         .filter(|verb| !asked.contains(verb))
         .collect();
     assert_eq!(unasked, VERBS_NO_LISTED_COMMAND_ASKS);
+}
+
+#[test]
+fn findings_apply_stops_at_the_first_refused_write_and_sends_no_later_one() {
+    let fixture = fixture();
+    let drop_of = |proposal: &str| {
+        FindingsApplyStep::Drop(QueueDropRequest {
+            proposal: proposal.to_owned(),
+            reason: "its notes were all left".to_owned(),
+        })
+    };
+    let planned = FindingsApplyAnswer {
+        steps: vec![drop_of("proj-notes-one-t9"), drop_of("proj-notes-two-t9")],
+        ..FindingsApplyAnswer::default()
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&calls);
+    serving(&fixture, move |call| {
+        record.lock().expect("the calls").push(call.path.clone());
+        if call.path == "/v1/findings/apply" {
+            Reply::json(200, json(&planned))
+        } else {
+            let (status, body) = answered_error(Class::Refused, "a_reason", "the write is refused");
+            Reply::json(status, body)
+        }
+    });
+    let look = fixture.user.join("look");
+    std::fs::create_dir_all(&look).expect("a directory");
+    for (name, text) in [
+        (
+            "list.tsv",
+            "# notes look list 2026-12-04T10:15:00Z\n# project agent-team\n# notes 0, shards 0\n# still open: none\n",
+        ),
+        ("rows.tsv", ""),
+        ("causes.tsv", ""),
+    ] {
+        std::fs::write(look.join(name), text).expect("a file");
+    }
+    let look = look.display().to_string();
+
+    let output = team(
+        &fixture,
+        &[
+            "findings",
+            "look",
+            "agent-team",
+            "--apply",
+            &look,
+            "--task",
+            "T9",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(text(&output.stderr), "the write is refused\n");
+    assert_eq!(
+        *calls.lock().expect("the calls"),
+        ["/v1/findings/apply", "/v1/queue/drop", "/v1/findings/apply",]
+    );
 }
 
 const REPORT_ID: &str = "20261204T101500Z-0a1b2c";

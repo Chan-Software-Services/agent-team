@@ -108,8 +108,8 @@ due() {
   jq -c '[.findings[] | select(.kind == "notes-look-due")]' <<<"$output"
 }
 
-# Record the notes of <task>'s review <days> days ago: look_noted <task> <days>
-# <change notes as JSON> <user notes as JSON> <findings file line>...
+# Record the notes of <task>'s review <days> days ago: look_noted <task> <days> <change notes as
+# JSON> <user notes as JSON> <findings file line>...
 look_noted() {
   local reviewed
   reviewed=$(ago "$2")
@@ -275,7 +275,7 @@ applied() {
   run_bin -0 team findings look --help=full
   assert_contains "$output" 'notes look open: T<n>, opened <ts>'
   assert_contains "$output" 'Exits 0; 1, with neither --check nor --apply, for a project'
-  assert_contains "$output" '1 with --apply for a note left, a taken id'
+  assert_contains "$output" '1 with --apply for a note or a proposal left, a taken id'
   assert_contains "$output" '75, without --check, when teamd does not answer'
   assert_contains "$output" 'Without --apply, writes nothing'
   assert_contains "$output" '--check reads DIR alone, with no teamd'

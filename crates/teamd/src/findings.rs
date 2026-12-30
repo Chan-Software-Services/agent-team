@@ -7,7 +7,7 @@ use team_api::wire::{
     FindingsListAnswer, FindingsLookAnswer, FindingsLookNumbers, FindingsLookQuery,
     FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
     FindingsTriageAnswer, FindingsTriageRequest, QueueAmendRequest, QueueApproveRequest,
-    QueueDropRequest, QueueFields, QueueProposeRequest,
+    QueueDropRequest, QueueProposeRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
@@ -239,7 +239,7 @@ fn wire_step(step: ApplyStep) -> FindingsApplyStep {
             body,
         } => FindingsApplyStep::Propose(QueueProposeRequest {
             proposal: proposal.to_string(),
-            fields: crate::queue_verbs::given(*fields),
+            fields: crate::queue_verbs::wire_fields(*fields),
             body,
         }),
         ApplyStep::Triage {
@@ -257,9 +257,13 @@ fn wire_step(step: ApplyStep) -> FindingsApplyStep {
             proposal: proposal.map(|proposal| proposal.to_string()),
             pattern,
         }),
-        ApplyStep::Amend { proposal, body } => FindingsApplyStep::Amend(QueueAmendRequest {
+        ApplyStep::Amend {
+            proposal,
+            fields,
+            body,
+        } => FindingsApplyStep::Amend(QueueAmendRequest {
             proposal: proposal.to_string(),
-            fields: QueueFields::default(),
+            fields: crate::queue_verbs::wire_fields(*fields),
             body: Some(body),
         }),
         ApplyStep::Approve { proposal, reason } => {

@@ -159,7 +159,7 @@ fn fields(given: QueueFields) -> Result<Fields, Error> {
     })
 }
 
-pub fn given(fields: Fields) -> QueueFields {
+pub fn wire_fields(fields: Fields) -> QueueFields {
     let Fields {
         kind,
         project,

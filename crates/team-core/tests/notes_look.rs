@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
 use team_core::findings::triage;
-use team_core::proposing::{self, Approver, Fields};
+use team_core::proposing::{self, Approver};
 use team_core::queue::{
     ApplyError, ApplyStep, Applying, LookFiles, LookProblem, apply, check, list,
 };
@@ -967,13 +967,17 @@ impl Ledger {
                 self.bodies.insert(hash.clone(), body);
                 proposing::propose(&self.replay, &proposal, &fields, &hash, &unchecked, &at)
             }
-            ApplyStep::Amend { proposal, body } => {
+            ApplyStep::Amend {
+                proposal,
+                fields,
+                body,
+            } => {
                 let hash = BodyHash::of(body.as_bytes());
                 self.bodies.insert(hash.clone(), body);
                 proposing::amend(
                     &self.replay,
                     &proposal,
-                    &Fields::default(),
+                    &fields,
                     Some(&hash),
                     &unchecked,
                     &at,
@@ -1337,6 +1341,71 @@ fn a_repeat_of_a_kept_note_is_dropped_only_while_its_fault_is_in_hand() {
     unmet.ledger.take("proj-fix", "T20", NOW);
     unmet.ledger.closed("T20", NOW);
     assert_eq!(left(&unmet.run()), [format!("left: {again}: pending")]);
+}
+
+#[test]
+fn a_cause_dropped_before_its_approval_is_named_while_it_holds_notes() {
+    let (mut early, _) = two_causes();
+    early.write(7);
+    early.ledger.drop_proposal(CAUSE_TWO, NOW);
+    assert_eq!(left(&early.run()), [format!("left: {CAUSE_TWO}: dropped")]);
+    assert_eq!(
+        early.ledger.state_of(CAUSE_ONE),
+        Some(ProposalState::Approved)
+    );
+
+    let (mut done, _) = two_causes();
+    done.run();
+    done.ledger.drop_proposal(CAUSE_TWO, NOW);
+    assert_eq!(left(&done.run()), Vec::<String>::new());
+}
+
+#[test]
+fn a_note_added_to_a_cause_before_its_approval_is_written_into_its_body() {
+    let (mut look, [_, second, _]) = pair();
+    let rows = look.rows.clone();
+    look.rows = rows.replace(
+        &patch(&second, "one", "-", "-"),
+        &dropped(&second, "gone", "bin/a:2 no longer has it"),
+    );
+    assert_eq!(look.write(2), 2);
+    look.rows = rows;
+    look.run();
+    assert!(look.ledger.body_of(CAUSE_ONE).contains(&second));
+    assert_eq!(look.ledger.finding(&second), FindingState::Kept);
+}
+
+#[test]
+fn a_note_that_an_approved_body_does_not_hold_is_left_pending() {
+    let (mut look, [_, second, _, fourth, _]) = two_causes();
+    look.ledger.expire(&second);
+    look.run();
+    look.rows = look.rows.replace(
+        &dropped(&fourth, "repeat", &format!("{second} says it")),
+        &patch(&fourth, "one", "-", "-"),
+    );
+    let end = look.plan();
+    assert_eq!(end.steps, []);
+    assert_eq!(
+        left(&end),
+        [
+            format!("left: {second}: expired"),
+            format!("left: {fourth}: pending"),
+        ]
+    );
+}
+
+#[test]
+fn a_note_left_after_the_proposals_takes_its_task_out_of_from() {
+    let (mut look, [_, second, _]) = pair();
+    assert_eq!(look.write(2), 2);
+    look.ledger.expire(&second);
+    look.run();
+    let id = ProposalId::new(CAUSE_ONE).expect("a proposal");
+    assert_eq!(
+        look.ledger.replay.queue.from(&id),
+        ["T1", LOOK].map(|task| TaskId::new(task).expect("a task"))
+    );
 }
 
 #[test]
