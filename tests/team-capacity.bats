@@ -2537,7 +2537,7 @@ EOF
   # live, so it starts alone, held at that room.
   run_waiter aaaaaaaaaaaa heavy:tests-run 5
   ask 0 aaaaaaaaaaaa
-  assert_equal "$stderr" "admitted heavy:tests-run: its size is not known yet, so it starts alone, held at the 2.9 GiB free for runs"
+  assert_equal "$output" "admitted heavy:tests-run: its size is not known yet, so it starts alone, held at the 2.9 GiB free for runs"
 }
 
 # agents <text>: what claude agents --json prints, the setup's stub reading it.
