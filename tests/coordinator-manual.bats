@@ -809,8 +809,8 @@ $WORKER_INSTRUCTIONS"
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   assert_contains "$rule" "A PR merges by itself once its gates pass, on every project and path, and Daniel is asked for nothing: an approved, unchanged plan, a passed review that stands for the head with no blocking, correctness, security or real-data finding, no stop of Daniel's and no tripped breaker (\`~/agent-team/sops/merging.md\`), and every required check,"
   assert_contains "$merge" "which you run yourself only when a step or the sweep's \`merge-due\` says so, tells Daniel of the merge in the thread"
-  assert_contains "$merge" "A gate that does not hold refuses the merge with every reason, and the sweep's \`merge-held\` names it: send the builder a round, or approve a changed plan again as step 3 says, and never ask Daniel to merge past one;"
-  assert_contains "$merge" "when Daniel stops merges for a task, a project or all, log it at once, \`team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>\` (\`merge-default-restored\` gives them back, and lifts the breaker a revert trips);"
+  assert_contains "$merge" "A gate that does not hold refuses the merge, and the sweep's \`merge-held\` names it: send the builder a round (a review confirms a file outside the scope), or approve a changed plan again as step 3 says, and never ask Daniel to merge past one;"
+  assert_contains "$merge" "when Daniel stops merges, log it at once, \`team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>\` (\`merge-default-restored\` gives them back, and lifts the breaker a revert trips);"
   assert_contains "$merge" 'post with `team post` the text of any post it says failed;'
   # The reviewer's verdict report goes to team-next, with the numbers sent back.
   grep -E '^\| `ticket-done`, `review-ready`, `merged-base`, `verdict`, `gate`, `done` \| `team-next` \|' "$manual"
