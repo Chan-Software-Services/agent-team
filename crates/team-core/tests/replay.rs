@@ -13,6 +13,7 @@ use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::rename::wire_upcast;
 use team_model::role::Role;
+use team_model::upcast::CURRENT_VERSION;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -90,7 +91,7 @@ fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
     assert!((objects.len() as u64) < replay.report.total);
     assert_eq!(
         replay.report.versions.keys().collect::<Vec<_>>(),
-        ["0", "1", "2", "3"]
+        ["0", "1", "2", "3", "4"]
     );
     assert_eq!(
         replay.report.versions.values().sum::<u64>(),
@@ -169,7 +170,7 @@ fn a_torn_last_line_stops_the_replay_as_the_append_does() {
 fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
     let newer = format!(
         "{OPENED}\n{}\n",
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": 4})
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": CURRENT_VERSION + 1})
     );
     let error = replay::replay(newer.as_bytes()).expect_err("a newer line");
     assert_eq!(error.class, Class::Unavailable);
@@ -177,7 +178,7 @@ fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 2,
-            version: 4
+            version: CURRENT_VERSION + 1
         })
     );
 }
