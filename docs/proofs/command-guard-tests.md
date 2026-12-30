@@ -364,7 +364,7 @@ The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
 - **What the judge itself costs is the first four rows**, 98.6 seconds, a quarter of the gap.
   The fresh starts are the price of the check that the judge answers as a new Python does, and a load a test is the price of no test resting on another's judge.
 - **The check against the deny rules** read its settings file anew for each input it was asked about at `856a4fc26`, at 64 ms each.
-  A later change reads it once in a test, as the next section says.
+  A later change takes the rules out of it once in a test, and reads only its text for each check, as the next section says.
 - **The tests' own shell** is bats' `run` with the two streams apart, and the forks that build an input and hand it over.
 - **The rest is a third of the gap, and only its place is measured, for two files.**
   The calls of the guard took 30.3 seconds in the kill file and 57.6 in the delete file.
@@ -412,7 +412,7 @@ The kill file is in the table too, beside its measured 2.4 seconds.
 | `command-guard-kill` | 62 | 4.2 | 2.3 | 1.9 |
 
 The broker file makes no check against the deny rules, so this change leaves it as it was.
-The price at head spreads one reading of the settings file over the 40 checks of its one test, while each test of a file reads it for itself.
+The price at head spreads one `jq` reading of the settings file's rules over the 40 checks of its one test, while each test of a file reads the rules for itself.
 So a file whose tests make few checks each saves less than the table says.
 
 ## Scripts
