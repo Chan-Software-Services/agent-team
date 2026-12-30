@@ -7,12 +7,6 @@ verified: 2026-12-30
 
 # Landing the 39 merges of a fixed list takes at least 5,688 runner minutes of CI, 146 a merge
 
-By the same prices CI took 52,613 minutes for them before this change, 9.25 times the bound, and takes 43,809 after it, 7.70 times.
-That is 1,349 minutes a merge before and 1,123 after, 16.7% less.
-
-This is a proof about minutes.
-It does not show that the rule picks every test that could fail; the merge queue's trial commit runs every bats file and toolkit test because no such proof exists.
-
 ## Metric
 
 GitHub runner minutes for one merge into `dev`: the minutes the jobs of `ci.yml` hold a runner, over every run of a fixed list, divided by the merges in the list.
@@ -27,6 +21,9 @@ It was fixed before anything was built.
 
 The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch--08/work/`.
 In that second directory the metric is one line, `python3 measure.py`, once `R` in `port.py` names a checkout of this branch.
+
+This is a proof about minutes.
+It does not show that the rule picks every test that could fail; the merge queue's trial commit runs every bats file and toolkit test because no such proof exists.
 
 ## Model
 
@@ -200,7 +197,8 @@ Both counts are evidence for the rule and no proof of it.
 
 ## Gap
 
-After the change CI costs 7.70 times the bound, where it cost 9.25 times.
+By the same prices CI took 52,613 minutes for the 39 merges before this change, 9.25 times the bound, and takes 43,809 after it, 7.70 times.
+That is 1,349 minutes a merge before and 1,123 after, 16.7% less.
 The 38,121 minutes above the bound are:
 
 | What it is made of | Minutes | Times the bound |
