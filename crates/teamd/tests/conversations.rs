@@ -626,6 +626,7 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
 
     let before = home.text();
     let refused = home
+        .program()
         .client()
         .conversation_open(&opening(ConversationKind::Assistant, None))
         .expect_err("an opening during a drain is refused");
