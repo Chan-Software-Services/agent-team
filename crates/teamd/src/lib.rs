@@ -14,7 +14,6 @@ pub mod inbox;
 pub mod inbox_post;
 pub mod lease;
 pub mod memory;
-pub mod merge_list;
 pub mod notices;
 pub mod owes;
 pub mod post_sender;

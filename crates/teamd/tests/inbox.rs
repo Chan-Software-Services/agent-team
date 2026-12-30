@@ -643,7 +643,7 @@ fn the_kinds_that_trigger_the_rules_are_read_from_their_header_and_a_header_nami
 }
 
 #[test]
-fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows() {
+fn a_number_naming_a_pr_is_refused_as_an_item_no_answer_is_logged_for() {
     let home = Home::new();
     let url = "https://github.com/o/r/pull/9";
     let by_number = |home: &Home, name: &str| {
@@ -662,20 +662,16 @@ fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows
         stop(&mut service);
         (error.class(), error.to_string())
     };
-    let log = |head: &str| {
-        (
-            Class::Refused,
-            format!(
-                "item 1 is T9's PR {url}, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url={url} message=1001 {head}, then run team-merge T9"
-            ),
-        )
-    };
-    assert_eq!(
-        by_number(&home, &format!("pr T9 {url} at 9999999")),
-        log("head=9999999 item=1")
-    );
-    assert_eq!(
-        by_number(&Home::new(), &format!("pr T9 {url}")),
-        log("head=<the full sha you asked on>")
-    );
+    for (home, name) in [
+        (home, format!("pr T9 {url} at 9999999")),
+        (Home::new(), format!("pr T9 {url}")),
+    ] {
+        assert_eq!(
+            by_number(&home, &name),
+            (
+                Class::Refused,
+                format!("item 1 is {name}, which no answer is logged for")
+            )
+        );
+    }
 }

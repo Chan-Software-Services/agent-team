@@ -3,9 +3,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use team_model::canonical::as_read;
 use team_model::error::Error;
-use team_model::event::{
-    Answered, Event, MergeApproved, Merged, PlanApprovalWithdrawn, PlanApproved, Ran,
-};
+use team_model::event::{Answered, Event, PlanApprovalWithdrawn, PlanApproved, Ran};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::store::Store;
@@ -200,9 +198,6 @@ fn word_of(
         return Ok(None);
     };
     let message = match event.get("message") {
-        None | Some(Value::Null) if kind == ReadKind::Merge => {
-            return Err("it names no message".to_owned());
-        }
         None | Some(Value::Null) => return Ok(None),
         Some(message) => items::door_id(message),
     };
@@ -218,20 +213,6 @@ fn word_of(
 fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKind>, String> {
     let later = events.get(at + 1..).unwrap_or_default();
     Ok(match text(event, "event") {
-        Some(MergeApproved::KIND) => {
-            let url = text(event, "url").ok_or("it names no url")?;
-            let pr = url
-                .trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .and_then(|last| last.parse::<u64>().ok())
-                .ok_or_else(|| format!("its url {url} does not end in a pull request's number"))?;
-            let merged = later.iter().any(|after| {
-                text(after, "event") == Some(Merged::KIND)
-                    && after.get("pr").and_then(Value::as_u64) == Some(pr)
-            });
-            (!merged).then_some(ReadKind::Merge)
-        }
         Some(PlanApproved::KIND) => {
             let latest = later.iter().any(|after| {
                 matches!(

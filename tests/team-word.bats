@@ -25,7 +25,7 @@ read_word() {
 
 @test "a word of a kind that counts in the task's conversation or #coordinator reads there, and nowhere else, nor in a place named" {
   local kind id=1579500000000000000
-  for kind in merge plan script-yes lift schedule; do
+  for kind in plan script-yes lift schedule; do
     daniel_said $((id += 1)) "$THREAD"
     read_word 0 "$id" "$kind" --task T14
     assert_equal "$(jq -r '[.place, .channel, .who, .message.id] | join(" ")' <<<"$output")" \
@@ -81,15 +81,13 @@ read_word() {
   assert_contains "$output" "and a load check's request counts only in #coordinator"
 }
 
-@test "a standing merge word counts in #coordinator alone, in no thread and in no place named" {
+@test "a merge word and a standing merge word are of no kind, so neither is read" {
+  local kind
   daniel_said 1579500000000000411 "$COORDINATOR"
-  read_word 0 1579500000000000411 delegate --task T14
-  assert_equal "$(jq -r '.channel' <<<"$output")" "$COORDINATOR"
-  daniel_said 1579500000000000412 "$THREAD"
-  read_word 1 1579500000000000412 delegate --task T14
-  assert_contains "$output" "message 1579500000000000412 is not in #coordinator"
-  read_word 1 1579500000000000412 delegate --task T14 --place "elsewhere $ELSEWHERE"
-  assert_contains "$output" "counts only in #coordinator, so no --place names another place for it"
+  for kind in merge delegate; do
+    read_word 1 1579500000000000411 "$kind" --task T14
+    assert_contains "$output" "--kind $kind names no word kind; the kinds are answer, script-yes, plan, restore, "
+  done
 }
 
 @test "a topic's request and a production read's request count in #assistant alone" {

@@ -309,9 +309,12 @@ fn as_before_requests(generated: &mut Value, origin: &Value) {
     }
 }
 
+const RETIRED_WORD_LOG_KINDS: &[&str] = &["merge-approved", "merge-delegated"];
+
 fn as_before_word_log(generated: &mut Value, origin: &Value) {
     for kind in WORD_LOG_KINDS
         .iter()
+        .chain(RETIRED_WORD_LOG_KINDS)
         .filter(|kind| !REQUEST_KINDS.contains(kind) && **kind != "merge-delegated")
     {
         let spec = &mut generated["kinds"][*kind];
@@ -605,7 +608,8 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
         let report = REPORT_KINDS.contains(&spec.name);
         let teamd = TEAMD_KINDS.contains(&spec.name)
             || REQUEST_KINDS.contains(&spec.name)
-            || WORD_LOG_KINDS.contains(&spec.name);
+            || WORD_LOG_KINDS.contains(&spec.name)
+            || RETIRED_WORD_LOG_KINDS.contains(&spec.name);
         assert_eq!(
             spec.writers().last() == Some(&"teamd"),
             report || teamd,
@@ -766,6 +770,7 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
                 && !REPORT_KINDS.contains(&kind.name)
                 && !REQUEST_KINDS.contains(&kind.name)
                 && !WORD_LOG_KINDS.contains(&kind.name)
+                && !RETIRED_WORD_LOG_KINDS.contains(&kind.name)
         })
         .flat_map(KindSpec::writers)
         .copied()
