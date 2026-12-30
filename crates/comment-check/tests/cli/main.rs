@@ -19,6 +19,7 @@ mod list;
 mod python;
 mod script;
 mod selection;
+mod shell;
 mod support;
 mod vue;
 mod width;

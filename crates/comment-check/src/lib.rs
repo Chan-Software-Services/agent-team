@@ -9,6 +9,7 @@ mod error;
 mod language;
 mod listing;
 mod project;
+mod shell;
 mod source;
 mod vue;
 mod width;
@@ -83,7 +84,7 @@ pub fn list(directory: &Path, paths: &[String]) -> Result<Listing, Error> {
             Ok(comments) => listing.files.push(ListedFile {
                 lines: source::lines_spanned(&comments),
                 baseline: baseline.allowed(&file.path),
-                language: file.language.name,
+                language: file.reader.name(),
                 path: file.path,
                 comments,
             }),

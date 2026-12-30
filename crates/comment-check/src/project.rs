@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,7 +10,10 @@ use crate::baseline::{BASELINE_FILE, Base, Baseline, Committed, Counts};
 use crate::config::Config;
 use crate::error::Error;
 use crate::language::Language;
-use crate::source::{self, Comment, Source};
+use crate::source::{self, Comment, Reader, Source};
+use crate::width::is_shell;
+
+const FIRST_LINE_BYTES: u64 = 256;
 
 pub(crate) struct Project {
     root: PathBuf,
@@ -19,7 +22,7 @@ pub(crate) struct Project {
 
 pub(crate) struct CheckedFile {
     pub(crate) path: String,
-    pub(crate) language: &'static Language,
+    pub(crate) reader: Reader,
     pub(crate) counted: Result<Vec<Comment>, String>,
 }
 
@@ -204,13 +207,10 @@ impl Project {
         let mut checked = Vec::new();
         for name in self.listed_files()? {
             let path = name.to_string_lossy().into_owned();
-            let Some(language) = Language::for_path(&path) else {
-                continue;
-            };
             if !self.config.covers(&path) || !wanted(&path) {
                 continue;
             }
-            let Some(read) = counted_comments(&self.root.join(&name), language).transpose() else {
+            let Some((reader, read)) = counted_comments(&path, &self.root.join(&name)) else {
                 continue;
             };
             let counted = if name.to_str().is_some() {
@@ -220,7 +220,7 @@ impl Project {
             };
             checked.push(CheckedFile {
                 path,
-                language,
+                reader,
                 counted,
             });
         }
@@ -260,20 +260,54 @@ impl Project {
     }
 }
 
-fn counted_comments(file: &Path, language: &Language) -> Result<Option<Vec<Comment>>, String> {
+fn counted_comments(path: &str, file: &Path) -> Option<(Reader, Result<Vec<Comment>, String>)> {
+    let by_name = match Language::for_path(path) {
+        Some(language) => Some(Reader::Grammar(language)),
+        None => match Path::new(path).extension() {
+            None => None,
+            Some(extension) if extension != "bats" && is_shell(path, "") => Some(Reader::Shell),
+            Some(_) => return None,
+        },
+    };
+    let unreadable =
+        |why: std::io::Error| Some((by_name.unwrap_or(Reader::Shell), Err(why.to_string())));
     match file.symlink_metadata() {
         Ok(found) if found.is_file() => {}
-        Ok(_) => return Ok(None),
+        Ok(_) => return None,
         Err(why) if matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(None);
+            return None;
         }
-        Err(why) => return Err(why.to_string()),
+        Err(why) => return unreadable(why),
     }
-    let text = std::fs::read_to_string(file).map_err(|why| why.to_string())?;
-    Ok(match source::read(language, &text)? {
-        Source::Generated => None,
-        Source::Written { counted } => Some(counted),
-    })
+    let reader = match by_name {
+        Some(reader) => reader,
+        None => match first_line(file) {
+            Ok(line) if is_shell(path, &line) => Reader::Shell,
+            Ok(_) => return None,
+            Err(why) => return unreadable(why),
+        },
+    };
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(why) => return unreadable(why),
+    };
+    match source::read(reader, &text) {
+        Ok(Source::Generated) => None,
+        Ok(Source::Written { counted }) => Some((reader, Ok(counted))),
+        Err(why) => Some((reader, Err(why))),
+    }
+}
+
+fn first_line(file: &Path) -> std::io::Result<String> {
+    let mut start = Vec::new();
+    File::open(file)?
+        .take(FIRST_LINE_BYTES)
+        .read_to_end(&mut start)?;
+    let line = start
+        .split(|byte| *byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    Ok(String::from_utf8_lossy(line).into_owned())
 }
 
 pub(crate) fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {

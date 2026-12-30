@@ -58,6 +58,19 @@ fn a_missing_symbol_fails_naming_the_file_that_lacks_it() {
 }
 
 #[test]
+fn a_shell_file_defines_no_symbol_for_an_adr_to_name() {
+    let repository = repository_with_adr("describes: [src/setup.sh#install]");
+    repository.write("src/setup.sh", "install() {\n  echo install\n}\n");
+
+    assert_eq!(
+        repository.run(&["check"]),
+        broken(&[
+            "docs/adr/0003-another.md: describes src/setup.sh#install, but src/setup.sh defines no install"
+        ])
+    );
+}
+
+#[test]
 fn an_entry_with_a_leading_slash_or_a_parent_segment_is_outside_the_repository() {
     for entry in [
         "/etc/hostname",

@@ -36,6 +36,15 @@ const SCRIPT_DIRECTIVES: &[&str] = &[
 const TRIPLE_SLASH_DIRECTIVES: &[&str] = &["<reference", "<amd-"];
 const TEMPLATE_DIRECTIVES: &[&str] = &["eslint-disable", "eslint-enable", "prettier-ignore"];
 const STYLE_DIRECTIVES: &[&str] = &["stylelint-disable", "stylelint-enable", "prettier-ignore"];
+const SHELLCHECK_DIRECTIVES: &[&str] = &[
+    "shellcheck disable=",
+    "shellcheck enable=",
+    "shellcheck source=",
+    "shellcheck source-path=",
+    "shellcheck shell=",
+    "shellcheck external-sources=",
+    "shellcheck extended-analysis=",
+];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Entry {
@@ -46,6 +55,7 @@ pub(crate) enum Entry {
     ScriptDirective,
     TemplateDirective,
     StyleDirective,
+    ShellcheckDirective,
 }
 
 impl Entry {
@@ -71,6 +81,7 @@ impl Entry {
             }
             Self::TemplateDirective => begins_with_one_of(body, TEMPLATE_DIRECTIVES),
             Self::StyleDirective => begins_with_one_of(body, STYLE_DIRECTIVES),
+            Self::ShellcheckDirective => begins_with_one_of(body, SHELLCHECK_DIRECTIVES),
         }
     }
 }
@@ -269,6 +280,34 @@ mod tests {
 
                 assert_eq!(Entry::StyleDirective.exempts(&comment), exempt, "{text:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_shellcheck_directive_is_a_comment_that_begins_with_one_of_its_keys() {
+        for (text, exempt) in [
+            ("# shellcheck disable=SC2034", true),
+            ("#shellcheck disable=SC2034,SC2154 # why", true),
+            ("# shellcheck enable=require-variable-braces", true),
+            ("# shellcheck source=lib/team.sh", true),
+            ("# shellcheck source-path=SCRIPTDIR", true),
+            ("# shellcheck shell=bash", true),
+            ("# shellcheck external-sources=true", true),
+            ("# shellcheck extended-analysis=false", true),
+            ("# shellcheck reads this file", false),
+            ("# shellcheck disable is not wanted here", false),
+            ("# shellcheck: disable=SC2034", false),
+            ("# shellcheck wrapper=1", false),
+            ("# see shellcheck disable=SC2034", false),
+            ("## shellcheck disable=SC2034", false),
+        ] {
+            let comment = comment(text, 3, false);
+
+            assert_eq!(
+                Entry::ShellcheckDirective.exempts(&comment),
+                exempt,
+                "{text:?}"
+            );
         }
     }
 
