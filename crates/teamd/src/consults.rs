@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::{Map, Value, json};
 use team_api::wire::{
     ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery, ConsultListed,
     ConsultRecordAnswer, ConsultRecordRequest,
@@ -16,7 +15,10 @@ use team_model::consult::{
     Request, Subject, is_plan_ask, ref_of, resolve_ref,
 };
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::{ConsultMargin, ConsultStronger};
+use team_model::event::{
+    ConsultMargin, ConsultMode, ConsultOutcome, ConsultStronger, Consulted as ConsultedEvent,
+    NewEvent,
+};
 use team_model::ids::{BodyHash, TaskId, Ts};
 use team_model::lease::POSTS;
 use team_model::lifecycle::Status;
@@ -30,7 +32,6 @@ use crate::posts::{self, APPEND_WAIT, WRITER};
 
 const SESSION_LEN: usize = 8;
 const SUMMARY_LEN: usize = 80;
-const UNKNOWN_MODE: &str = "unknown";
 const GONE: &str = "the record file is missing or changed";
 
 #[derive(Debug)]
@@ -174,7 +175,7 @@ pub fn changed(
         Change::List(query) => listed(writer, &query).map(Changed::Listed),
         Change::Evidence => Ok(Changed::Evidence(evidence_of(writer))),
         Change::Check(request, plan) => {
-            let at = format!("{:.0}", clock.now());
+            let at = Ts::new(format!("{:.0}", clock.now()))?;
             checked(platform, writer, &request, &plan, &at).map(Changed::Checked)
         }
     }
@@ -185,7 +186,7 @@ fn checked(
     writer: &mut Writer,
     request: &ConsultCheckRequest,
     plan: &[PlanFile],
-    at: &str,
+    at: &Ts,
 ) -> Result<ConsultCheckAnswer, Error> {
     let purpose = match request.purpose.as_str() {
         "ask" => Purpose::Ask {
@@ -233,7 +234,7 @@ fn checked(
     if !events.is_empty() {
         let batch = Batch {
             writer: WRITER.to_owned(),
-            events: events.iter().map(Value::to_string).collect(),
+            events,
             wait: Some(APPEND_WAIT),
             key: None,
         };
@@ -280,12 +281,12 @@ fn store_of(task: &TaskId) -> String {
     consult::store_dir(Some(task).filter(|task| !task.is_team()))
 }
 
-fn mode_of(request: &ConsultRecordRequest) -> &'static str {
+fn mode_of(request: &ConsultRecordRequest) -> ConsultMode {
     request
         .packet
         .as_deref()
         .and_then(|text| Packet::parse(text).ok())
-        .map_or(UNKNOWN_MODE, |packet| packet.mode().as_str())
+        .map_or(ConsultMode::Unknown, |packet| packet.mode().into())
 }
 
 fn judged(request: &ConsultRecordRequest, fields: RecordFields) -> Result<Record, String> {
@@ -312,37 +313,24 @@ fn judged(request: &ConsultRecordRequest, fields: RecordFields) -> Result<Record
     Record::new(fields, packet, verdict).map_err(|refusal| refusal.to_string())
 }
 
-fn line(
-    at: &Ts,
-    task: &TaskId,
+fn consulted(
     request: &ConsultRecordRequest,
     session: &str,
-    mode: &str,
-    outcome: &str,
-) -> Map<String, Value> {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), json!(at));
-    line.insert("task".to_owned(), json!(task));
-    line.insert("event".to_owned(), json!("consulted"));
-    line.insert("outcome".to_owned(), json!(outcome));
-    line.insert("mode".to_owned(), json!(mode));
-    line.insert("session".to_owned(), json!(session));
-    for (key, value) in [
-        ("role", &request.role),
-        ("model", &request.model),
-        ("agent", &request.agent),
-    ] {
-        if let Some(value) = value {
-            line.insert(key.to_owned(), json!(value));
-        }
+    mode: ConsultMode,
+    outcome: ConsultOutcome,
+) -> ConsultedEvent {
+    ConsultedEvent {
+        role: request.role.clone(),
+        model: request.model.clone(),
+        agent: request.agent.clone(),
+        ..ConsultedEvent::new(outcome, mode, session.to_owned())
     }
-    line
 }
 
-fn batch(event: Map<String, Value>) -> Batch {
+fn batch(at: &Ts, task: &TaskId, event: ConsultedEvent) -> Batch {
     Batch {
         writer: WRITER.to_owned(),
-        events: vec![Value::Object(event).to_string()],
+        events: vec![NewEvent::new(at, task, event)],
         wait: Some(APPEND_WAIT),
         key: None,
     }
@@ -372,16 +360,17 @@ fn taken(
     let record = match judged(&request, fields) {
         Ok(record) => record,
         Err(why) => {
-            let mut event = line(
-                at,
-                &ledger_task,
-                &request,
-                &session,
-                mode_of(&request),
-                "refused",
-            );
-            event.insert("why".to_owned(), json!(why));
-            writer.append_all_unless_gone(platform, &batch(event), &|| false)?;
+            let refused = ConsultedEvent {
+                why: Some(why.clone()),
+                ..consulted(
+                    &request,
+                    &session,
+                    mode_of(&request),
+                    ConsultOutcome::Refused,
+                )
+            };
+            let batch = batch(at, &ledger_task, refused);
+            writer.append_all_unless_gone(platform, &batch, &|| false)?;
             return Ok(ConsultRecordAnswer {
                 outcome: "refused".to_owned(),
                 reference: None,
@@ -391,28 +380,20 @@ fn taken(
         }
     };
     let hash = record.hash();
-    let mut event = line(
-        at,
-        &ledger_task,
+    let mut event = consulted(
         &request,
         &session,
-        record.packet.mode().as_str(),
-        "recorded",
+        record.packet.mode().into(),
+        ConsultOutcome::Recorded,
     );
-    event.insert("record".to_owned(), json!(hash));
+    event.record = Some(hash.clone());
     match record.verdict.judgement() {
         Judgement::Choose { ranking, margin } => {
-            event.insert(
-                "first".to_owned(),
-                json!(ranking.first().map(char::to_string)),
-            );
-            event.insert("margin".to_owned(), json!(ConsultMargin::from(*margin)));
+            event.first = ranking.first().map(char::to_string);
+            event.margin = Some(ConsultMargin::from(*margin));
         }
         Judgement::Audit { stronger } => {
-            event.insert(
-                "stronger".to_owned(),
-                json!(ConsultStronger::from(*stronger)),
-            );
+            event.stronger = Some(ConsultStronger::from(*stronger));
         }
     }
     bodies::append_in(
@@ -420,7 +401,7 @@ fn taken(
         writer,
         &store_of(&ledger_task),
         &[record.render().as_bytes()],
-        &batch(event),
+        &batch(at, &ledger_task, event),
         &|| false,
     )?;
     Ok(ConsultRecordAnswer {

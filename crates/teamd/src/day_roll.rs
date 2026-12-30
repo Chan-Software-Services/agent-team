@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use serde_json::json;
 use team_api::door::{
     ConversationArchiveJob, ConversationOpenJob, DoorChannel, DoorFailure, DoorFailureClass,
 };
@@ -9,6 +8,7 @@ use team_core::fence::{self, Holds};
 use team_core::items::todos::{self, Archive, Head, Open, Plan};
 use team_model::effect::EffectKind;
 use team_model::error::Error;
+use team_model::event::{ItemReminded, NewEvent};
 use team_model::ids::DoorRef;
 use team_model::lease::Time;
 use team_model::zone::Shown;
@@ -164,11 +164,12 @@ async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error>
                 .iter()
                 .map(|row| day::surfaced(&ts, &row.item, row.number, &message));
             let reminded = head.rows.iter().filter(|row| row.asking).map(|row| {
-                json!({
-                    "ts": ts, "task": "team", "event": "item-reminded", "item": row.item.as_str(),
-                    "message": {"door": "discord", "id": message.id()}
-                })
-                .to_string()
+                let reminded = ItemReminded {
+                    item: row.item.clone(),
+                    message: message.clone(),
+                    note: None,
+                };
+                NewEvent::team(&ts, reminded)
             });
             let logged = surfaced.chain(reminded).collect();
             claimed

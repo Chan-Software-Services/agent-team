@@ -26,6 +26,7 @@ use team_model::chain;
 use team_model::error::{
     Class, Error, FileAction, LeaseReason, LedgerReason, PlatformReason, Reason,
 };
+use team_model::event::NewEvent;
 use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
 use team_model::upcast::CURRENT_VERSION;
@@ -169,10 +170,14 @@ fn held(holder: &str, anchor: Anchor) -> Lease {
     }
 }
 
+fn typed(writer: &str, event: &str) -> NewEvent {
+    ledger::read(event, writer).expect("an event the contract takes")
+}
+
 fn request(writer: &str, event: &str, key: Option<&str>) -> Request {
     Request {
         writer: writer.to_owned(),
-        event: event.to_owned(),
+        event: typed(writer, event),
         wait: Some(Duration::from_secs(5)),
         key: key.map(str::to_owned),
     }
@@ -184,10 +189,10 @@ fn report_done(task: &str, id: &str) -> String {
     )
 }
 
-fn by_teamd(events: Vec<String>, key: Option<&str>) -> Batch {
+fn by_teamd(events: &[String], key: Option<&str>) -> Batch {
     Batch {
         writer: "teamd".to_owned(),
-        events,
+        events: events.iter().map(|event| typed("teamd", event)).collect(),
         wait: Some(Duration::from_secs(5)),
         key: key.map(str::to_owned),
     }
@@ -252,7 +257,7 @@ fn a_line_from_bash_and_a_verbs_line_each_name_the_program_that_wrote_them() {
     writer
         .append_all_unless_gone(
             &home.platform,
-            &by_teamd(vec![report_done("T1", "r-1")], None),
+            &by_teamd(&[report_done("T1", "r-1")], None),
             &|| false,
         )
         .expect("the verb's append");
@@ -290,9 +295,12 @@ fn the_mark_moves_with_an_append_and_stays_through_a_refused_one() {
     writer
         .append(
             &home.platform,
-            &request("team-run-approved", "not json", None),
+            &Request {
+                writer: "team-run-approved".to_owned(),
+                ..request("team-merge", QUEUED, None)
+            },
         )
-        .expect_err("a line that is not JSON");
+        .expect_err("an event of another writer's");
     assert_eq!(writer.mark(), empty);
     writer
         .append(
@@ -394,7 +402,7 @@ fn a_batch_lands_under_its_one_key_and_a_retry_appends_none_of_it_twice() {
     .map(|event| event.replace("\"head\":\"abc\"", "\"head\":\"abc\",\"report_id\":\"r-9\""));
     let batch = Batch {
         writer: "team-merge".to_owned(),
-        events: events.to_vec(),
+        events: events.map(|event| typed("team-merge", &event)).to_vec(),
         wait: Some(Duration::from_secs(5)),
         key: Some("r-9".to_owned()),
     };
@@ -433,7 +441,7 @@ fn a_batch_one_event_of_which_is_refused_appends_nothing_and_holds_no_key() {
     let mut writer = home.open().expect("the writer");
     let batch = Batch {
         writer: "team-merge".to_owned(),
-        events: vec![QUEUED.to_owned(), RAN.to_owned()],
+        events: vec![typed("team-merge", QUEUED), typed("team-run-approved", RAN)],
         wait: Some(Duration::from_secs(5)),
         key: Some("r-8".to_owned()),
     };
@@ -526,7 +534,7 @@ fn a_report_whose_event_the_lifecycle_forbids_is_refused_and_appends_nothing() {
     let refused = writer
         .append_all_unless_gone(
             &home.platform,
-            &by_teamd(vec![report_done("T1", "r-1")], Some("r-1")),
+            &by_teamd(&[report_done("T1", "r-1")], Some("r-1")),
             &|| false,
         )
         .expect_err("a done on a task never opened");
@@ -549,7 +557,7 @@ fn a_report_of_two_lines_one_on_a_closed_task_appends_neither() {
         .append_all_unless_gone(
             &home.platform,
             &by_teamd(
-                vec![report_done("T1", "r-1"), report_done("T2", "r-1")],
+                &[report_done("T1", "r-1"), report_done("T2", "r-1")],
                 Some("r-1"),
             ),
             &|| false,
@@ -566,7 +574,7 @@ fn a_report_of_two_lines_one_on_a_closed_task_appends_neither() {
     writer
         .append_all_unless_gone(
             &home.platform,
-            &by_teamd(vec![report_done("T1", "r-1")], Some("r-1")),
+            &by_teamd(&[report_done("T1", "r-1")], Some("r-1")),
             &|| false,
         )
         .expect("the open task's report");
@@ -642,7 +650,7 @@ fn a_word_held_under_its_act_key_answers_already_and_appends_nothing_on_a_fresh_
     let first = writer
         .append_all_unless_gone(
             &home.platform,
-            &by_teamd(vec![word.clone()], Some(key)),
+            &by_teamd(std::slice::from_ref(&word), Some(key)),
             &|| false,
         )
         .expect("the word");
@@ -653,7 +661,7 @@ fn a_word_held_under_its_act_key_answers_already_and_appends_nothing_on_a_fresh_
     let again = writer
         .append_all_unless_gone(
             &home.platform,
-            &by_teamd(vec![retry.clone()], Some(key)),
+            &by_teamd(std::slice::from_ref(&retry), Some(key)),
             &|| false,
         )
         .expect("the retry");
@@ -664,7 +672,11 @@ fn a_word_held_under_its_act_key_answers_already_and_appends_nothing_on_a_fresh_
         .open()
         .expect("a writer opened fresh on the same ledger");
     let after = fresh
-        .append_all_unless_gone(&home.platform, &by_teamd(vec![retry], Some(key)), &|| false)
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(std::slice::from_ref(&retry), Some(key)),
+            &|| false,
+        )
         .expect("the retry on the fresh writer");
     assert!(after.already);
     assert_eq!(after.appended, first.appended);

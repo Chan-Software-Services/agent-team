@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use jiff::civil::Date;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
@@ -29,7 +29,8 @@ use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{
-    ProposalAmended, ProposalApproved, ProposalDropped, ProposalKind, ProposalProposed,
+    NewEvent, ProposalAmended, ProposalApproved, ProposalApprovedBy, ProposalDropped, ProposalKind,
+    ProposalProposed, ProposalSize,
 };
 use team_model::ids::{BodyHash, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::MEMORIES;
@@ -44,7 +45,6 @@ use crate::staged::Staged;
 
 pub const SURFACE: &str = "team-memory";
 const PRIORITY: u64 = 3;
-const SIZE: &str = "S";
 const REVIEW: &str = "memory review";
 
 #[derive(Debug)]
@@ -413,10 +413,14 @@ fn ticketed(
     append(
         platform,
         writer,
-        &[json!({
-            "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalAmended::KIND,
-            "proposal": id.as_str(), "kind": ProposalKind::Work.as_str(), "summary": summary,
-        })],
+        vec![NewEvent::team(
+            at,
+            ProposalAmended {
+                kind: Some(ProposalKind::Work),
+                summary: Some(summary.to_owned()),
+                ..ProposalAmended::new(id.clone())
+            },
+        )],
     )?;
     Ok(MemoryTicketAnswer {
         proposal: id.to_string(),
@@ -477,7 +481,7 @@ fn collected(
         kept: Vec::new(),
         unread: linked,
     };
-    let mut proposing: Vec<(Memory, Value)> = Vec::new();
+    let mut proposing: Vec<(Memory, ProposalProposed)> = Vec::new();
     let mut seen = HashSet::new();
     for source in sources {
         let split = memory::split(&source.text);
@@ -507,28 +511,33 @@ fn collected(
                 continue;
             }
             seen.insert((id.clone(), body.clone()));
-            let event = json!({
-                "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalProposed::KIND,
-                "proposal": id.as_str(), "kind": found.kind().as_str(), "project": source.project,
-                "summary": found.description, "priority": PRIORITY, "size": SIZE, "body": body,
-                "from": [task.as_str()],
-            });
-            proposing.push((found, event));
+            let proposed = ProposalProposed {
+                from: Some(vec![task.clone()]),
+                ..ProposalProposed::new(
+                    id,
+                    found.kind(),
+                    source.project.clone(),
+                    found.description.clone(),
+                    PRIORITY,
+                    ProposalSize::Small,
+                    body,
+                )
+            };
+            proposing.push((found, proposed));
         }
     }
-    for (found, event) in proposing {
+    for (found, proposed) in proposing {
+        let id = proposed.proposal.to_string();
         let batch = Batch {
             writer: WRITER.to_owned(),
-            events: vec![event.to_string()],
+            events: vec![NewEvent::team(at, proposed)],
             wait: Some(APPEND_WAIT),
             key: None,
         };
         bodies::append(platform, writer, &[found.text.as_bytes()], &batch, &|| {
             false
         })?;
-        if let Some(id) = event.get("proposal").and_then(Value::as_str) {
-            answer.opened.push(id.to_owned());
-        }
+        answer.opened.push(id);
     }
     Ok(Changed::Collected(answer))
 }
@@ -735,16 +744,17 @@ fn approved(
         ..found.memory.clone()
     };
     filing.stage(&id, &stamped, &found.place)?;
-    let mut event = Map::new();
-    event.insert("ts".to_owned(), json!(approval.at.as_str()));
-    event.insert("task".to_owned(), json!(TEAM_TASK));
-    event.insert("event".to_owned(), json!(ProposalApproved::KIND));
-    event.insert("proposal".to_owned(), json!(id.as_str()));
-    event.insert("by".to_owned(), json!("coordinator"));
-    if let Some(note) = approval.note {
-        event.insert("note".to_owned(), json!(note));
-    }
-    if let Err(error) = append(platform, writer, &[Value::Object(event)]) {
+    let approved = ProposalApproved {
+        proposal: id.clone(),
+        by: ProposalApprovedBy::Coordinator,
+        message: None,
+        note: approval.note.map(Into::into),
+    };
+    if let Err(error) = append(
+        platform,
+        writer,
+        vec![NewEvent::team(approval.at, approved)],
+    ) {
         filing.unstage(&id)?;
         return Err(error);
     }
@@ -838,10 +848,14 @@ fn dropped(
     append(
         platform,
         writer,
-        &[json!({
-            "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalDropped::KIND,
-            "proposal": id.as_str(), "reason": reason,
-        })],
+        vec![NewEvent::team(
+            at,
+            ProposalDropped {
+                proposal: id.clone(),
+                reason: reason.to_owned(),
+                note: None,
+            },
+        )],
     )?;
     if half_filed {
         filing.unstage(id)?;
@@ -1022,10 +1036,14 @@ fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec
     Ok(said)
 }
 
-fn append(platform: &dyn Platform, writer: &mut Writer, events: &[Value]) -> Result<(), Error> {
+fn append(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    events: Vec<NewEvent>,
+) -> Result<(), Error> {
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: None,
     };

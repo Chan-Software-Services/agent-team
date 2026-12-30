@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use team_model::error::Error;
-use team_model::event::{Event, EventKind, Preference, PreferenceState};
+use team_model::event::{Event, EventKind, NewEvent, Preference, PreferenceState};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::preference::{Content, Listed, PreferenceId, Proposal, SET_ENTRIES, Verdict};
@@ -235,40 +235,38 @@ impl Preferences {
     }
 }
 
-fn line(ts: &Ts, id: PreferenceId, state: PreferenceState, fields: Value) -> Value {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), json!(ts.as_str()));
-    line.insert("task".to_owned(), json!(TEAM_TASK));
-    line.insert("event".to_owned(), json!(Preference::KIND));
-    line.insert("id".to_owned(), json!(id.to_string()));
-    line.insert("state".to_owned(), json!(state.as_str()));
-    if let Value::Object(fields) = fields {
-        line.extend(fields.into_iter().filter(|(_, value)| !value.is_null()));
-    }
-    Value::Object(line)
-}
-
 #[must_use]
-pub fn proposed_line(ts: &Ts, id: PreferenceId, ask: &str, proposal: &Proposal) -> Value {
-    let fields = match proposal {
-        Proposal::Enter(content) => json!({
-            "topic": content.topic.as_str(),
-            "projects": content.projects,
-            "text": content.text,
-            "words": content.words,
-            "said": content.said,
-            "source": content.source,
-            "ask": ask,
-            "replaces": content.replaces.map(|old| old.to_string()),
-        }),
-        Proposal::Retire(old) => json!({ "ask": ask, "retires": old.to_string() }),
+pub fn proposed_line(ts: &Ts, id: PreferenceId, ask: &str, proposal: &Proposal) -> NewEvent {
+    let proposed = Preference::new(id.to_string(), PreferenceState::Proposed);
+    let ask = Some(ask.to_owned());
+    let preference = match proposal {
+        Proposal::Enter(content) => Preference {
+            topic: Some(content.topic),
+            projects: Some(content.projects.clone()),
+            text: Some(content.text.clone()),
+            words: Some(content.words.clone()),
+            said: Some(content.said.clone()),
+            source: Some(content.source.clone()),
+            ask,
+            replaces: content.replaces.map(|old| old.to_string()),
+            ..proposed
+        },
+        Proposal::Retire(old) => Preference {
+            ask,
+            retires: Some(old.to_string()),
+            ..proposed
+        },
     };
-    line(ts, id, PreferenceState::Proposed, fields)
+    NewEvent::team(ts, preference)
 }
 
 #[must_use]
-pub fn settled_line(ts: &Ts, change: Change, message: &DoorRef) -> Value {
-    line(ts, change.id, change.state, json!({ "message": message }))
+pub fn settled_line(ts: &Ts, change: Change, message: &DoorRef) -> NewEvent {
+    let settled = Preference {
+        message: Some(message.clone()),
+        ..Preference::new(change.id.to_string(), change.state)
+    };
+    NewEvent::team(ts, settled)
 }
 
 pub fn other_ask(

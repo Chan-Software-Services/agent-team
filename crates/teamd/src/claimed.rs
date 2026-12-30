@@ -4,6 +4,7 @@ use team_api::door::{DoorChannel, DoorMentions, DoorPlace, PostJob};
 use team_core::effects::{self, Settle};
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::Error;
+use team_model::event::NewEvent;
 use team_model::ids::{DoorRef, TaskId};
 
 use crate::acting::Token;
@@ -79,7 +80,7 @@ impl Claimed {
             &mut effects,
             TaskId::team().as_str(),
             &key,
-            &day::stamp(shared),
+            day::stamp(shared).as_str(),
         )?;
         let acting = posts::claim(shared, claimed).await?;
         Ok(Claimed {
@@ -94,7 +95,7 @@ impl Claimed {
         shared: &Arc<Shared>,
         settle: &Settle,
         messages: &[DoorRef],
-        logged: Vec<String>,
+        logged: Vec<NewEvent>,
     ) -> Result<(), Error> {
         let mut lines = vec![self.settle_line(shared, settle, messages)?];
         lines.extend(logged);
@@ -107,11 +108,17 @@ impl Claimed {
         shared: &Arc<Shared>,
         settle: &Settle,
         messages: &[DoorRef],
-    ) -> Result<String, Error> {
+    ) -> Result<NewEvent, Error> {
         let task = TaskId::team();
         let ts = day::stamp(shared);
         if messages.is_empty() {
-            effects::settle(&mut self.effects, task.as_str(), &self.key, settle, &ts)
+            effects::settle(
+                &mut self.effects,
+                task.as_str(),
+                &self.key,
+                settle,
+                ts.as_str(),
+            )
         } else {
             effects::settle_posted(
                 &mut self.effects,
@@ -119,7 +126,7 @@ impl Claimed {
                 &self.key,
                 settle,
                 messages,
-                &ts,
+                ts.as_str(),
             )
         }
     }

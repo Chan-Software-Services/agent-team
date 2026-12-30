@@ -18,8 +18,8 @@ use team_core::settings::{
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::{Error, TeamdReason};
-use team_model::event::{Setting as SettingLine, SettingState, SettingWhy};
-use team_model::ids::{TaskId, Ts};
+use team_model::event::{NewEvent, Setting as SettingLine, SettingState, SettingWhy};
+use team_model::ids::Ts;
 use team_model::setting::MachineSetting;
 use team_model::time;
 use team_model::zone::Shown;
@@ -372,14 +372,8 @@ async fn withheld(shared: &Arc<Shared>, mut line: SettingLine) -> SettingLine {
 }
 
 async fn record(shared: &Arc<Shared>, line: SettingLine) -> Result<(), Error> {
-    let mut event = serde_json::to_value(&line)
-        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
-    if let Value::Object(fields) = &mut event {
-        fields.insert("ts".to_owned(), day::stamp(shared).into());
-        fields.insert("task".to_owned(), TaskId::team().as_str().into());
-        fields.insert("event".to_owned(), SettingLine::KIND.into());
-    }
-    posts::append_all(shared, vec![event.to_string()], None)
+    let event = NewEvent::team(&day::stamp(shared), line);
+    posts::append_all(shared, vec![event], None)
         .await
         .map(|_| ())
 }
