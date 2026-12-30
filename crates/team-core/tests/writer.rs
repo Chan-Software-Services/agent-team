@@ -266,7 +266,10 @@ fn a_line_from_bash_and_a_verbs_line_each_name_the_program_that_wrote_them() {
         .collect();
     assert_eq!(
         written,
-        [(json!("team-open"), json!(3)), (json!("teamd"), json!(3))]
+        [
+            (json!("team-open"), json!(CURRENT_VERSION)),
+            (json!("teamd"), json!(CURRENT_VERSION))
+        ]
     );
 }
 

@@ -146,7 +146,7 @@ fn chained(event: &str, writer: &str, prev: &str) -> String {
     let mut value: Value = serde_json::from_str(event).expect("the event is JSON");
     if let Value::Object(object) = &mut value {
         object.insert("writer".to_owned(), json!(writer));
-        object.insert("v".to_owned(), json!(3));
+        object.insert("v".to_owned(), json!(CURRENT_VERSION));
         object.insert("prev".to_owned(), json!(prev));
     }
     compact(&value)
@@ -185,7 +185,7 @@ fn a_first_append_creates_the_ledger_with_prev_the_hash_of_nothing() {
     assert_eq!(
         home.text(),
         format!(
-            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"writer\":\"team-run-approved\",\"v\":3,\"prev\":\"{NOTHING}\"}}\n"
+            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"writer\":\"team-run-approved\",\"v\":{CURRENT_VERSION},\"prev\":\"{NOTHING}\"}}\n"
         )
     );
 }
