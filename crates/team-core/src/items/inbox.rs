@@ -1,8 +1,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use team_model::event::{Event, EventKind, InboxShown};
+use team_model::event::{
+    Event, EventKind, InboxShown, ItemClosed, ItemClosedReason, ItemNumbered, ItemOpened,
+    ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits, NewEvent,
+};
 use team_model::ids::{ItemId, Ts};
 use team_model::item::ItemState;
 
@@ -176,7 +178,7 @@ pub struct Adoption {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Plan {
-    pub events: Vec<Value>,
+    pub events: Vec<NewEvent>,
     pub listed: Vec<Listed>,
     pub withdrawals: Vec<Candidate>,
     pub adopted: Vec<Listed>,
@@ -213,7 +215,7 @@ pub fn plan(
         chosen.push((item.id, candidate));
     }
     let numbers = numbered(&chosen, inbox, adoption, showing);
-    let mut events: Vec<Value> = opened
+    let mut events: Vec<NewEvent> = opened
         .iter()
         .map(|(id, candidate)| opening(at, id, candidate))
         .collect();
@@ -224,18 +226,18 @@ pub fn plan(
             .get(id)
             .is_some_and(|item| item.state != ItemState::Closed);
         if open && !taken.contains(id) {
-            events.push(json!({
-                "ts": at.as_str(), "task": "team", "event": "item-closed",
-                "item": id.as_str(), "reason": "settled"
-            }));
+            let settled = ItemClosed::new(id.clone(), ItemClosedReason::Settled);
+            events.push(NewEvent::team(at, settled));
         }
     }
     for ((id, candidate), (number, logged, adopted)) in chosen.into_iter().zip(numbers) {
         if logged {
-            events.push(json!({
-                "ts": at.as_str(), "task": "team", "event": "item-numbered",
-                "item": id.as_str(), "number": number
-            }));
+            let numbered = ItemNumbered {
+                item: id.clone(),
+                number: number.into(),
+                note: None,
+            };
+            events.push(NewEvent::team(at, numbered));
         }
         let listed = Listed {
             number,
@@ -375,16 +377,20 @@ fn numbered(
         .collect()
 }
 
-fn opening(at: &Ts, id: &ItemId, candidate: &Candidate) -> Value {
-    let mut line = json!({
-        "ts": at.as_str(), "task": "team", "event": "item-opened",
-        "item": id.as_str(), "kind": "request", "owes": "daniel", "waits": "team",
-        "text": candidate.shown(), "rule": candidate.rule, "key": candidate.key
-    });
-    if let (Some(since), Some(fields)) = (&candidate.since, line.as_object_mut()) {
-        fields.insert("since".to_owned(), Value::String(since.clone()));
-    }
-    line
+fn opening(at: &Ts, id: &ItemId, candidate: &Candidate) -> NewEvent {
+    let opened = ItemOpened {
+        rule: Some(candidate.rule.clone()),
+        key: Some(candidate.key.clone()),
+        since: candidate.since.clone(),
+        ..ItemOpened::new(
+            id.clone(),
+            ItemOpenedKind::Request,
+            ItemOpenedOwes::Daniel,
+            ItemOpenedWaits::Team,
+            candidate.shown(),
+        )
+    };
+    NewEvent::team(at, opened)
 }
 
 #[must_use]

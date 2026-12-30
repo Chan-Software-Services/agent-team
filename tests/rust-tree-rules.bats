@@ -5,6 +5,7 @@
 # or has no root, are named; a number of 17 digits or more under crates/ or in a .toml file of the
 # root is named by its path and line, never quoted; the direct calls and outside names of team-core,
 # the direct calls of team-model, the direct file calls of teamd and what it starts, tests apart,
+# the lines of any crate that write a ledger event's key by name, team-model's event module apart,
 # the impls of Platform, Vcs or Harness written in a crate's tests, and the lines of a teamd test
 # file that build a home or start an engine of its own, outside crates/teamd/tests/home/, are held
 # to the tree's list of exceptions, both ways, and a bad line of that list is named; with no
@@ -289,6 +290,28 @@ where
   crates/team-core/src/home.rs:1
 crates/team-core/src/host.rs: 1 lines of names, 0 in $list: $outside
   crates/team-core/src/host.rs:1"
+}
+
+@test "a ledger event's key written by name is refused in any crate's sources, but in team-model's event module and in test code" {
+  listed_copy
+  mkdir -p "$tree/crates/tool/src" "$tree/crates/team-model/src/event" "$tree/crates/tool/tests"
+  cp "$tree/crates/team-core/Cargo.toml" "$tree/crates/tool/Cargo.toml"
+  printf '%s\n' '#![forbid(unsafe_code)]' '' 'pub fn line() -> Value { json!({"ts": at, "event": "closed"}) }' \
+    'pub fn text() -> &str { "{\"event\" : \"closed\"}" }' \
+    'pub fn kind(line: &Value) -> bool { line["event"] == "closed" && KEYS.contains(&"event") }' \
+    'pub fn home() { std::env::var("HOME"); }' '#[cfg(test)]' 'mod tests {' '    const LINE: Value = json!({"event": "closed"});' '}' \
+    >"$tree/crates/tool/src/lib.rs"
+  echo '    line.insert("event".to_owned(), json!("asked"));' >"$tree/crates/teamd/src/asks.rs"
+  echo '    json!({"event": "asked"})' | tee "$tree/crates/team-model/src/event.rs" "$tree/crates/team-model/src/event/line.rs" \
+    "$tree/crates/tool/tests/one.rs" >"$tree/crates/team-model/src/events.rs"
+  local typed="build the line as a typed event, team-model's NewEvent (docs/rust-core.md, The record)"
+  named "crates/team-model/src/events.rs: 1 lines of event-key, 0 in $list: $typed
+  crates/team-model/src/events.rs:1
+crates/teamd/src/asks.rs: 1 lines of event-key, 0 in $list: $typed
+  crates/teamd/src/asks.rs:1
+crates/tool/src/lib.rs: 2 lines of event-key, 0 in $list: $typed
+  crates/tool/src/lib.rs:3
+  crates/tool/src/lib.rs:4"
 }
 
 @test "a hand-written impl of a port in a crate's tests is named with its port, and one in an adapter's source passes" {

@@ -1,11 +1,14 @@
 use std::collections::HashSet;
 
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{Error, ItemReason};
-use team_model::event::{Event, EventKind, ItemOpened, ItemSurfacedPlace};
-use team_model::ids::{DoorRef, ItemId, ItemKind, TaskId};
+use team_model::event::{
+    Event, EventKind, ItemClosed, ItemClosedReason, ItemOpened, ItemOpenedKind, ItemOpenedOwes,
+    ItemOpenedWaits, ItemReminded, ItemSurfaced, ItemSurfacedPlace, NewEvent,
+};
+use team_model::ids::{DoorRef, ItemId, ItemKind, TaskId, Ts};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_id, notice_source};
 use team_model::lease::Time;
 
@@ -461,79 +464,94 @@ pub fn effect_key(id: &ItemId, act: Do, at: &str) -> String {
     }
 }
 
-#[must_use]
-pub fn opened_line(notice: &Notice) -> Value {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), json!(notice.opened));
-    line.insert("task".to_owned(), json!(TaskId::team().as_str()));
-    line.insert("event".to_owned(), json!("item-opened"));
-    line.insert("item".to_owned(), json!(notice.id.as_str()));
-    line.insert("kind".to_owned(), json!("notice"));
-    line.insert("owes".to_owned(), json!("coordinator"));
-    line.insert("waits".to_owned(), json!("team"));
-    line.insert("text".to_owned(), json!(notice.text));
-    line.insert("source".to_owned(), json!(notice.source));
-    line.insert("key".to_owned(), json!(notice.key));
-    if let Some(since) = &notice.since {
-        line.insert("since".to_owned(), json!(since));
-    }
-    if let Some(detail) = &notice.detail {
-        line.insert("detail".to_owned(), json!(detail.to_string()));
-    }
-    if let Some(holding) = &notice.holding {
-        line.insert("holding".to_owned(), json!(holding));
-    }
-    Value::Object(line)
+pub fn opened_line(notice: &Notice) -> Result<NewEvent, Error> {
+    Ok(NewEvent::team(
+        &Ts::new(notice.opened.as_str())?,
+        ItemOpened {
+            source: Some(notice.source.clone()),
+            key: Some(notice.key.clone()),
+            since: notice.since.clone(),
+            detail: notice.detail.as_ref().map(Value::to_string),
+            holding: notice.holding.clone(),
+            ..ItemOpened::new(
+                notice.id.clone(),
+                ItemOpenedKind::Notice,
+                ItemOpenedOwes::Coordinator,
+                ItemOpenedWaits::Team,
+                notice.text.clone(),
+            )
+        },
+    ))
 }
 
 #[must_use]
-pub fn closed_line(id: &ItemId, why: Why, at: &str) -> Value {
+pub fn closed_line(id: &ItemId, why: Why, at: &Ts) -> NewEvent {
     let reason = if why == Why::EarlierHolding {
-        "superseded"
+        ItemClosedReason::Superseded
     } else {
-        "ended"
+        ItemClosedReason::Ended
     };
-    json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-closed", "item": id.as_str(),
-        "reason": reason, "note": why.name()})
+    NewEvent::team(
+        at,
+        ItemClosed {
+            note: Some(why.name().to_owned()),
+            ..ItemClosed::new(id.clone(), reason)
+        },
+    )
 }
 
 #[must_use]
-pub fn surfaced_line(notice: &Notice, messages: &[DoorRef], posted: &str, at: &str) -> Value {
-    let mut line = json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-surfaced",
-        "item": notice.id.as_str(), "place": "coordinator", "messages": messages});
-    if posted != notice.text
-        && let Some(fields) = line.as_object_mut()
-    {
-        fields.insert("text".to_owned(), json!(posted));
-    }
-    line
+pub fn surfaced_line(notice: &Notice, messages: &[DoorRef], posted: &str, at: &Ts) -> NewEvent {
+    NewEvent::team(
+        at,
+        ItemSurfaced {
+            text: (posted != notice.text).then(|| posted.to_owned()),
+            ..ItemSurfaced::new(
+                notice.id.clone(),
+                ItemSurfacedPlace::Coordinator,
+                messages.to_vec(),
+            )
+        },
+    )
 }
 
 #[must_use]
-pub fn digest_line(notice: &Notice, at: &str) -> Value {
-    json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-surfaced",
-        "item": notice.id.as_str(), "place": "digest", "messages": [], "text": notice.text})
+pub fn digest_line(notice: &Notice, at: &Ts) -> NewEvent {
+    NewEvent::team(
+        at,
+        ItemSurfaced {
+            text: Some(notice.text.clone()),
+            ..ItemSurfaced::new(notice.id.clone(), ItemSurfacedPlace::Digest, Vec::new())
+        },
+    )
 }
 
 #[must_use]
-pub fn reminded_line(id: &ItemId, message: &DoorRef, at: &str) -> Value {
-    json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-reminded", "item": id.as_str(),
-        "message": message})
+pub fn reminded_line(id: &ItemId, message: &DoorRef, at: &Ts) -> NewEvent {
+    NewEvent::team(
+        at,
+        ItemReminded {
+            item: id.clone(),
+            message: message.clone(),
+            note: None,
+        },
+    )
 }
 
 #[must_use]
-pub fn ended_line(id: &ItemId, at: &str, failed: bool) -> Value {
-    let mut line = json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-closed",
-        "item": id.as_str(), "reason": "ended"});
-    if failed && let Some(fields) = line.as_object_mut() {
-        fields.insert("note".to_owned(), json!("its end action failed"));
-    }
-    line
+pub fn ended_line(id: &ItemId, at: &Ts, failed: bool) -> NewEvent {
+    NewEvent::team(
+        at,
+        ItemClosed {
+            note: failed.then(|| "its end action failed".to_owned()),
+            ..ItemClosed::new(id.clone(), ItemClosedReason::Ended)
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Moved {
-    pub lines: Vec<String>,
+    pub lines: Vec<NewEvent>,
     pub opened: Vec<ItemId>,
     pub skipped: Vec<(String, &'static str)>,
 }
@@ -560,8 +578,9 @@ pub fn moved(
     standing: &Notices,
     effects: &mut Effects,
     taken_at: Option<&str>,
-    now: &str,
+    at: &Ts,
 ) -> Result<Moved, Error> {
+    let now = at.as_str();
     let mut moved = Moved::default();
     let empty = Map::new();
     let olds = record
@@ -614,10 +633,10 @@ pub fn moved(
             ended: None,
             holding: taken_at.filter(|_| row.holding).map(str::to_owned),
         };
-        moved.lines.push(opened_line(&notice).to_string());
+        moved.lines.push(opened_line(&notice)?);
         let state = old.get("state").and_then(Value::as_str).unwrap_or("open");
         let failed =
-            |effects: &mut Effects, act: Do, lines: &mut Vec<String>| -> Result<(), Error> {
+            |effects: &mut Effects, act: Do, lines: &mut Vec<NewEvent>| -> Result<(), Error> {
                 let key = EffectKey {
                     effect: EffectKind::DoorPost.into(),
                     target: "coordinator".to_owned(),
@@ -646,7 +665,7 @@ pub fn moved(
                 .collect();
             moved
                 .lines
-                .push(surfaced_line(&notice, &messages, &notice.text, now).to_string());
+                .push(surfaced_line(&notice, &messages, &notice.text, at));
             if state == "ended" {
                 failed(effects, Do::End, &mut moved.lines)?;
             }

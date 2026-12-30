@@ -13,6 +13,7 @@ use team_harness::harness::Harness;
 use team_harness::listing::SessionListing;
 use team_model::effect::Effects;
 use team_model::error::Error;
+use team_model::event::NewEvent;
 use team_platform::{Child, Platform, ProcessSpec, Stdio};
 
 pub const JOB: &str = "agent-team-teamd";
@@ -376,7 +377,7 @@ pub struct Notices {
     retries: HashMap<String, Retry>,
 }
 
-pub type Append<'append> = dyn FnMut(String) -> Result<(), Error> + 'append;
+pub type Append<'append> = dyn FnMut(NewEvent) -> Result<(), Error> + 'append;
 
 fn coordinator(listings: &[SessionListing]) -> Option<(&str, String)> {
     listings
