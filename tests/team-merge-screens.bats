@@ -160,6 +160,14 @@ $(message "$NOT_SHOWN")"
   merged_as_dev docs/pictures/gift-card-390.png
   run_bin -0 --separate-stderr team-merge T14
   not_shown "team screens failed: docs/pictures/gift-card-390.png cannot be read as a PNG image: "
+
+  # A merge commit that origin does not have.
+  merge_again
+  files docs/pictures/gift-card-390.png
+  merge=0123456789abcdef0123456789abcdef01234567 MERGE_SHA=0123456789abcdef0123456789abcdef01234567
+  run_bin -0 --separate-stderr team-merge T14
+  not_shown "team screens failed: git -C "
+  assert_contains "$stderr" "failed: fatal: bad revision '$merge^1'"
 }
 
 @test "with no file to write that the pictures could not be shown, the merge and its post stand and stderr has that line" {
