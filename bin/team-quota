@@ -107,11 +107,11 @@
 # it. With no reading anywhere it prints "no quota reading yet: no session has shown a status line
 # since team-quota was set up". With --json (schema team-quota/1): {schema, reading (the windows
 # reading, or null), age_minutes (or null), fresh (age_minutes at most 180), windows: [{name, used,
-# resets_at, reset (true once resets_at has passed), reset_text, crossed}], week, model_reading (or
-# null), model_age_minutes (or null), model_fresh, model_problem (the why of this machine's last
-# usage read when it failed, else null), model_note (or null), usage_reading (the newest usage
-# reading while at most 30 minutes old, else null)}; with no reading at all, model_note is null
-# unless model_problem is set.
+# resets_at, reset (true once resets_at has passed), reset_text, crossed}], week, forecast,
+# model_reading (or null), model_age_minutes (or null), model_fresh, model_problem (the why of this
+# machine's last usage read when it failed, else null), model_note (or null), usage_reading (the
+# newest usage reading while at most 30 minutes old, else null)}; with no reading at all, model_note
+# is null unless model_problem is set.
 # forecast is when the week reaches quota_reserve, the use at which launches stop (team-capacity),
 # at the rate since its last reading from 24 hours or more before, or since the week began while
 # that is less than 24 hours ago: {at}, or null when that is not before the reset, the week is not
@@ -499,24 +499,37 @@ def answer($readings; $n): with_entries(.key as $question
     then .value = ([$readings[] | select(meets($question))] | max_by(.at)) else . end);
 # The week'"'"'s highest use in each hour of $readings, as [{used, resets_at, at}]: a session idle
 # since an earlier read repeats a use lower than the hour'"'"'s.
+# A reading with a time jq cannot parse is left out: utc tests the shape alone, so month 13 passes.
+def parses: try (fromdateiso8601 | true) catch false;
 def hours($readings): [$readings[] | select(.windows.seven_day != null)
-    | .windows.seven_day + {at} | {used, resets_at, at}]
+    | .windows.seven_day + {at} | select((.at | parses) and (.resets_at | parses)) | {used, resets_at, at}]
   | group_by([.resets_at, .at[0:13]]) | map(max_by([.used, .at]));
 '
 
 # read_day_files <rank> <answers> <file>...: three lines, whether a question may still look at the
 # next older file, the answers, and the hours of the files' readings. The files are one machine's,
-# oldest first, the newest of them its <rank>th newest day file.
+# oldest first, the newest of them its <rank>th newest day file. It fails when one cannot be read,
+# its lines still those of the rest.
 read_day_files() {
-  local rank=$1 answers=$2
+  local rank=$1 answers=$2 file rc=0
   shift 2
-  jq -cRn --argjson answers "$answers" --argjson rank "$rank" --arg names "$(printf '%s\n' "${@##*/}")" "$READINGS_JQ"'
+  # Each file's text follows a line that names it, and ends with a newline added here, so that a
+  # last line without one is not joined to the next file's first.
+  {
+    for file; do
+      printf '\001%s\n' "${file##*/}"
+      cat -- "$file" || rc=1
+      echo
+    done
+    exit "$rc"
+  } | jq -cRn --argjson answers "$answers" --argjson rank "$rank" --arg names "$(printf '%s\n' "${@##*/}")" "$READINGS_JQ"'
     ($names | split("\n") | reverse) as $newest_first
-    | [inputs | (input_filename | split("/") | last) as $name | reading_of | {$name, reading: .}] as $read
+    | [foreach inputs as $line (null; if $line | startswith("\u0001") then $line[1:] else . end;
+        . as $name | $line | reading_of | {$name, reading: .})] as $read
     | (reduce range($newest_first | length) as $i ($answers;
         answer([$read[] | select(.name == $newest_first[$i]) | .reading]; $rank + $i))) as $now
     | any($now | to_entries[]; .value == null and looks_at(.key; $rank + ($newest_first | length))),
-      $now, hours([$read[].reading])' "$@"
+      $now, hours([$read[].reading])'
 }
 
 # machine_answers <directory> <date>: {answers, hours} of one machine's day files as one JSON line:
@@ -528,7 +541,7 @@ machine_answers() {
   local file got more=true rest hours='[]' n=0 recent=() older=()
   local answers='{"windows": null, "model": null, "usage": null, "usage_week": null, "any_week": null}'
   while IFS= read -r file; do
-    # Oldest first, so a line still being written is at the end of jq's input.
+    # Oldest first, as read_day_files takes them.
     if [[ ${file##*/} < $2 ]]; then older+=("$file"); else recent=("$file" ${recent[@]+"${recent[@]}"}); fi
   done < <(find "$1" -maxdepth 1 -name '*.jsonl' -type f | sort -r)
   if ((${#recent[@]})); then

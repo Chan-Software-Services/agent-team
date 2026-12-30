@@ -1122,6 +1122,42 @@ resets $fable UTC"
   forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
 }
 
+@test "status forecasts from the good readings alone past one whose time cannot be parsed" {
+  local read_at resets
+  read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
+  week_of_two() {
+    rm -rf "${TEAM_HOME:?}/usage"
+    day_reading vps $((read_at - 86400)) 10 "$resets"
+    day_reading vps "$read_at" 50 "$resets"
+  }
+  # A reading 3 hours old whose reset is in month 13.
+  week_of_two
+  day_reading vps $((read_at - 10800)) 20 "${resets:0:4}-13${resets:7}"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+
+  # A reading of the hour a day before, of a higher use, taken at minute 61.
+  week_of_two
+  local at
+  at=$(utc $((read_at - 86400)))
+  jq -cn --arg at "${at:0:14}61${at:16}" --arg reset "$resets" \
+    '{at: $at, machine: "vps", windows: {seven_day: {used: 11, resets_at: $reset}}, models: []}' \
+    >>"$(day_file vps "$at")"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+}
+
+@test "status reads each day file's lines as its own, past an older one that ends mid-line" {
+  local read_at today resets
+  # A minute old, or less just after midnight UTC, so that it is in today's file.
+  read_at=$(($(date +%s) - 60)) today=$(($(date +%s) / 86400 * 86400))
+  ((read_at >= today)) || read_at=$today
+  resets=$(from_now 120)
+  day_reading vps $((read_at - 86400)) 10 "$resets"
+  printf '{"at": "' >>"$(day_file vps "$(utc $((read_at - 86400)))")"
+  day_reading vps "$read_at" 50 "$resets"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+  assert_equal "$(week .at)" "\"$(utc "$read_at")\""
+}
+
 @test "status opens each day file at most once, and one older than the forecast's hours only while a question that may look at it has no answer" {
   local machine day at=()
   # The first two are of the forecast's hours at any time of day, and the last two of them never.
