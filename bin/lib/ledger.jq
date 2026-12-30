@@ -2033,10 +2033,13 @@ def failed_ci_after($r; $repo):
   | last;
 
 # Whether no launch took the round event $at of the task's events started in $project: none there
-# (launch_in) followed it but an ops session's aside or a ticket builder's, which works in a
-# worktree of its own, not the PR's.
+# (launch_in) followed it but an ops session's aside, a ticket builder's, which works in a worktree
+# of its own, not the PR's, or a guard reviewer's (guard_brief of its launch_brief).
 def round_untaken($at; $project):
-  any(.[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string" and launch_in($project)) | not;
+  . as $events
+  | any(range($at + 1; length); . as $i | $events[$i]
+      | .event == "launch" and .role != "ops" and (.ticket | type) != "string" and launch_in($project)
+        and ($events | launch_brief($i) | any(guard_brief; .) | not)) | not;
 
 # What waits on a fix round in $project, whose repo is $repo, over the task's events, or null: the
 # latest review made in $project (project_reviews) when it sent findings back and no launch took

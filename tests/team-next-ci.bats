@@ -405,7 +405,9 @@ launched T7-builder c0000001"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
-  sends_verdict c0000001 pass "$url" 'guarded=["ci"]'
+  # The guard reviewer relaunched while the round waits for the stow takes no round.
+  launched r0000009 brief-guard-review-1 '[]' reviewer
+  sends_verdict r0000009 pass "$url" 'guarded=["ci"]'
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   sends builder paused "why=stowed"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
