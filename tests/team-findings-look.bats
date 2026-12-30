@@ -58,8 +58,8 @@ printf '{"schema":"team-quota/1","windows":[{"name":"five_hour","resets_at":"209
 SH
 }
 
-# Append one event to the ledger: event <task> <ts> <name> [<fields as JSON>]
-event() {
+# Append one event to the ledger: look_event <task> <ts> <name> [<fields as JSON>]
+look_event() {
   local more='{}'
   [[ -z ${4:-} ]] || more=$4
   jq -cn --arg task "$1" --arg ts "$2" --arg name "$3" --argjson more "$more" \
@@ -67,31 +67,31 @@ event() {
   teamd_test_stop
 }
 
-# Log a task opened on a path: opened <task> <ts> <project> <path>
-opened() {
-  event "$1" "$2" opened "$(jq -cn --arg project "$3" --arg path "$4" --arg task "$1" \
+# Log a task opened on a path: look_opened <task> <ts> <project> <path>
+look_opened() {
+  look_event "$1" "$2" opened "$(jq -cn --arg project "$3" --arg path "$4" --arg task "$1" \
     '{project: $project, path: $path, type: "docs", title: "T", branch: "research/\($task)-x", base: "main",
       base_sha: ("0" * 40), worktree: "/w/\($task)"}')"
 }
 
-# Close a task: closed <task> <ts>
-closed() {
-  event "$1" "$2" closed "{\"worktree\":\"/w/$1\"}"
+# Close a task: look_closed <task> <ts>
+look_closed() {
+  look_event "$1" "$2" closed "{\"worktree\":\"/w/$1\"}"
 }
 
 # A held note: <days> days ago the review of <task> left it in <project>'s review-notes proposal of
 # that task, which teamd proposes here; <task> closed then, so a look may read it:
-# held <project> <task> <days>
-held() {
+# look_held <project> <task> <days>
+look_held() {
   local reviewed proposal=$1-${2,,}-review-notes
   reviewed=$(ago "$3")
-  opened "$2" "$reviewed" "$1" feature
+  look_opened "$2" "$reviewed" "$1" feature
   printf 'The notes of %s.\n' "$2" >"$BATS_TEST_TMPDIR/body.md"
   run_bin -0 team queue propose "$proposal" --kind review-notes --project "$1" --summary "the notes of $2" \
     --body "$BATS_TEST_TMPDIR/body.md"
-  event "$2" "$reviewed" finding-recorded "$(jq -cn --arg finding "$2/$reviewed/1" --arg proposal "$proposal" \
+  look_event "$2" "$reviewed" finding-recorded "$(jq -cn --arg finding "$2/$reviewed/1" --arg proposal "$proposal" \
     '{finding: $finding, proposal: $proposal, note: "change", design: false}')"
-  closed "$2" "$reviewed"
+  look_closed "$2" "$reviewed"
 }
 
 # The findings of the list's answer that are a look's: due
@@ -102,7 +102,7 @@ due() {
 
 @test "a note older than the reset with no look is due, and the list's finding comes before the audit's" {
   quota_reset_ago 10
-  held proj T1 12
+  look_held proj T1 12
   run_bin -0 --separate-stderr team queue list --json
   assert_equal "$(jq -c '[.findings[].kind] | .[-3:]' <<<"$output")" \
     '["notes-look-due","queue-audit-due","queue-review-due"]'
@@ -120,7 +120,7 @@ due() {
   quota_reset_ago 1
   run_bin -0 team findings look proj
   assert_equal "$output" 'notes look not due: no note waits'
-  held proj T1 0
+  look_held proj T1 0
   run_bin -0 team findings look proj
   assert_regex "$output" '^notes look not due: 1 notes wait, the oldest from [0-9T:-]+Z; the next look after the reset at [0-9T:-]+Z$'
   run -0 due
@@ -129,22 +129,22 @@ due() {
 
 @test "an open look is named, and a closed one is the last look of a due line only if it reported done" {
   quota_reset_ago 10
-  held proj T1 12
+  look_held proj T1 12
   local before
   before=$(ago 13)
-  opened T8 "$before" proj notes-look
-  event T8 "$(ago 12)" "done" '{"role":"planner"}'
-  closed T8 "$(ago 12)"
+  look_opened T8 "$before" proj notes-look
+  look_event T8 "$(ago 12)" "done" '{"role":"planner"}'
+  look_closed T8 "$(ago 12)"
   run_bin -0 team findings look proj
   assert_regex "$output" "^notes look due since [0-9T:-]+Z: 1 notes wait \\(last look T8, opened $before\\)\$"
   local now
   now=$(ago 0)
-  opened T9 "$now" proj notes-look
+  look_opened T9 "$now" proj notes-look
   run_bin -0 team findings look proj
   assert_equal "$output" "notes look open: T9, opened $now"
   run -0 due
   assert_equal "$output" '[]'
-  closed T9 "$(ago 0)"
+  look_closed T9 "$(ago 0)"
   run_bin -0 team findings look proj
   assert_regex "$output" "^notes look due since [0-9T:-]+Z: 1 notes wait \\(last look T8, opened $before\\)\$"
   run -0 due
@@ -153,8 +153,8 @@ due() {
 
 @test "each project that sets notes_look has a look of its own, and only the due one has a finding" {
   quota_reset_ago 10
-  held proj T1 12
-  held second T2 1
+  look_held proj T1 12
+  look_held second T2 1
   run -0 due
   assert_equal "$(jq -c '[.[].session]' <<<"$output")" '["proj"]'
   run_bin -0 team findings look second
@@ -174,7 +174,7 @@ due() {
 @test "team-sweep --json prints the look's finding as the list gives it" {
   quota_reset_ago 10
   # The sweep asks for the list only while the ledger holds a proposal, which a held note has.
-  held proj T1 12
+  look_held proj T1 12
   run_bin -0 --separate-stderr team queue list --json
   local listed
   listed=$(jq -cS '.. | objects | select(.kind? == "notes-look-due")' <<<"$output")
