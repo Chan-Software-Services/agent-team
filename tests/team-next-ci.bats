@@ -557,8 +557,9 @@ proposed_by_hand() {
 # gh_writes <script>: a "line <n>: gh <two words>" line for each gh call of the script's code that
 # is no known read: gh pr view, or gh api of one repos/ path and nothing else. Its comments and the
 # text it only prints make no call. A call built of an array is named by the first two words of each
-# <name>=(...) the script gives that array. A gh held by an assignment or written in a heredoc is
-# printed too, as unread.
+# <name>=(...) the script gives that array. A gh that starts an assignment's value (a local's or an
+# export's too), with or without a path, or stands in its array's list, or is written in a heredoc,
+# is printed too, as unread.
 gh_writes() {
   python3 -I - "$REPO_ROOT/bin/lib" "$1" <<'PY'
 import re
@@ -575,11 +576,13 @@ text = "\n".join(re.sub(r"\b(owner_)?gh\b", lambda gh: f"{gh[0]}@{n}", line) for
 call = re.compile(r"(?:.*/)?(?:owner_)?gh@(\d+)")
 walked = list(command_text.commands(text))
 arrays, found = {}, set()
+declaring = ("local", "declare", "typeset", "export", "readonly")
 for command in walked:
-    for assignment in command.assignments:
+    declared = command.words[1:] if command.words[:1] and command.words[0] in declaring else ()
+    for assignment in (*command.assignments, *declared):
         if array := re.match(r"(\w+)=\((\S+) ([^\s)]+)", assignment):
             arrays.setdefault(array[1], set()).add(f"{array[2]} {array[3]}")
-        if held := re.search(r"""=(?:\(.*|["']?)\b(?:owner_)?gh@(\d+)""", assignment):
+        if held := re.search(r"""=(?:\(.*\b|["']?(?:[\w./~-]*/)?)(?:owner_)?gh@(\d+)""", assignment):
             found.add((int(held[1]), f"unread: {assignment}"))
 for command in walked:
     words = [word for wrapper in command.wrappers for word in wrapper] + list(command.words)
@@ -603,8 +606,8 @@ PY
 }
 
 @test "--help names each write to GitHub that team-next's own code makes, and it makes no other" {
-  # Each write, and the words the header's sentence names it by. A new write fails here until it is
-  # added to both, and a new read until gh_writes knows it.
+  # Each write, and the words the header's sentence names it by. A new gh write that gh_writes
+  # finds fails here until it is added to both, and a new gh read until gh_writes knows it.
   local -A named=(["gh run rerun"]="--ci's reruns" ["gh pr close"]="the close of a replaced PR")
   local writes sentence write
   run -0 gh_writes "$REPO_ROOT/bin/team-next"
