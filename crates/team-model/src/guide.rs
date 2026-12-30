@@ -41,14 +41,24 @@ static EMAIL: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"));
 static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[A-Za-z0-9]+"));
 static DIGITS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[0-9]{17,}"));
+const BEFORE_AN_ABSOLUTE_PATH: &str = r"(?:(?:\A|[^A-Za-z0-9_./-])(?:-[A-Za-z]+)?|\\[A-Za-z0-9])";
 static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(r#"(?:\A|[^A-Za-z0-9_./-]|[A-Za-z][A-Za-z0-9+.-]*://[^/\s"'<>]*)/+(?:home|Users)/"#)
+    let after_a_host = r#"[A-Za-z][A-Za-z0-9+.-]*://[^/\s"'<>]*"#;
+    pattern(&format!(
+        "(?:{BEFORE_AN_ABSOLUTE_PATH}|{after_a_host})/+(?:home|Users)/"
+    ))
 });
 static HTTP_URL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(r"(?i)\bhttps?://[A-Za-z0-9_.~%@:\[\]-]*(?:/[A-Za-z0-9_.~%+@!$&*-]*)*")
+    pattern(
+        r"(?i)\bhttps?://(?:(?:[A-Za-z0-9_.~%:-]*@)?\[[0-9A-Fa-f:.]+\](?::[0-9]+)?|[A-Za-z0-9_.~%@:-]*)(?:/[A-Za-z0-9_.~%+@!$&*-]*)*",
+    )
 });
-static HOME_BELOW: LazyLock<Option<Regex>> =
-    LazyLock::new(|| pattern(r#"(?:\A|[^A-Za-z0-9_./-])/+(?:[^/\s"'<>]+/+)+(?:home|Users)/"#));
+static HOME_BELOW: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let directories_above = r#"(?:[^/\s"'<>]+/+)+"#;
+    pattern(&format!(
+        "{BEFORE_AN_ABSOLUTE_PATH}/+{directories_above}(?:home|Users)/"
+    ))
+});
 static TASK: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\bT[0-9]+\b"));
 static OTHER_BULLET: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"\A\s*(?:[*+]\s|-`|`[^`]+`(?:, `[^`]+`)*:)"));

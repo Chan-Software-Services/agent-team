@@ -279,6 +279,8 @@ fn a_directory_named_home_or_users_inside_a_path_is_no_private_thing() {
         "HTTPS://user@example.org/a%20b/home/x",
         "[x](https://example.org/a/home/x)",
         "<a href=\"https://example.org/a/Users/x\">x</a>",
+        "http://[::1]:8080/a/home/x",
+        "http://user@[::1]/a/Users/x",
     ] {
         assert_eq!(home_lines_in_plain_text(path), BTreeSet::new(), "{path}");
         assert_eq!(home_lines_on_a_page(path), BTreeSet::new(), "{path}");
@@ -334,6 +336,9 @@ fn an_absolute_path_into_a_home_directory_is_found_however_it_is_written() {
                 format!("~{path}"),
                 format!("\u{e9}{path}"),
                 format!("/{path}"),
+                format!("\\n{path}"),
+                format!("-I{path}"),
+                format!("[https://example.org]{path}"),
                 format!("file://{path}"),
                 format!("file:///{path}"),
                 format!("file://localhost{path}"),
