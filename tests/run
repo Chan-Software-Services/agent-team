@@ -37,7 +37,7 @@
 # which the lock's wait, up to hours behind a suite, would cost more than.
 # Rust alone, with --changed, --tests or neither, and a shellcheck of one or two scripts are test
 # runs (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no
-# lock and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run
+# lock and share the machine, but wait for room; under a run already (TEAM_RUN_ENTRY set) they run
 # at once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run
 # to free memory), tests/run ends with that exit and team-heavy's line.
 #
@@ -155,7 +155,7 @@
 # third step alone, cargo nextest run, with the same tool check, job counts, TEAM_CLI and lines, as
 # CI's rust job does on a trial commit that reaches no Rust path; it takes no --changed. With
 # --changed, it runs only when a Rust path changed since <base> (the paths bats --changed starts
-# from), printing those paths first and waiting for no memory when none did: it then prints "rust:
+# from), printing those paths first and waiting for no room when none did: it then prints "rust:
 # no Rust path changed, nothing to check" and passes; --list prints the paths, one per line, and
 # runs nothing. The Rust paths, each group with why it is one:
 # - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
@@ -171,6 +171,8 @@
 # - CONTEXT.md, docs/rust-core.md and anything under docs/adr/, which team-model's doc and rules
 #   tests read, and templates/proof.md, which team-model's proof test reads;
 # - anything under roles/, whose prompts team-model's role test lists;
+# - anything under templates/guide/, the guide's skeleton, which team-cli's guide test reads, and
+#   under docs/guide/, its merged editions, which `team check` holds;
 # - bin/lib/fence_rules.py, whose classes a test of team-guard holds to its own, and
 #   bin/lib/command_text.py, which it imports;
 # - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
@@ -604,7 +606,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|roles/.+|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(capacity|ledger|stack|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|sccache-server|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/(proof\.md|guide/.+)|roles/.+|docs/(rust-core\.md|adr/.+|guide/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(capacity|ledger|stack|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|sccache-server|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
