@@ -46,7 +46,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `builder.ticket`, `builder.deliver`, `builder.fix`, `builder.round`, `builder.merge-base` | the templates `builder-ticket`, `builder-deliver`, `builder-fix`, `builder-round`, `builder-merge-base` |
 | `builder.load-check` | a builder of T0 |
 | `reviewer` | a reviewer whose brief has no template |
-| `reviewer.review` | the template `reviewer` |
+| `reviewer.review` | the templates `reviewer` and `guard-review` |
 | `reviewer.rereview` | the template `rereview` |
 | `reviewer.verify` | the template `verify`, a body-only round's re-review |
 | `reviewer.load-check` | a reviewer of T0 |

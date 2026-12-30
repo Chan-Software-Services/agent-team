@@ -3,12 +3,13 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use jiff::civil::Date;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use team_model::chain::sha256_hex;
 use team_model::contract::CONTRACT;
 use team_model::error::{ClockReason, Error, ItemReason};
 use team_model::event::{
-    Answered, Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits,
+    Answered, Event, EventKind, ItemClosed, ItemClosedReason, ItemOpened, ItemOpenedKind,
+    ItemOpenedOwes, ItemOpenedWaits, NewEvent,
 };
 use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_platform::{FileKind, Platform};
@@ -38,6 +39,20 @@ impl List {
             other => Err(refused(format!(
                 "the list is coordinator or assistant, not '{other}'"
             ))),
+        }
+    }
+
+    fn owing(self) -> ItemOpenedOwes {
+        match self {
+            List::Coordinator => ItemOpenedOwes::Coordinator,
+            List::Assistant => ItemOpenedOwes::Assistant,
+        }
+    }
+
+    fn waiting(self) -> ItemOpenedWaits {
+        match self {
+            List::Coordinator => ItemOpenedWaits::Coordinator,
+            List::Assistant => ItemOpenedWaits::Assistant,
         }
     }
 
@@ -292,31 +307,31 @@ impl Owe {
         }
     }
 
-    fn opening(&self, at: &Ts) -> Value {
+    fn opening(&self, at: &Ts) -> NewEvent {
         let (owes, waits) = match self.kind {
-            Kind::Owe => (self.list.name(), "daniel"),
-            Kind::Ask => ("daniel", self.list.name()),
+            Kind::Owe => (self.list.owing(), ItemOpenedWaits::Daniel),
+            Kind::Ask => (ItemOpenedOwes::Daniel, self.list.waiting()),
         };
-        let mut line = json!({
-            "ts": at.as_str(), "task": TEAM_TASK, "event": "item-opened",
-            "item": self.id.as_str(), "kind": "request", "owes": owes, "waits": waits,
-            "text": self.text, "where": self.place, "since": self.added,
-        });
-        if let Some(fields) = line.as_object_mut() {
-            match &self.end {
-                Some(End::Until(condition)) => {
-                    fields.insert("close".to_owned(), json!(condition));
-                }
-                Some(End::Review(date)) => {
-                    fields.insert("review".to_owned(), json!(date));
-                }
-                None => {}
-            }
-            if let Some(key) = &self.key {
-                fields.insert("key".to_owned(), json!(key));
-            }
-        }
-        line
+        let (close, review) = match &self.end {
+            Some(End::Until(condition)) => (Some(condition.to_string()), None),
+            Some(End::Review(date)) => (None, Some(date.to_string())),
+            None => (None, None),
+        };
+        let opened = ItemOpened {
+            r#where: Some(self.place.clone()),
+            close,
+            review,
+            key: self.key.clone(),
+            since: Some(self.added.clone()),
+            ..ItemOpened::new(
+                self.id.clone(),
+                ItemOpenedKind::Request,
+                owes,
+                waits,
+                self.text.clone(),
+            )
+        };
+        NewEvent::team(at, opened)
     }
 }
 
@@ -476,12 +491,14 @@ impl Owes {
         message: &DoorRef,
         answer: &str,
         at: &Ts,
-    ) -> Option<(Owe, Value)> {
+    ) -> Option<(Owe, NewEvent)> {
         let owe = self.team_ask(id)?;
-        let mut fields = closed(at, owe, "answered");
-        fields.insert("message".to_owned(), json!(message));
-        fields.insert("answer".to_owned(), json!(answer));
-        Some((owe.clone(), Value::Object(fields)))
+        let closed = ItemClosed {
+            message: Some(message.clone()),
+            answer: Some(answer.to_owned()),
+            ..ItemClosed::new(owe.id.clone(), ItemClosedReason::Answered)
+        };
+        Some((owe.clone(), NewEvent::team(at, closed)))
     }
 
     pub fn add(&self, adding: &Adding, places: &Places<'_>, at: &Ts) -> Result<Opened, Error> {
@@ -721,9 +738,9 @@ impl Owes {
         }
     }
 
-    pub fn done(&self, prefix: &str, by: List, at: &Ts) -> Result<(Owe, Value), Error> {
+    pub fn done(&self, prefix: &str, by: List, at: &Ts) -> Result<(Owe, NewEvent), Error> {
         let owe = self.matched(prefix, by)?;
-        Ok((owe.clone(), closing(at, owe, "done", None)))
+        Ok((owe.clone(), closing(at, owe, ItemClosedReason::Done, None)))
     }
 
     pub fn renew(
@@ -771,7 +788,7 @@ impl Owes {
         let note = format!("renewed as {} to {review}: {reason}", renewed.hex());
         Ok(Renewed {
             events: vec![
-                closing(at, owe, "superseded", Some(&note)),
+                closing(at, owe, ItemClosedReason::Superseded, Some(&note)),
                 renewed.opening(at),
             ],
             old: owe.clone(),
@@ -850,36 +867,23 @@ pub struct Adding {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
     pub owe: Owe,
-    pub event: Value,
+    pub event: NewEvent,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Renewed {
     pub old: Owe,
     pub owe: Owe,
-    pub events: Vec<Value>,
-}
-
-fn closed(at: &Ts, owe: &Owe, reason: &str) -> Map<String, Value> {
-    [
-        ("ts", json!(at.as_str())),
-        ("task", json!(TEAM_TASK)),
-        ("event", json!("item-closed")),
-        ("item", json!(owe.id.as_str())),
-        ("reason", json!(reason)),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), value))
-    .collect()
+    pub events: Vec<NewEvent>,
 }
 
 #[must_use]
-pub fn closing(at: &Ts, owe: &Owe, reason: &str, note: Option<&str>) -> Value {
-    let mut fields = closed(at, owe, reason);
-    if let Some(note) = note {
-        fields.insert("note".to_owned(), json!(note));
-    }
-    Value::Object(fields)
+pub fn closing(at: &Ts, owe: &Owe, reason: ItemClosedReason, note: Option<&str>) -> NewEvent {
+    let closed = ItemClosed {
+        note: note.map(str::to_owned),
+        ..ItemClosed::new(owe.id.clone(), reason)
+    };
+    NewEvent::team(at, closed)
 }
 
 fn task_of(item: &ItemId) -> Option<TaskId> {
