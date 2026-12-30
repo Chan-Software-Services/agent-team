@@ -43,8 +43,8 @@ A project with no CI keeps its own whole-suite run or `local_checks` until it mo
 
 ## Considered and rejected
 
-- Every test on every head, as before: a merge cost about 1,340 runner minutes, where one whole run costs about 160.
-- Only the test files that name a changed file, on a builder's branch: it saves 25% of the minutes where this saves 18%, but left out 3 of 35 past failures, and is a second rule to keep.
+- Every test on every head, as before: a merge cost about 1,350 runner minutes (`docs/proofs/ci-runner-minutes.md`), where one whole run costs about 160.
+- Only the test files that name a changed file, on a builder's branch: by the estimate made before this was built it saves 25% of the minutes where this saves 18%, which the proof then measured as 16.7%, but it left out 3 of 35 past failures, and is a second rule to keep.
 - A machine-checked proof of the rule: it would show that the rule does what it says, not that what it says is enough, and the trial commit runs everything whatever the rule left out.
 - Asking for names in the brief alone: the wording was there, and whole files still ran.
 - The bash suite on a GitHub macOS runner: Daniel allows one macOS job, the Rust check.
