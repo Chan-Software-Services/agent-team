@@ -378,8 +378,8 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
 @test "waiting-input: a pr logged on a pass's behalf is no builder's delivery" {
   opened T12
   launch T12 builder 5fcd3daf
-  # A second PR still to be reviewed keeps the task in-review after the pass on the first: of a task
-  # awaiting its merge the sweep reports only an open dialog.
+  # A second PR still to be reviewed keeps the task in-review after the pass on the first: of the
+  # workers of a task awaiting its merge the sweep reports only an open dialog.
   event T12 pr '{url: "https://github.com/owner/other/pull/6", head: "bbbbbbb"}'
   ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T12", event: "launch", role: "builder", session: "6a6a6a6a",
     worktree: "/w/2", toolkits: [], project: "other", branch: "feat/T12-work"}'
