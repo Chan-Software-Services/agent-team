@@ -93,7 +93,7 @@ fn block(body: &[&str]) -> Result<Memory, String> {
             "a memory may not be named {name}, which is its directory's index"
         ));
     }
-    if name.to_ascii_lowercase().starts_with(TOPIC) {
+    if is_topic_file(&name) {
         return Err(format!(
             "a memory may not be named {name}: a name starting with {TOPIC} is a topic note's"
         ));
@@ -850,7 +850,7 @@ impl Map {
                         ));
                         continue;
                     }
-                    if memory.to_ascii_lowercase().starts_with(TOPIC) {
+                    if is_topic_file(memory) {
                         refuse(format!(
                             "{memory} starts with {TOPIC}, which names a topic note, not a memory"
                         ));

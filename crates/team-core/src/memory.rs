@@ -1,11 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
-use team_model::error::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+use team_model::error::{Error, FileAction};
 use team_model::ids::{ProposalId, TaskId};
 use team_model::memory::revise::is_daniels;
 use team_platform::Platform;
+use team_platform::files::unavailable;
 
 pub use team_model::memory::*;
 
@@ -13,43 +16,74 @@ pub mod gather;
 
 pub const STAGED: &str = ".scratch/memory-filing";
 
-const TOPIC_MARK: char = '@';
-const REPLACE_MARK: char = '=';
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "place", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Place {
-    Index,
-    Topic(String),
-    Replace,
+    Index {},
+    Topic {
+        #[serde(deserialize_with = "topic_name")]
+        topic: String,
+    },
+    Replace {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        judged: Option<String>,
+    },
+}
+
+fn topic_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let topic = String::deserialize(deserializer)?;
+    if valid_name(&topic) {
+        Ok(topic)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "{topic:?} is no topic name"
+        )))
+    }
 }
 
 #[must_use]
-pub fn staged(proposal: &ProposalId, place: &Place) -> PathBuf {
-    let name = match place {
-        Place::Index => format!("{proposal}.md"),
-        Place::Topic(topic) => format!("{proposal}{TOPIC_MARK}{topic}.md"),
-        Place::Replace => format!("{proposal}{REPLACE_MARK}.md"),
-    };
-    Path::new(STAGED).join(name)
+pub fn staged(proposal: &ProposalId) -> PathBuf {
+    Path::new(STAGED).join(format!("{proposal}.md"))
 }
 
-fn judged_mark(proposal: &ProposalId) -> PathBuf {
-    Path::new(STAGED).join(format!("{proposal}{REPLACE_MARK}.mark"))
+fn record(proposal: &ProposalId) -> PathBuf {
+    Path::new(STAGED).join(format!("{proposal}.json"))
 }
 
-fn staged_name(file: &str) -> Option<(ProposalId, Place)> {
+enum OldName {
+    Topic(String),
+    Replace,
+    Mark,
+}
+
+fn old_name(file: &str) -> Option<(ProposalId, OldName)> {
+    if let Some(proposal) = file.strip_suffix("=.mark") {
+        return Some((ProposalId::new(proposal).ok()?, OldName::Mark));
+    }
     let stem = file.strip_suffix(".md")?;
-    if let Some(proposal) = stem.strip_suffix(REPLACE_MARK) {
-        return Some((ProposalId::new(proposal).ok()?, Place::Replace));
+    if let Some(proposal) = stem.strip_suffix('=') {
+        return Some((ProposalId::new(proposal).ok()?, OldName::Replace));
     }
-    match stem.split_once(TOPIC_MARK) {
-        Some((proposal, topic)) if valid_name(topic) => Some((
-            ProposalId::new(proposal).ok()?,
-            Place::Topic(topic.to_owned()),
-        )),
-        Some(_) => None,
-        None => Some((ProposalId::new(stem).ok()?, Place::Index)),
+    let (proposal, topic) = stem.split_once('@')?;
+    valid_name(topic).then_some(())?;
+    Some((
+        ProposalId::new(proposal).ok()?,
+        OldName::Topic(topic.to_owned()),
+    ))
+}
+
+fn line_in(listing: &Path, memory: &Memory) -> String {
+    if listing.ends_with(INDEX) {
+        index_line(memory)
+    } else {
+        topic_line(memory)
     }
+}
+
+fn remedy(proposal: &ProposalId) -> String {
+    format!(
+        "drop {proposal}, which removes its staged copy, and puts the index right unless the file there does not read as a memory of that name"
+    )
 }
 
 pub struct Filing<'a> {
@@ -81,45 +115,134 @@ impl Filing<'_> {
         proposal: &ProposalId,
         memory: &Memory,
         place: &Place,
-        judged: Option<&str>,
     ) -> Result<(), Error> {
         self.platform.create_dir_all(&self.home.join(STAGED))?;
-        self.platform.replace_atomically(
-            &self.home.join(staged(proposal, place)),
-            memory.text.as_bytes(),
-        )?;
-        match judged {
-            Some(judged) => self
-                .platform
-                .replace_atomically(&self.home.join(judged_mark(proposal)), judged.as_bytes()),
-            None => Ok(()),
-        }
+        self.write_record(proposal, place)?;
+        self.platform
+            .replace_atomically(&self.home.join(staged(proposal)), memory.text.as_bytes())
+    }
+
+    fn write_record(&self, proposal: &ProposalId, place: &Place) -> Result<(), Error> {
+        let path = record(proposal);
+        let written = serde_json::to_string(place)
+            .map_err(|error| refused(format!("{}: {error}", path.display())))?;
+        self.platform
+            .replace_atomically(&self.home.join(path), written.as_bytes())
+    }
+
+    fn placed(&self, proposal: &ProposalId) -> Result<Place, Error> {
+        let path = record(proposal);
+        let written = self.text(&path)?.unwrap_or_default();
+        serde_json::from_str(&written).map_err(|error| {
+            refused(format!(
+                "{} does not read as the record of a staged memory ({error}): {}",
+                path.display(),
+                remedy(proposal)
+            ))
+        })
     }
 
     pub fn unstage(&self, proposal: &ProposalId) -> Result<(), Error> {
-        for staged in [judged_mark(proposal)]
-            .into_iter()
-            .chain(self.staged_of(proposal)?)
-        {
-            let path = self.home.join(staged);
-            if self.platform.file_state(&path)?.is_some() {
-                self.platform.remove(&path)?;
-            }
+        self.discard(&staged(proposal))?;
+        self.discard(&record(proposal))
+    }
+
+    fn discard(&self, path: &Path) -> Result<(), Error> {
+        let path = self.home.join(path);
+        if self.platform.file_state(&path)?.is_some() {
+            self.platform.remove(&path)?;
         }
         Ok(())
     }
 
-    fn staged_of(&self, proposal: &ProposalId) -> Result<Vec<PathBuf>, Error> {
+    fn staged_files(&self) -> Result<Vec<String>, Error> {
         Ok(self
             .platform
             .files_in(&self.home.join(STAGED))?
             .iter()
-            .filter_map(|path| {
-                let file = path.file_name()?;
-                let (found, _) = staged_name(file.to_str()?)?;
-                (found == *proposal).then(|| Path::new(STAGED).join(file))
+            .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+            .collect())
+    }
+
+    pub fn staged_proposals(&self) -> Result<BTreeSet<ProposalId>, Error> {
+        Ok(self
+            .staged_files()?
+            .iter()
+            .filter_map(|file| {
+                let stem = file
+                    .strip_suffix(".md")
+                    .or_else(|| file.strip_suffix(".json"))?;
+                ProposalId::new(stem).ok()
             })
             .collect())
+    }
+
+    pub fn turn(&self, only: Option<&ProposalId>) -> Result<BTreeMap<ProposalId, Error>, Error> {
+        let mut found: BTreeMap<ProposalId, Vec<(String, OldName)>> = self
+            .staged_proposals()?
+            .into_iter()
+            .map(|proposal| (proposal, Vec::new()))
+            .collect();
+        for file in self.staged_files()? {
+            if let Some((proposal, old)) = old_name(&file) {
+                found.entry(proposal).or_default().push((file, old));
+            }
+        }
+        Ok(found
+            .into_iter()
+            .filter(|(proposal, _)| only.is_none_or(|only| only == proposal))
+            .filter_map(|(proposal, old)| {
+                let why = self.turned(&proposal, old).err()?;
+                Some((proposal, why))
+            })
+            .collect())
+    }
+
+    fn turned(&self, proposal: &ProposalId, old: Vec<(String, OldName)>) -> Result<(), Error> {
+        let mark = Path::new(STAGED).join(format!("{proposal}=.mark"));
+        for (file, name) in old {
+            let place = match name {
+                OldName::Topic(topic) => Place::Topic { topic },
+                OldName::Replace => Place::Replace {
+                    judged: self.text(&mark)?,
+                },
+                OldName::Mark => continue,
+            };
+            let copy = self.home.join(STAGED).join(file);
+            let Some(text) = self.platform.read(&copy)? else {
+                continue;
+            };
+            self.write_record(proposal, &place)?;
+            self.platform
+                .replace_atomically(&self.home.join(staged(proposal)), &text)?;
+            self.platform.remove(&copy)?;
+        }
+        self.discard(&mark)?;
+        if self
+            .platform
+            .file_state(&self.home.join(staged(proposal)))?
+            .is_some()
+            && self
+                .platform
+                .file_state(&self.home.join(record(proposal)))?
+                .is_none()
+        {
+            self.write_record(proposal, &Place::Index {})?;
+        }
+        Ok(())
+    }
+
+    pub fn no_old_copy(&self, proposal: &ProposalId) -> Result<(), Error> {
+        if self
+            .staged_files()?
+            .iter()
+            .any(|file| old_name(file).is_some_and(|(of, _)| of == *proposal))
+        {
+            return Err(refused(format!(
+                "{STAGED} holds a copy of {proposal} under an old name: nothing of it is filed until a start of teamd has turned it, whose log names why one could not be"
+            )));
+        }
+        Ok(())
     }
 
     pub fn topics(&self, project: &str) -> Result<Vec<String>, Error> {
@@ -160,35 +283,33 @@ impl Filing<'_> {
         &self,
         proposal: &ProposalId,
         project: &str,
-        place: &Place,
-    ) -> Result<Option<(Memory, PathBuf)>, Error> {
-        let Some(text) = self.text(&staged(proposal, place))? else {
+    ) -> Result<Option<(Memory, Place, PathBuf)>, Error> {
+        self.no_old_copy(proposal)?;
+        let Some(text) = self.text(&staged(proposal))? else {
             return Ok(None);
         };
+        let place = self.placed(proposal)?;
         let memory = read(&text)?;
         let filed = file(project, &memory.name)?;
-        match place {
-            Place::Index => self.untaken(proposal, &filed, &memory)?,
-            Place::Topic(topic) => {
+        match &place {
+            Place::Index {} => self.untaken(proposal, &filed, &memory)?,
+            Place::Topic { topic } => {
                 self.untaken(proposal, &filed, &memory)?;
                 self.note(proposal, project, topic, &memory)?;
             }
-            Place::Replace => self.unovertaken(proposal, &filed, &memory)?,
+            Place::Replace { judged } => {
+                self.unovertaken(proposal, &filed, &memory, judged.as_deref())?;
+            }
         }
-        Ok(Some((memory, filed)))
+        Ok(Some((memory, place, filed)))
     }
 
-    pub fn finish(
-        &self,
-        proposal: &ProposalId,
-        project: &str,
-        place: &Place,
-    ) -> Result<Option<PathBuf>, Error> {
-        let Some((memory, filed)) = self.ready(proposal, project, place)? else {
+    pub fn finish(&self, proposal: &ProposalId, project: &str) -> Result<Option<PathBuf>, Error> {
+        let Some((memory, place, filed)) = self.ready(proposal, project)? else {
             return Ok(None);
         };
-        match place {
-            Place::Index => {
+        match &place {
+            Place::Index {} => {
                 let path = index(project)?;
                 let there = self.text(&path)?;
                 let wanted = indexed(there.as_deref(), &memory);
@@ -196,11 +317,11 @@ impl Filing<'_> {
                     .create_dir_all(&self.home.join(directory(project)?))?;
                 self.listed(&path, there.as_deref(), &wanted)?;
             }
-            Place::Topic(topic) => {
+            Place::Topic { topic } => {
                 let (path, there, wanted) = self.note(proposal, project, topic, &memory)?;
                 self.listed(&path, Some(&there), &wanted)?;
             }
-            Place::Replace => self.relist(project, &memory.name, &memory)?,
+            Place::Replace { .. } => self.relist(project, &memory.name, &memory)?,
         }
         self.platform
             .replace_atomically(&self.home.join(&filed), memory.text.as_bytes())?;
@@ -231,6 +352,7 @@ impl Filing<'_> {
         proposal: &ProposalId,
         filed: &Path,
         memory: &Memory,
+        judged: Option<&str>,
     ) -> Result<(), Error> {
         let held = self.text(filed)?;
         if held.as_ref() == Some(&memory.text) {
@@ -240,7 +362,6 @@ impl Filing<'_> {
             None => "is gone".to_owned(),
             Some(held) if is_daniels(held) => "is a memory of Daniel's word".to_owned(),
             Some(held) => {
-                let judged = self.text(&judged_mark(proposal))?;
                 if judged.is_some_and(|judged| judged.trim() == mark(Some(held))) {
                     return Ok(());
                 }
@@ -248,30 +369,18 @@ impl Filing<'_> {
             }
         };
         Err(refused(format!(
-            "{} {why}: read both, and drop {proposal}, which removes its staged copy alone",
-            filed.display()
+            "{} {why}: read both, and {}",
+            filed.display(),
+            remedy(proposal)
         )))
-    }
-
-    pub fn waits(&self, proposal: &ProposalId, project: &str, name: &str) -> Result<bool, Error> {
-        let Some((_, place)) = self.left()?.into_iter().find(|(left, _)| left == proposal) else {
-            return Ok(false);
-        };
-        let own = self.text(&staged(proposal, &place))?;
-        let Some(held) = self.text(&file(project, name)?)? else {
-            return Ok(match place {
-                Place::Replace => true,
-                Place::Index | Place::Topic(_) => false,
-            });
-        };
-        Ok(own.as_ref() != Some(&held))
     }
 
     fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
         if self.text(filed)?.is_some_and(|there| there != memory.text) {
             return Err(refused(format!(
-                "{} is there already: read both, and drop {proposal}, which removes its staged copy alone",
-                filed.display()
+                "{} is there already: read both, and {}",
+                filed.display(),
+                remedy(proposal)
             )));
         }
         Ok(())
@@ -285,13 +394,32 @@ impl Filing<'_> {
             .replace_atomically(&self.home.join(path), wanted.as_bytes())
     }
 
-    pub fn left(&self) -> Result<Vec<(ProposalId, Place)>, Error> {
-        Ok(self
-            .platform
-            .files_in(&self.home.join(STAGED))?
-            .iter()
-            .filter_map(|path| staged_name(path.file_name()?.to_str()?))
-            .collect())
+    pub fn put_right(&self, project: &str, dropped: &str) -> Result<(), Error> {
+        let Ok(dropped) = read(dropped) else {
+            return Ok(());
+        };
+        let name = &dropped.name;
+        let Some(held) = self.text(&file(project, name)?)? else {
+            return self.unlist(project, name);
+        };
+        let Ok(held) = read(&held) else {
+            return Ok(());
+        };
+        if held.name != *name {
+            return Ok(());
+        }
+        for listing in self.listings(project)? {
+            let Some(there) = self.text(&listing)? else {
+                continue;
+            };
+            let wanted = replaced(
+                &there,
+                &line_in(&listing, &dropped),
+                &line_in(&listing, &held),
+            );
+            self.listed(&listing, Some(&there), &wanted)?;
+        }
+        Ok(())
     }
 
     fn listings(&self, project: &str) -> Result<Vec<PathBuf>, Error> {
@@ -359,11 +487,7 @@ impl Filing<'_> {
             let Some(there) = self.text(&listing)? else {
                 continue;
             };
-            let line = if listing.ends_with(INDEX) {
-                index_line(memory)
-            } else {
-                topic_line(memory)
-            };
+            let line = line_in(&listing, memory);
             self.listed(&listing, Some(&there), &relisted(&there, name, &line))?;
         }
         Ok(())
@@ -453,6 +577,29 @@ fn relisted(text: &str, name: &str, line: &str) -> String {
         .collect()
 }
 
+fn replaced(text: &str, dropped: &str, right: &str) -> String {
+    if dropped == right {
+        return text.to_owned();
+    }
+    let mut listed = text.lines().any(|line| line == right);
+    text.split_inclusive('\n')
+        .filter_map(|there| {
+            let line = there.trim_end_matches(['\r', '\n']);
+            if line != dropped {
+                return Some(there.to_owned());
+            }
+            if listed {
+                return None;
+            }
+            listed = true;
+            Some(format!(
+                "{right}{}",
+                there.get(line.len()..).unwrap_or_default()
+            ))
+        })
+        .collect()
+}
+
 fn noted(path: &Path, text: &str, memory: &Memory) -> Result<String, Error> {
     let name = path.display().to_string();
     let note = read_topic(&name, text).map_err(refused)?;
@@ -486,20 +633,21 @@ pub fn indexed_projects(platform: &dyn Platform, home: &Path) -> Result<Vec<Stri
 
 pub fn has_index(platform: &dyn Platform, home: &Path, project: &str) -> Result<bool, Error> {
     let directory = home.join(directory(project)?);
+    platform.file_state(&directory)?;
     let index = directory.join(INDEX);
-    if platform.file_state(&index)?.is_some() {
-        return Ok(true);
+    if platform.file_state(&index)?.is_none() {
+        return Ok(false);
     }
-    refuse_dead_link(platform, &directory)?;
-    refuse_dead_link(platform, &index)?;
-    Ok(false)
-}
-
-fn refuse_dead_link(platform: &dyn Platform, path: &Path) -> Result<(), Error> {
-    if platform.file_state(path)?.is_none() {
-        platform.directories_in(path)?;
+    if !platform.files_in(&directory)?.contains(&index) {
+        return Err(unavailable(
+            FileAction::Read,
+            &index,
+            &io::Error::other(
+                "it is no plain file, so the memories are not checked: put a plain file there",
+            ),
+        ));
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn read_directory(
@@ -508,7 +656,7 @@ pub fn read_directory(
     project: &str,
 ) -> Result<Directory, Error> {
     let path = home.join(directory(project)?);
-    refuse_dead_link(platform, &path)?;
+    platform.file_state(&path)?;
     let mut files = Vec::new();
     for path in platform.files_in(&path)? {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
