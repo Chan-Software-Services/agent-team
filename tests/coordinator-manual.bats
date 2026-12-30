@@ -19,6 +19,11 @@ triggered_skills() {
   grep -oE '`[a-z]+(-[a-z]+)*` skill' "$manual" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u
 }
 
+# A skill's steps, each "<n>. **<name>.**" line's name, comma joined.
+skill_steps() { # <skill file>
+  grep -oE "^[0-9]+\. \*\*[A-Za-z' ]+\.\*\*" "$1" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,
+}
+
 # A role file's lines under its "## <heading>", up to the next heading, blank lines dropped.
 section() {
   awk -v h="## $2" '$0 == h { on = 1; next } /^## / { on = 0 } on && NF' "$REPO_ROOT/roles/$1.md"
@@ -67,7 +72,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone; it came down when the merge words went (T1093).
-manual_bytes=29198
+manual_bytes=29194
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -221,11 +226,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, memory-review, optimize, queue-audit, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, guide, handoff, level, memory-review, optimize, queue-audit, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause guide handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
+    "architecture-review design-pause guide handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the
     # plugin's.
@@ -681,7 +686,7 @@ $WORKER_INSTRUCTIONS"
 
 @test "the handoff skill holds the procedure in order: check, post, STOW and wait, run, post, retire" {
   local skill=$plugin/skills/handoff/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Check,Stow yourself,Post,STOW the workers,Run,Post the final message,Retire"
   grep -qF '`team-handoff --check`' "$skill"
   grep -qF 'First run `team-stow --all --begin --cause handoff`, which logs each open task'"'"'s `stowing`; then send `T<n> STOW` to each live worker' "$skill"
@@ -747,7 +752,7 @@ $WORKER_INSTRUCTIONS"
 
 @test "the resume skill holds the procedure in order: read, catch up on Discord, relaunch, log, post, clean up" {
   local skill=$plugin/skills/resume/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Read,Catch up on Discord,Relaunch,Log,Post,Clean up"
   grep -qF 'Read the report and run `team-snapshot`.' "$skill"
   grep -qF 'Messages sent while no coordinator listened are never delivered to you, only readable.' "$skill"
@@ -1224,9 +1229,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
 
 @test "the architecture-review skill holds its steps in order: open, brief and launch, relay, answer, act, close" {
   local skill=$plugin/skills/architecture-review/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Open,Brief and launch,Relay,Answer,Act,Close"
-  grep -qF 'an architecture review is due: the `architecture-review` skill' "$manual"
+  grep -qF '`team-sweep` names an architecture review: the `architecture-review` skill' "$manual"
   grep -qF '`~/agent-team/bin/lib/architecture status`' "$skill"
   grep -qF '`team-open agent-team architecture research architecture-<YYYY-MM-DD> "Architecture review <YYYY-MM-DD>"`' "$skill"
   grep -qF '`team-brief T<n> architecture`' "$skill"
@@ -1331,9 +1336,9 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
 
 @test "the memory-review skill holds its steps in order: open, brief and launch, apply, ask, standing text, close" {
   local skill=$plugin/skills/memory-review/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Open,Brief and launch,Apply,Ask,Standing text,Close"
-  grep -qF '; a memory review is due: the `memory-review` skill.' "$manual"
+  grep -qF '; a memory review: the `memory-review` skill;' "$manual"
   # The retro skill runs team-retro status itself, so the manual names the script alone.
   if grep -nF 'team-retro status' "$manual"; then return 1; fi
   assert_contains "$(memory_step 2)" "Run \`team-brief T<n> memory-review --set-file list=<file>\`, then \`team-worker T<n> planner <worktree> -- \"Read your brief at <path>\"\`"
@@ -1416,7 +1421,7 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
 
 @test "the visual-pass skill holds its steps in order: decide, open, launch, relay, answer, close" {
   local skill=$plugin/skills/visual-pass/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Decide,Open,Launch,Relay,Answer,Close"
   grep -qF '; Daniel asks for a visual pass or names a coming Conventioner release: the `visual-pass` skill' "$manual"
 }
@@ -1625,7 +1630,7 @@ skill_step() { # <skill> <n>
   "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
   "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'
-  grep -qF '; a queue review is due: the `queue-review` skill; a queue audit: the `queue-audit` skill;' "$manual"
+  grep -qF '; a queue review: the `queue-review` skill; a queue audit: the `queue-audit` skill;' "$manual"
   # The command the skill runs is a form team queue has, and the old one is gone.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   run "$REPO_ROOT/bin/team" queue waits --help
@@ -1653,7 +1658,7 @@ skill_step() { # <skill> <n>
 
 @test "the queue-audit skill holds its steps in order: open, brief and launch, check, fix, ask, close, each command a form its script takes" {
   local skill=$plugin/skills/queue-audit/SKILL.md steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(skill_steps "$skill")
   assert_equal "$steps" "Open,Brief and launch,Check,Fix,Ask,Close"
   grep -qF 'Run `team queue audit`.' "$skill"
   grep -qF '`team-open agent-team queue-audit research queue-audit-<YYYY-MM-DD> "Queue audit <YYYY-MM-DD>"`' "$skill"
@@ -1787,4 +1792,68 @@ skill_step() { # <skill> <n>
   grep -qxF '  Tell the planner, in that file, to write the rewritten plan to `.scratch/task/plan.md` in its worktree, never to the team-home `tasks/T<n>/plan.md`, which its `scratch-only-edits` hook refuses it.' <<<"$redesign"
   grep -qxF -- '- Once the planner'"'"'s `done` report has gone through `team-next`, copy its draft, `.scratch/task/plan.md` in its worktree, into `tasks/T<n>/plan.md`, then take the plan to approval as step 3 of the manual says, put to Daniel whatever the task'"'"'s path.' <<<"$redesign"
   grep -qxF '  When this brief asks you to write or rewrite that plan, write your draft to `{{task_dir}}/plan.md`, never to the file above, which is the coordinator'"'"'s to change, and name the draft after the spec in your DONE.' "$REPO_ROOT/templates/briefs/planner-feature.md"
+}
+
+# T301: the guide, from Daniel's ask to the link posted.
+
+@test "the guide skill holds the spec's eight steps in order, and the manual triggers it on Daniel's ask" {
+  local skill=$plugin/skills/guide/SKILL.md steps
+  steps=$(skill_steps "$skill")
+  assert_equal "$steps" "Decide,Check the week,Open,Launch,When Fable's week runs out part way,Review,Before the first edition merges,Close"
+  grep -qF '; Daniel asks for the guide: the `guide` skill.' "$manual"
+}
+
+@test "the guide skill opens an edition on Daniel's words alone, the first on Fable and a later one on Opus, and on no schedule" {
+  local decide
+  decide=$(skill_step guide 1)
+  assert_contains "$decide" "Daniel's words alone open an edition; no schedule and no sweep does."
+  assert_contains "$decide" 'answer with the link'
+  assert_contains "$decide" "With an edition's task open, the ask joins it."
+  assert_contains "$decide" "The first edition is on Fable, by Daniel's word of 2026-12-28."
+  assert_contains "$decide" 'A later one is on Opus, unless their words name Fable'
+  assert_contains "$decide" 'https://chan-software-services.github.io/agent-team/'
+  # The list in a checkout nobody has pulled is an older one.
+  assert_contains "$decide" '`git show origin/dev:docs/guide/index.html`'
+  run -1 grep -niE 'every monday|weekly|is due' "$plugin/skills/guide/SKILL.md"
+  run -1 grep -nE 'Haiku|--model (sonnet|haiku)' "$plugin/skills/guide/SKILL.md"
+}
+
+@test "the guide skill checks both weeks before an edition on Fable, waits out a week run out part way, and asks Daniel of a spent share" {
+  local wait launch
+  assert_contains "$(skill_step guide 2)" "Fable's week at 60% or less and of the whole week at 65% or less"
+  assert_contains "$(skill_step guide 2)" 'Otherwise tell Daniel when that week resets, and open it then.'
+  assert_contains "$(skill_step guide 3)" '`team-open --builder-model <fable or opus> agent-team small docs guide-<date> "The guide, edition of <date>"`'
+  launch=$(skill_step guide 4)
+  assert_contains "$launch" '`team-brief T<n> guide --set edition=<date> --set edition_model=<Fable or Opus> --set previous=<the newest edition'"'"'s date, or none>`'
+  assert_contains "$launch" '`team-worker T<n> builder <worktree> --toolkit browser --toolkit spec-review -- "Read your brief at <path>"`'
+  wait=$(skill_step guide 5)
+  assert_contains "$wait" "waits for that week's reset, as the \`recover-worker\` skill"
+  assert_contains "$wait" 'There is no ask to Daniel for that'
+  assert_contains "$wait" 'No other model finishes the first edition unless Daniel says so.'
+  assert_contains "$wait" 'ask Daniel: go on with Fable to a higher number of points, which the answer to the builder names, or finish the chapters left on Opus'
+  # A brief that still says Fable would have the Opus builder report the spent share again.
+  assert_contains "$wait" '`team-brief T<n> guide --force --set edition=<date> --set edition_model=Opus --set previous=<as before>`'
+  assert_contains "$wait" 'launch the builder with `--model opus`'
+}
+
+@test "the guide skill's checks file reads the pages against the edition's commit, and Pages is on before the first merge and the link opened before it is posted" {
+  local review pages close
+  review=$(skill_step guide 6)
+  assert_contains "$review" '`team guide check <date> --root <the checkout under review>`'
+  assert_contains "$review" 'claims-<NN>.md'
+  assert_contains "$review" "every statement of the chapters on guards and on Daniel's words against its cited lines, and ten statements of each other chapter"
+  assert_contains "$review" 'more than one wrong statement in a chapter means the whole chapter is read'
+  assert_contains "$review" 'Compare every picture with the lines its caption cites: each box, arrow and label.'
+  assert_contains "$review" 'Take 20 parts from the parts table'
+  assert_contains "$review" 'more than three mean every part of those chapters is looked at'
+  assert_contains "$review" '`git show <commit>:<path>`'
+  assert_contains "$review" '`git diff --no-index docs/guide/<previous> docs/guide/<date>`'
+  run -1 grep -E 'Fable|Opus|Sonnet' <<<"$review"
+  pages=$(skill_step guide 7)
+  assert_contains "$pages" 'Once its review has passed and not earlier, since an open ask refuses every launch on the task'
+  assert_contains "$pages" 'Source "GitHub Actions"'
+  close=$(skill_step guide 8)
+  assert_contains "$close" "open the edition's address and see it answer, then post"
+  assert_contains "$close" 'three lines on what is new'
+  assert_contains "$close" 'build-notes/share.md'
 }
