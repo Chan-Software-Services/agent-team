@@ -793,7 +793,7 @@ impl<'text> ShellReader<'text> {
 
     fn unread_heredoc_word(&self, at: usize) -> String {
         self.lost(
-            "a here-document's word with `${`, `$(`, a backtick or a `$'` escape",
+            "a here-document's word with a `${ }` that holds a blank or an operator, a `$(`, a backtick or a `$'` escape",
             at,
             "is a form it does not read",
         )
@@ -1449,20 +1449,20 @@ mod tests {
             ),
             (
                 "x=$(cat <<$(a b))\n# c\n",
-                "a here-document's word with `${`, `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
+                "a here-document's word with a `${ }` that holds a blank or an operator, a `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
             ),
             (
                 "cat <<${x y}\n",
-                "a here-document's word with `${`, `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
+                "a here-document's word with a `${ }` that holds a blank or an operator, a `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
             ),
             (
                 ":\ncat <<`a b`\n",
-                "a here-document's word with `${`, `$(`, a backtick or a `$'` escape on line 2 is a form it does not read",
+                "a here-document's word with a `${ }` that holds a blank or an operator, a `$(`, a backtick or a `$'` escape on line 2 is a form it does not read",
             ),
             ("a=([ x)\n", "a `[` on line 1 has no end"),
             (
                 "cat <<$'E\\tF'\n# b\nE\\tF\n# a\n",
-                "a here-document's word with `${`, `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
+                "a here-document's word with a `${ }` that holds a blank or an operator, a `$(`, a backtick or a `$'` escape on line 1 is a form it does not read",
             ),
         ];
 

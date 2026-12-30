@@ -111,7 +111,7 @@ words after the directive on its line included.
 In any language a file with @generated or DO NOT EDIT in a comment of its first five lines is
 skipped.
 A file that cannot be read fails the check by name, a shell file with a quote, a parenthesis, a
-here-document or a case left open among them.
+here-document outside a substitution or a case left open among them.
 Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,
 a ${ } that holds a blank or an operator or a $' ' that holds a backslash, and a here-document in
 backticks ended by the closing backtick. Rewrite the line it names, or name the file in exclude.";
