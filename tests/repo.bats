@@ -7035,14 +7035,20 @@ LIMITS
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
 # the registry fixture or bats, and an expression that begins with at least 6 literal characters
 # and holds no |, so no alternation widens it past that beginning, and none is a name another
-# program makes: mktemp's default, systemd's, Claude Code's or pytest's. Says the first line it
-# refuses on stderr and fails: leftovers_hold <file>
+# program makes: mktemp's default, systemd's, Claude Code's, pytest's, Node's, a browser's or
+# Go's. The three lines sops/tmp.md argues for, a tool's own name each, are excepted as written.
+# Says the first line it refuses on stderr and fails: leftovers_hold <file>
 leftovers_hold() {
   local file=$1 names line maker expression name count=0
   names=$(sed -n 's/^\[\([a-z0-9-]*\)\]$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
   while IFS= read -r line; do
     [[ -n $line && $line != '#'* ]] || continue
     count=$((count + 1))
+    case $line in
+      'go go-build[0-9]+') continue ;;
+      'node-gyp node-gyp-tmp-[A-Za-z0-9]{6}') continue ;;
+      'puppeteer puppeteer_dev_chrome_profile-[A-Za-z0-9]{6}') continue ;;
+    esac
     [[ $line =~ ^([a-z0-9-]+)\ ([^[:space:]]+)$ ]] || { echo "bin/lib/tmp-leftovers: '$line' is not <maker> <expression>" >&2; return 1; }
     maker=${BASH_REMATCH[1]} expression=${BASH_REMATCH[2]}
     [[ $maker == bats ]] || grep -Fxq -- "$maker" <<<"$names" ||
@@ -7051,7 +7057,9 @@ leftovers_hold() {
       { echo "bin/lib/tmp-leftovers: '$expression' does not begin with 6 literal characters" >&2; return 1; }
     [[ $expression != *'|'* ]] ||
       { echo "bin/lib/tmp-leftovers: '$expression' holds a |, which would widen the names it removes" >&2; return 1; }
-    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user; do
+    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user node-compile-cache \
+      node-gyp-tmp-AbC123 playwright-transform-cache-1000 playwright_chromiumdev_profile-AbC123 \
+      puppeteer_dev_chrome_profile-AbC123 go-build123456789; do
       if [[ $name =~ ^($expression)$ ]]; then
         echo "bin/lib/tmp-leftovers: '$expression' matches $name, which is not the team's" >&2
         return 1
@@ -7063,6 +7071,16 @@ leftovers_hold() {
 
 @test "every line of bin/lib/tmp-leftovers is a maker and an expression that begins with 6 literal characters, holds no | and matches no other program's name" {
   leftovers_hold "$REPO_ROOT/bin/lib/tmp-leftovers"
+}
+
+@test "the leftovers' check refuses a line for a tool's own name other than the three excepted" {
+  local line
+  for line in 'agent-team node-compile-cache' 'agent-team go-build[0-9]+' 'conventioner puppeteer_dev_chrome_profile-.*'; do
+    { cat "$REPO_ROOT/bin/lib/tmp-leftovers"; echo "$line"; } >"$BATS_TEST_TMPDIR/tmp-leftovers"
+    run leftovers_hold "$BATS_TEST_TMPDIR/tmp-leftovers"
+    assert_equal "$status" 1
+    [[ $output == *"matches "*", which is not the team's" ]]
+  done
 }
 
 @test "the leftovers' check refuses a line whose expression widens itself with an alternation" {
