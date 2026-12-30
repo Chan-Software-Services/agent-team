@@ -13,9 +13,10 @@
 // against "production" as a user that may write; spies of both first on the server's PATH prove
 // the server never starts either.
 // Every backups folder lives under agent-team-tests/ in the cache folder, $XDG_CACHE_HOME when that
-// is an absolute path, else ~/.cache, and is removed when the file exits. A write-confined session
-// sets the variable, since it cannot write ~/.cache. A dump of real data is never kept in a temporary
-// directory or a git checkout, so the file stops before it makes a folder the server's rule refuses.
+// is an absolute path, else ~/.cache, and is removed when the file exits. A planner's or reviewer's
+// session sets the variable, since it cannot write ~/.cache itself. A dump of real data is never kept
+// in a temporary directory or a git checkout, so the file stops before it makes a folder the server's
+// rule refuses.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -64,7 +65,7 @@ if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: inst
 if (existsSync(join(toolsDir, "op"))) throw new Error(`a real op is beside mongodump, in ${toolsDir}`);
 const mongodumpVersion = /^mongodump version: (\S+)$/m.exec(execFileSync(join(toolsDir, "mongodump"), ["--version"], { encoding: "utf8" }))[1];
 
-// Every backups folder and test HOME lives here.
+// Every backups folder and every HOME newHome() makes lives here.
 const cacheHome = isAbsolute(process.env.XDG_CACHE_HOME ?? "") ? process.env.XDG_CACHE_HOME : join(homedir(), ".cache");
 const testRoot = join(cacheHome, "agent-team-tests", `prod-mongo-${randomBytes(6).toString("hex")}`);
 const refusal = destinationRefusal(testRoot, rootContext(testRoot));
