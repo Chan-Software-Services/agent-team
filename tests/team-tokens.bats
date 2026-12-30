@@ -1022,7 +1022,8 @@ compaction_fixture() {
   assert_contains "$output" "| Worker \$w per ticket done, over the tasks that logged one | 3.4 |"
   assert_contains "$output" "| Builder \$w per ticket done, over the tasks that logged one | 1.9 |"
   assert_contains "$output" "| Tasks with no ticket done in the window, in neither per-ticket figure | 1 task: worker \$w 0.40, builder \$w 0.40 |"
-  # From after T1's ticket was done, no task in the window logged one: T1 is left out too.
+  # From after T1's ticket was done, no complete task logged one (T2 did, but has a launch with no
+  # replies): T1 is left out too.
   report_json --since 2026-10-20T11:05Z
   assert_equal "$(q '.outcomes | [.measures.worker_w_per_ticket, .measures.builder_w_per_ticket, .complete_tasks.without_ticket_done]')" \
     '[null,null,{"count":1,"worker_w":1.25,"builder_w":0.5}]'
