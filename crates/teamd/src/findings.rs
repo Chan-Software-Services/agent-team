@@ -3,19 +3,22 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
-    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsLookNumbers, FindingsLookQuery,
+    FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, QueueLook,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::numbers::{self, Numbers};
+use team_core::queue::{self, Look};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{FindingFate, ProposalDropped};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
+use team_model::registry::{Project, Triage};
 use team_platform::Platform;
 use tokio::sync::oneshot;
 
@@ -33,6 +36,7 @@ pub enum Change {
         proposal: Option<ProposalId>,
     },
     List,
+    Look(String),
     Numbers {
         project: String,
         since: Ts,
@@ -49,6 +53,7 @@ pub enum Changed {
     },
     Triaged(String),
     Listed(Vec<FindingListed>),
+    Looked(Box<Look>),
     Numbered {
         until: Ts,
         numbers: Box<Numbers>,
@@ -93,6 +98,7 @@ pub async fn record(
         }),
         Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -119,6 +125,7 @@ pub async fn triage(
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
         Changed::Recorded { .. }
         | Changed::Listed(_)
+        | Changed::Looked(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -130,7 +137,39 @@ pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Numbered { .. }
+        | Changed::Looked(_)
         | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn look(shared: Arc<Shared>, query: FindingsLookQuery) -> Result<QueueLook, Error> {
+    let registry = posts::registry(&shared).await?.map_err(refused)?;
+    let project = registry
+        .project(&query.project)
+        .map_err(|reason| refused(reason.to_string()))?;
+    match project.triage() {
+        Triage::Notes => {}
+        Triage::Architecture | Triage::Nobody => {
+            return Err(refused(no_look(&query.project, project)));
+        }
+    }
+    match run(&shared, Change::Look(query.project.clone())).await? {
+        Changed::Looked(look) => Ok(crate::queue::look_of(&query.project, &look)),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+fn no_look(name: &str, project: &Project) -> String {
+    if project.notes_look {
+        format!(
+            "{name} sets design_watch beside notes_look, so its notes go to the architecture review and it has no notes look"
+        )
+    } else {
+        format!("{name} does not set notes_look")
     }
 }
 
@@ -154,6 +193,7 @@ pub async fn numbers(
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked(_)
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
@@ -181,6 +221,17 @@ fn numbered(query: FindingsNumbersQuery, until: &Ts, found: &Numbers) -> Finding
         notes_left_by_their_reviews: found.own_left,
         tasks_merged: found.merged,
         reviews: found.reviews,
+        looks: found
+            .looks
+            .iter()
+            .map(|look| FindingsLookNumbers {
+                task: look.task.to_string(),
+                opened: look.opened.to_string(),
+                causes: look.causes,
+                tasks_opened: look.tasks,
+                notes_left: look.left,
+            })
+            .collect(),
     }
 }
 
@@ -198,6 +249,7 @@ pub async fn beat(shared: Arc<Shared>) {
             Changed::Recorded { .. }
             | Changed::Triaged(_)
             | Changed::Listed(_)
+            | Changed::Looked(_)
             | Changed::Numbered { .. },
         ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
@@ -268,6 +320,10 @@ pub fn changed(
             }))
         }
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
+        Change::Look(project) => Ok(Changed::Looked(Box::new(queue::look(
+            writer.replay(),
+            &project,
+        )))),
         Change::Numbers {
             project,
             since,

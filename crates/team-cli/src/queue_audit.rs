@@ -23,11 +23,11 @@ pub struct Said {
     pub line: String,
 }
 
-fn opened(audit: &QueueAudit) -> Option<Timestamp> {
+pub(crate) fn opened(audit: &QueueAudit) -> Option<Timestamp> {
     audit.opened.parse().ok()
 }
 
-fn running(audit: &QueueAudit) -> bool {
+pub(crate) fn running(audit: &QueueAudit) -> bool {
     audit.stage != Stage::Closed.name() && audit.stage != Stage::WaitsOnDaniel.name()
 }
 

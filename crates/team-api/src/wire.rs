@@ -1170,6 +1170,15 @@ pub struct QueueAudit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueLook {
+    pub project: String,
+    pub looks: Vec<QueueAudit>,
+    pub waiting: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1185,6 +1194,8 @@ pub struct QueueAnswer {
     pub roots: Vec<QueueRoot>,
     #[serde(default)]
     pub audits: Vec<QueueAudit>,
+    #[serde(default)]
+    pub looks: Vec<QueueLook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -1345,6 +1356,27 @@ pub struct FindingsListAnswer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookQuery {
+    pub project: String,
+}
+
+impl FindingsLookQuery {
+    #[must_use]
+    pub fn to_query(&self) -> String {
+        format!("?project={}", self.project)
+    }
+
+    pub fn parse(query: Option<&str>) -> Result<FindingsLookQuery, String> {
+        match query.unwrap_or("").split_once('=') {
+            Some(("project", name)) if valid_name(name) => Ok(FindingsLookQuery {
+                project: name.to_owned(),
+            }),
+            Some(_) | None => Err("findings look takes a project= and no more".to_owned()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsNumbersQuery {
     pub project: String,
     pub since: String,
@@ -1415,6 +1447,17 @@ pub struct FindingsNumbersAnswer {
     pub notes_left_by_their_reviews: usize,
     pub tasks_merged: usize,
     pub reviews: usize,
+    #[serde(default)]
+    pub looks: Vec<FindingsLookNumbers>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookNumbers {
+    pub task: String,
+    pub opened: String,
+    pub causes: usize,
+    pub tasks_opened: usize,
+    pub notes_left: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

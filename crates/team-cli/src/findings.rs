@@ -4,15 +4,16 @@ use clap::Subcommand;
 use serde::Serialize;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
-    FindingsRecordRequest, FindingsTriageRequest,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsLookQuery, FindingsNumbersAnswer,
+    FindingsNumbersQuery, FindingsRecordRequest, FindingsTriageRequest,
 };
 use team_model::error::{ItemReason, PlatformReason, TeamdReason};
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
 use team_model::memory::valid_name;
 use team_platform::Platform;
 
-use crate::queue::{proposal, task};
+use crate::queue::{bin, proposal, task};
+use crate::{notes_look, queue_review};
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -59,7 +60,7 @@ pub enum Command {
     },
     #[command(
         about = "Say how many tasks fix review notes, how long their chains are and what became of the notes",
-        after_long_help = "Reads teamd's findings_numbers answer for the project, from SINCE to UNTIL, now with no --until, from the ledger as it stood at UNTIL: nothing logged after it counts.\nA task fixes review notes when a proposal it opened holds a note kept as a patch, or takes a proposal that does, whatever its title. A chain is counted in tasks, the task whose review left the note, the task that fixed it, and on; it ends in a task opened in the window and is followed back past SINCE.\nPrints five lines: \"<project>, <since> to <until>\"; \"tasks opened: <n>; fix review notes: <f> (<p>%, <q> for each 100 notes recorded); of those, fix notes another such task left: <s>\"; \"deepest chain: <d> tasks, ending in T<n>\", or \"deepest chain: 0 tasks\" with no such task; \"notes: <r> recorded, <u> marked user, <x> dropped, <e> expired; taken by those tasks: <t>, <w> of them left by such tasks (<z>%); left by their reviews: <l>\"; and \"those tasks: <m> merged, <v> reviews\". The notes recorded, dropped and expired are those of the window. A percentage or a rate with nothing to divide by is -.\n--json prints one object of schema team-findings-numbers/1: {schema, project, since, until, tasks_opened, fix_notes, fix_notes_percent, fix_notes_per_hundred_notes, fix_notes_after_another, deepest_chain, deepest_chain_task, notes_recorded, notes_user, notes_dropped, notes_expired, notes_taken, notes_taken_left, notes_taken_left_percent, notes_left_by_their_reviews, tasks_merged, reviews}, null where the text prints - or names no task.\nWrites nothing.\nExits 0, 1 for a project the registry does not hold, naming it, 2 a malformed command line, --until before --since included, 75 when teamd does not answer."
+        after_long_help = "Reads teamd's findings_numbers answer for the project, from SINCE to UNTIL, now with no --until, from the ledger as it stood at UNTIL: nothing logged after it counts.\nA task fixes review notes when a proposal it opened holds a note kept as a patch, or takes a proposal that does, whatever its title. A chain is counted in tasks, the task whose review left the note, the task that fixed it, and on; it ends in a task opened in the window and is followed back past SINCE.\nPrints five lines: \"<project>, <since> to <until>\"; \"tasks opened: <n>; fix review notes: <f> (<p>%, <q> for each 100 notes recorded); of those, fix notes another such task left: <s>\"; \"deepest chain: <d> tasks, ending in T<n>\", or \"deepest chain: 0 tasks\" with no such task; \"notes: <r> recorded, <u> marked user, <x> dropped, <e> expired; taken by those tasks: <t>, <w> of them left by such tasks (<z>%); left by their reviews: <l>\"; and \"those tasks: <m> merged, <v> reviews\". The notes recorded, dropped and expired are those of the window. A percentage or a rate with nothing to divide by is -.\nThen one line for each look, a task of the path notes-look, opened in the window: \"look T<n>, opened <ts>: <c> causes, <o> opened as tasks, whose reviews left <l> notes\". Its causes are the proposals that name the look's task in their from, and <l> counts the notes that the reviews of their opened tasks left.\n--json prints one object of schema team-findings-numbers/1: {schema, project, since, until, tasks_opened, fix_notes, fix_notes_percent, fix_notes_per_hundred_notes, fix_notes_after_another, deepest_chain, deepest_chain_task, notes_recorded, notes_user, notes_dropped, notes_expired, notes_taken, notes_taken_left, notes_taken_left_percent, notes_left_by_their_reviews, tasks_merged, reviews, looks}, each of looks {task, opened, causes, tasks_opened, notes_left}, null where the text prints - or names no task.\nWrites nothing.\nExits 0, 1 for a project the registry does not hold, naming it, 2 a malformed command line, --until before --since included, 75 when teamd does not answer."
     )]
     Numbers {
         #[arg(value_name = "PROJECT", help = "A project of the registry")]
@@ -70,6 +71,17 @@ pub enum Command {
         until: Option<Ts>,
         #[arg(long, help = "Print one JSON object")]
         json: bool,
+    },
+    #[command(
+        about = "Say whether a project's weekly notes look is due",
+        after_long_help = "Reads teamd's findings_look answer for the project, which sets notes_look and not design_watch, and the reset of the weekly quota from team-quota status --json.\nA note waits while it is pending in a review-notes proposal of the project that is still proposed, once its task has merged later than its review or has closed.\nPrints one line, the first that holds:\n\"notes look open: T<n>, opened <ts>\", while a task of the path notes-look is open in the project and does not wait on Daniel;\n\"notes look due since <since>: <n> notes wait (last look T<m>, opened <ts>)\", or \"(no look yet)\", when a waiting note's review and the last look's opening are both older than the last weekly reset, or with no reading of the reset when 7 days have passed since the later of the two, the oldest waiting note's review standing for the first;\n\"notes look not due: no note waits\";\n\"notes look not due: <n> notes wait, the oldest from <ts>; the next look after the reset at <next>\", or \"the next from <next> (no quota reading)\".\nThe last look is the one opened last that is still open or whose planner reported done.\nWrites nothing.\nExits 0, 1 for a project the registry does not hold or one that does not set notes_look, naming it, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Look {
+        #[arg(
+            value_name = "PROJECT",
+            help = "A project of the registry that sets notes_look"
+        )]
+        project: String,
     },
 }
 
@@ -156,11 +168,7 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
             until,
             json,
         } => {
-            if !valid_name(&project) {
-                return Err(ClientError::local(ItemReason::FindingsRefused(format!(
-                    "{project:?} is no project's name"
-                ))));
-            }
+            named(&project)?;
             let query = FindingsNumbersQuery {
                 project,
                 since: since.to_string(),
@@ -171,6 +179,15 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 return printed(&answer);
             }
             Ok(numbers(&answer))
+        }
+        Command::Look { project } => {
+            named(&project)?;
+            let look = client(platform)?.findings_look(&FindingsLookQuery { project })?;
+            let reading = queue_review::reading(platform, &bin());
+            Ok(format!(
+                "{}\n",
+                notes_look::line(reading, &look, jiff::Timestamp::now())
+            ))
         }
         Command::List { pending, json } => {
             let mut answer = client(platform)?.findings_list()?;
@@ -183,6 +200,15 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
             Ok(shown(&answer, pending))
         }
     }
+}
+
+fn named(project: &str) -> Result<(), ClientError> {
+    if valid_name(project) {
+        return Ok(());
+    }
+    Err(ClientError::local(ItemReason::FindingsRefused(format!(
+        "{project:?} is no project's name"
+    ))))
 }
 
 fn printed<T: Serialize>(answer: &T) -> Result<String, ClientError> {
@@ -199,6 +225,12 @@ fn numbers(answer: &FindingsNumbersAnswer) -> String {
         .as_ref()
         .map(|task| format!(", ending in {task}"))
         .unwrap_or_default();
+    let looks = answer.looks.iter().map(|look| {
+        format!(
+            "look {}, opened {}: {} causes, {} opened as tasks, whose reviews left {} notes",
+            look.task, look.opened, look.causes, look.tasks_opened, look.notes_left,
+        )
+    });
     [
         format!("{}, {} to {}", answer.project, answer.since, answer.until),
         format!(
@@ -226,8 +258,10 @@ fn numbers(answer: &FindingsNumbersAnswer) -> String {
             answer.tasks_merged, answer.reviews
         ),
     ]
+    .into_iter()
+    .chain(looks)
     .map(|line| format!("{line}\n"))
-    .concat()
+    .collect()
 }
 
 fn findings_file(file: &Path) -> Result<(Option<String>, Option<String>), ClientError> {

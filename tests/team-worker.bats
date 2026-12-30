@@ -1533,6 +1533,16 @@ logged_choices() {
   check_passes_unchained
 }
 
+@test "a notes look's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-notes-look-2026-12-26 "$wt1" '{"path": "notes-look"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
+  check_passes_unchained
+}
+
 @test "a resume takes the category of the brief it resumes, and with no readable record of it its role's, warned" {
   models '"default" = { model = "opus", effort = "high" }' '"reviewer.rereview" = { model = "haiku", effort = "low" }'
   open_task T7

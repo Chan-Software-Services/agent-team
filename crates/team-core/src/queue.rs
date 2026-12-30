@@ -24,6 +24,7 @@ use crate::replay::Replay;
 
 mod audits;
 pub mod health;
+mod looks;
 mod memory;
 pub mod rows;
 pub mod steps;
@@ -31,6 +32,8 @@ mod waits;
 
 pub use audits::{Audit, audits};
 use health::{Blocker, Hold, Target};
+pub(crate) use looks::on_look_path;
+pub use looks::{Look, look};
 use memory::stage;
 pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
@@ -738,6 +741,7 @@ pub struct View {
     pub problems: Vec<Problem>,
     pub blockers: BTreeMap<String, Blocker>,
     pub triage: bool,
+    pub looked: BTreeSet<String>,
 }
 
 #[must_use]
@@ -885,6 +889,7 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
         problems,
         blockers,
         triage: fold.triage(),
+        looked: fold.looked(),
     };
     view.ready.sort_by_key(Item::rank);
     view.waiting.sort_by_key(Item::rank);
@@ -1189,6 +1194,19 @@ impl<'fold> Fold<'fold> {
                 .get(task.as_str())
                 .is_some_and(|state| state.path.as_str() == Some("architecture"))
         })
+    }
+
+    fn looked(&self) -> BTreeSet<String> {
+        self.outside
+            .projects
+            .iter()
+            .flatten()
+            .filter(|(_, triage)| match triage {
+                Triage::Notes => true,
+                Triage::Architecture | Triage::Nobody => false,
+            })
+            .map(|(project, _)| project.clone())
+            .collect()
     }
 
     fn unbuilt(&self, task: &str) -> Option<&str> {

@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use serde_json::{Value, json};
-use team_core::numbers::{self, Numbers};
+use team_core::numbers::{self, LookNumbers, Numbers};
 use team_core::replay::Replay;
 use team_model::ids::{TaskId, Ts};
 
@@ -456,4 +456,77 @@ fn a_review_after_until_changes_nothing() {
             &json!({"verdict": "pass", "head": "a".repeat(40)}),
         );
     });
+}
+
+impl Ledger {
+    fn look(&mut self, task: &str, project: &str, ts: &str) {
+        self.event(
+            task,
+            "opened",
+            ts,
+            &json!({
+                "project": project, "path": "notes-look", "type": "research", "title": "look",
+                "branch": format!("research/{task}-x"), "base": "dev", "base_sha": "0".repeat(40),
+                "worktree": format!("/w/{task}"),
+            }),
+        );
+    }
+
+    fn cause(&mut self, id: &str, look: &str, ts: &str) {
+        self.event(
+            "team",
+            "proposal-proposed",
+            ts,
+            &json!({
+                "proposal": id, "kind": "work", "project": "proj", "summary": "s",
+                "priority": 3, "size": "S", "body": "0".repeat(64), "from": [look],
+            }),
+        );
+        self.event(
+            "team",
+            "proposal-approved",
+            ts,
+            &json!({"proposal": id, "by": "daniel"}),
+        );
+    }
+}
+
+#[test]
+fn each_look_opened_in_the_window_counts_its_causes_and_what_their_tasks_left() {
+    let mut ledger = Ledger::new();
+    ledger.look("T1", "proj", BEFORE);
+    ledger.cause("old", "T1", BEFORE);
+    ledger.look("T2", "other", DAY2);
+    ledger.look("T3", "proj", DAY3);
+    ledger.look("T4", "proj", DAY2);
+    for cause in ["one", "two", "three"] {
+        ledger.cause(cause, "T3", DAY3);
+    }
+    ledger.task("T5", "one cause", DAY3);
+    ledger.opens("T5", "one", DAY3);
+    ledger.task("T6", "another cause", DAY3);
+    ledger.opens("T6", "two", DAY3);
+    ledger.task("T7", "no cause", DAY3);
+    ledger.proposal("left", DAY3);
+    for (task, number) in [("T5", 1), ("T5", 2), ("T6", 1), ("T7", 1), ("T3", 1)] {
+        ledger.note(task, number, "left", DAY3);
+    }
+    ledger.cause("late", "T3", AFTER_UNTIL);
+    ledger.task("T8", "opened late", AFTER_UNTIL);
+    ledger.opens("T8", "three", AFTER_UNTIL);
+    ledger.note("T5", 3, "left", AFTER_UNTIL);
+
+    let looks = ledger.numbers().looks;
+
+    let look = |task: &str, ts: &str, causes, tasks, left| LookNumbers {
+        task: TaskId::new(task).expect("a task"),
+        opened: Ts::new(ts).expect("a time"),
+        causes,
+        tasks,
+        left,
+    };
+    assert_eq!(
+        looks,
+        [look("T4", DAY2, 0, 0, 0), look("T3", DAY3, 3, 2, 3)]
+    );
 }

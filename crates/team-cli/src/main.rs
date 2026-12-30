@@ -13,6 +13,7 @@ mod inbox;
 mod lease;
 mod memory;
 mod models;
+mod notes_look;
 mod notice;
 mod owe;
 mod post;
@@ -395,7 +396,7 @@ enum Group {
     Queue(queue::Command),
     #[command(
         subcommand,
-        about = "Record, triage, list and count the findings reviews left as notes"
+        about = "Record, triage, list and count the findings reviews left as notes, and say when a look at them is due"
     )]
     Findings(findings::Command),
     #[command(
@@ -1739,6 +1740,7 @@ mod tests {
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
                 &["team", "findings", "numbers"],
+                &["team", "findings", "look"],
                 &["team", "consult"],
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],

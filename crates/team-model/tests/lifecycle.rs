@@ -772,6 +772,7 @@ fn a_small_or_bug_task_builds_from_its_open_and_a_task_of_any_other_path_plans_o
         ("architecture", "planning"),
         ("memory-review", "planning"),
         ("queue-audit", "planning"),
+        ("notes-look", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -1964,6 +1965,7 @@ fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order
             "architecture planning none report false",
             "memory-review planning none report false",
             "queue-audit planning none report false",
+            "notes-look planning none report false",
             "topic planning none answer false",
             "optimize planning daniel pr-with-proof false",
         ]
@@ -2018,6 +2020,7 @@ fn a_task_of_a_path_with_no_plan_approval_takes_a_builder_whatever_its_phase() {
         "architecture",
         "memory-review",
         "queue-audit",
+        "notes-look",
         "topic",
     ] {
         let mut ledger = Ledger::new();

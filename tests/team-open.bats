@@ -160,6 +160,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "a notes look opens with the notes-look path in a project of its own, in planning with no plan to approve" {
+  run_bin -0 --separate-stderr team-open proj notes-look research notes-look-2026-12-26 "Notes look 2026-12-26"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "notes-look research/T1-notes-look-2026-12-26"
+  assert_equal "$(events opened | jq -r '[.path, .project, .title] | join(" ")')" "notes-look proj Notes look 2026-12-26"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: notes-look.'
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) |
+    [lifecycle.path, phase, lifecycle_table.paths[lifecycle.path].plan] | join(" ")' "$TEAM_HOME/ledger.jsonl")" \
+    "notes-look planning none"
+  run_bin -0 team-log --check
+}
+
 @test "a queue audit opens with the queue-audit path on a research branch, in planning with no plan to approve" {
   run_bin -0 --separate-stderr team-open proj queue-audit research queue-audit-2026-12-26 "Queue audit 2026-12-26"
   assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "queue-audit research/T1-queue-audit-2026-12-26"
@@ -295,7 +306,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic or optimize, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, queue-audit, notes-look, topic or optimize, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -747,6 +758,7 @@ retro session:planner
 architecture session:planner
 memory-review session:planner
 queue-audit session:planner
+notes-look session:planner
 topic session:topic
 optimize session:planner
 "
@@ -876,6 +888,11 @@ EOF
 @test "--help names the memory-review path and what it marks" {
   run_bin -0 team-open --help
   assert_contains "$output" "memory-review marks a memory review's task for team memory due"
+}
+
+@test "--help names the notes-look path and what it marks" {
+  run_bin -0 team-open --help
+  assert_contains "$output" "notes-look marks a look's task for team findings look"
 }
 
 @test "--help names the queue-audit path and what it marks" {

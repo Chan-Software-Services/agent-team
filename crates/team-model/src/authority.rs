@@ -276,6 +276,7 @@ pub enum Verb {
     FindingsTriage,
     FindingsList,
     FindingsNumbers,
+    FindingsLook,
     MemoryCollect,
     MemoryList,
     MemoryDue,
@@ -348,6 +349,7 @@ impl Verb {
         Verb::FindingsTriage,
         Verb::FindingsList,
         Verb::FindingsNumbers,
+        Verb::FindingsLook,
         Verb::MemoryCollect,
         Verb::MemoryList,
         Verb::MemoryDue,
@@ -421,6 +423,7 @@ impl Verb {
             Verb::FindingsTriage => "findings_triage",
             Verb::FindingsList => "findings_list",
             Verb::FindingsNumbers => "findings_numbers",
+            Verb::FindingsLook => "findings_look",
             Verb::MemoryCollect => "memory_collect",
             Verb::MemoryList => "memory_list",
             Verb::MemoryDue => "memory_due",
@@ -505,6 +508,7 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::FindingsNumbers
+            | Verb::FindingsLook
             | Verb::MemoryList
             | Verb::MemoryDue
             | Verb::ConsultRecord
@@ -570,6 +574,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::FindingsTriage,
     Verb::FindingsList,
     Verb::FindingsNumbers,
+    Verb::FindingsLook,
     Verb::MemoryCollect,
     Verb::MemoryList,
     Verb::MemoryDue,

@@ -413,7 +413,7 @@ fn numbers_count_the_projects_window_from_the_ledger_and_refuse_an_unknown_proje
             "deepest_chain": 0, "deepest_chain_task": null, "notes_recorded": 0,
             "notes_user": 0, "notes_dropped": 0, "notes_expired": 0, "notes_taken": 0,
             "notes_taken_left": 0, "notes_taken_left_percent": null,
-            "notes_left_by_their_reviews": 0, "tasks_merged": 0, "reviews": 0})
+            "notes_left_by_their_reviews": 0, "tasks_merged": 0, "reviews": 0, "looks": []})
     );
     assert_eq!(
         asked("nope", None).expect_err("refused").to_string(),
@@ -519,6 +519,7 @@ fn expire(local: &Local, writer: &mut Writer, clock: &FakeClock) -> Vec<String> 
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked(_)
         | Changed::Numbered { .. } => {
             panic!("another answer")
         }

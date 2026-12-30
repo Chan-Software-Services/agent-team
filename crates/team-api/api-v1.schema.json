@@ -422,6 +422,16 @@
         "$ref": "#/$defs/FindingsNumbersAnswer"
       }
     },
+    "findings_look": {
+      "method": "GET",
+      "path": "/v1/findings/look",
+      "request": {
+        "$ref": "#/$defs/FindingsLookQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueLook"
+      }
+    },
     "memory_collect": {
       "method": "POST",
       "path": "/v1/memory/collect",
@@ -4746,6 +4756,13 @@
             "$ref": "#/$defs/QueueAudit"
           },
           "default": []
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueLook"
+          },
+          "default": []
         }
       },
       "required": [
@@ -5164,6 +5181,36 @@
         "opened",
         "stage",
         "done"
+      ]
+    },
+    "QueueLook": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAudit"
+          }
+        },
+        "waiting": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "oldest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "looks",
+        "waiting"
       ]
     },
     "QueueProposeRequest": {
@@ -5736,6 +5783,13 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingsLookNumbers"
+          },
+          "default": []
         }
       },
       "required": [
@@ -5756,6 +5810,50 @@
         "notes_left_by_their_reviews",
         "tasks_merged",
         "reviews"
+      ]
+    },
+    "FindingsLookNumbers": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        },
+        "causes": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tasks_opened": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_left": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "task",
+        "opened",
+        "causes",
+        "tasks_opened",
+        "notes_left"
+      ]
+    },
+    "FindingsLookQuery": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
       ]
     },
     "MemoryCollectRequest": {

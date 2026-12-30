@@ -1257,12 +1257,17 @@ fn numbers_answer(percent: Option<usize>, chain: usize, task: Option<&str>) -> V
         "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 394,
         "notes_user": 3, "notes_dropped": 4, "notes_expired": 5, "notes_taken": 261,
         "notes_taken_left": 90, "notes_taken_left_percent": percent.map(|_| 34),
-        "notes_left_by_their_reviews": 102, "tasks_merged": 43, "reviews": 105,
+        "notes_left_by_their_reviews": 102, "tasks_merged": 43, "reviews": 105, "looks": [],
     })
 }
 
 #[test]
-fn findings_numbers_prints_five_lines_with_a_dash_for_nothing_to_divide_by() {
+fn findings_numbers_prints_its_lines_with_a_dash_for_nothing_to_divide_by() {
+    let mut looked = numbers_answer(Some(49), 7, Some("T944"));
+    looked["looks"] = serde_json::json!([
+        {"task": "T9", "opened": "2026-12-02T00:00:00Z", "causes": 4, "tasks_opened": 3, "notes_left": 2},
+        {"task": "T12", "opened": "2026-12-09T00:00:00Z", "causes": 0, "tasks_opened": 0, "notes_left": 0},
+    ]);
     for (answer, printed) in [
         (
             numbers_answer(Some(49), 7, Some("T944")),
@@ -1271,6 +1276,16 @@ fn findings_numbers_prints_five_lines_with_a_dash_for_nothing_to_divide_by() {
              deepest chain: 7 tasks, ending in T944\n\
              notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
              those tasks: 43 merged, 105 reviews\n",
+        ),
+        (
+            looked,
+            "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
+             tasks opened: 89; fix review notes: 44 (49%, 11 for each 100 notes recorded); of those, fix notes another such task left: 25\n\
+             deepest chain: 7 tasks, ending in T944\n\
+             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
+             those tasks: 43 merged, 105 reviews\n\
+             look T9, opened 2026-12-02T00:00:00Z: 4 causes, 3 opened as tasks, whose reviews left 2 notes\n\
+             look T12, opened 2026-12-09T00:00:00Z: 0 causes, 0 opened as tasks, whose reviews left 0 notes\n",
         ),
         (
             numbers_answer(None, 0, None),

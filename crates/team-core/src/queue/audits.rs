@@ -17,11 +17,15 @@ pub struct Audit {
 
 #[must_use]
 pub fn audits(replay: &Replay) -> Vec<Audit> {
+    on_path(replay, AUDIT_PATH, None)
+}
+
+pub(super) fn on_path(replay: &Replay, path: &str, project: Option<&str>) -> Vec<Audit> {
     let counted: Vec<Audit> = replay
         .queue
         .openings
         .iter()
-        .filter_map(|task| audit(replay, task))
+        .filter_map(|task| audit(replay, task, path, project))
         .collect();
     let newest = counted.iter().rposition(|audit| {
         audit.done && matches!(audit.stage, Stage::Closed | Stage::WaitsOnDaniel)
@@ -34,9 +38,11 @@ pub fn audits(replay: &Replay) -> Vec<Audit> {
         .collect()
 }
 
-fn audit(replay: &Replay, task: &str) -> Option<Audit> {
+fn audit(replay: &Replay, task: &str, path: &str, project: Option<&str>) -> Option<Audit> {
     let (facts, state) = facts(replay, task)?;
-    if state.path.as_str() != Some(AUDIT_PATH) {
+    if state.path.as_str() != Some(path)
+        || project.is_some_and(|project| facts.opened.as_deref() != Some(project))
+    {
         return None;
     }
     Some(Audit {
