@@ -6,7 +6,7 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use team_api::door::DoorChannel;
 use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
@@ -18,7 +18,8 @@ use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::ids::Ts;
+use team_model::event::{InboxPosted, InboxPostedPlace, InboxShown, NewEvent};
+use team_model::ids::{DoorRef, ItemId, Ts};
 use team_platform::Platform;
 use tokio::sync::{Mutex, Notify, oneshot, watch};
 use tokio::time::Instant;
@@ -154,7 +155,7 @@ impl Drop for Showing {
 pub struct Planning {
     candidates: Option<Vec<Candidate>>,
     adoption: Option<Adoption>,
-    first: Vec<Value>,
+    first: Vec<NewEvent>,
     asked: bool,
     showing: Vec<u32>,
 }
@@ -207,12 +208,7 @@ pub fn planned(
         planning.adoption.as_ref(),
         &planning.showing,
     );
-    let events: Vec<String> = planning
-        .first
-        .iter()
-        .chain(&plan.events)
-        .map(Value::to_string)
-        .collect();
+    let events: Vec<NewEvent> = planning.first.iter().chain(&plan.events).cloned().collect();
     if kept_from.is_none() && !events.is_empty() {
         let batch = Batch {
             writer: WRITER.to_owned(),
@@ -355,6 +351,8 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         .posted
         .as_ref()
         .map(|posted| posted_line(posted, candidates, &assistant_channel(&shared.code)))
+        .transpose()
+        .map_err(|error| left_kept(&error.to_string()))?
         .into_iter()
         .collect();
     let planned = plan(&shared, &kept, Some(left.adoption), first, true).await?;
@@ -402,7 +400,7 @@ async fn run_rules(shared: &Arc<Shared>, kept: &mut Kept, force: bool) {
     match rules(shared).await {
         Ok(candidates) => {
             kept.answer = Some(Answered {
-                at: posts::now(),
+                at: posts::now().into(),
                 candidates,
             });
             kept.failure = None;
@@ -433,7 +431,7 @@ async fn plan(
     shared: &Shared,
     kept: &Kept,
     adoption: Option<Adoption>,
-    first: Vec<Value>,
+    first: Vec<NewEvent>,
     asked: bool,
 ) -> Result<Planned, Error> {
     let planning = Planning {
@@ -628,39 +626,46 @@ fn left(bytes: &[u8]) -> Result<Left, Error> {
     })
 }
 
-fn posted_line(posted: &LeftPosted, candidates: &[Candidate], assistant: &Option<String>) -> Value {
+fn posted_line(
+    posted: &LeftPosted,
+    candidates: &[Candidate],
+    assistant: &Option<String>,
+) -> Result<NewEvent, Error> {
     let channel = posted.channel.as_ref().map(id_text);
     let place = if channel.is_some() && channel == *assistant {
-        "assistant"
+        InboxPostedPlace::Assistant
     } else {
-        "coordinator"
+        InboxPostedPlace::Coordinator
     };
-    let messages: Vec<Value> = posted
-        .messages
-        .iter()
-        .map(|message| json!({"door": "discord", "id": id_text(message)}))
-        .collect();
-    let items: Vec<Value> = posted
-        .items
-        .iter()
-        .map(|shown| {
-            let item = candidates
-                .iter()
-                .find(|candidate| candidate.key == shown.key)
-                .and_then(|candidate| candidate.item.clone());
-            let mut line =
-                json!({"number": shown.n, "line": shown.line.clone().unwrap_or_default()});
-            if let (Some(item), Some(fields)) = (item, line.as_object_mut()) {
-                fields.insert("item".to_owned(), Value::String(item));
-            }
-            line
+    let shown = |shown: &LeftItem| {
+        let item = candidates
+            .iter()
+            .find(|candidate| candidate.key == shown.key)
+            .and_then(|candidate| candidate.item.as_deref())
+            .map(ItemId::new)
+            .transpose()?;
+        Ok(InboxShown {
+            number: shown.n,
+            item,
+            line: shown.line.clone().unwrap_or_default(),
         })
-        .collect();
-    json!({
-        "ts": Ts::at(SystemTime::now()).as_str(), "task": "team", "event": "inbox-posted",
-        "place": place, "messages": messages, "items": items,
-        "note": format!("from {LEFT}, posted {}", posted.at.as_deref().unwrap_or("at a time it did not keep"))
-    })
+    };
+    let at = posted.at.as_deref().unwrap_or("at a time it did not keep");
+    let event = InboxPosted {
+        place,
+        messages: posted
+            .messages
+            .iter()
+            .map(|message| DoorRef::discord(id_text(message)))
+            .collect::<Result<_, _>>()?,
+        items: posted
+            .items
+            .iter()
+            .map(shown)
+            .collect::<Result<_, Error>>()?,
+        note: Some(format!("from {LEFT}, posted {at}")),
+    };
+    Ok(NewEvent::team(&posts::now(), event))
 }
 
 fn id_text(id: &Value) -> String {

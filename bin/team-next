@@ -38,18 +38,19 @@
 # T<n>: teamd logs a report before its notice names it, and a refused report logs nothing"), exit
 # 1. Then launch_refusal in bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch
 # of the role the hand-off launches (a builder for a ticket, a findings round, a stow's round or
-# --fill, a reviewer for a review, none for a report that launches nothing): the task is open ("T<n>
-# is closed", "T<n> is not open: the ledger has no opened event for it"), not on Daniel's hold
-# ("T<n> is on Daniel's hold since <since> (<id>):
-# <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that nothing settled and
-# no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask that names tickets,
-# team ask --tickets', refuses no report and no hand-off but its tickets' builders: such a ticket
-# is held, below, and a verdict's own design pause, design-<head8>, refuses no rerun of that
-# verdict, below); it takes no --past-ask, so a report refused for an ask, whose events teamd has
-# logged already, is run again once the ask is settled, as the manual says. Before that guard, and
-# for every hand-off below, a task whose plan approval stands withdrawn (plan_approval in
-# bin/lib/ledger.jq) is refused naming it ("T<n>'s plan approval was withdrawn at <ts> in Discord
-# message <id>, so no <hand-off> hand-off; approve the plan again first (step 3 of the manual)").
+# --fill, a reviewer for a review and none for any other report, a pass that is due a guard review
+# included, whose launch team-worker checks): the task is open ("T<n> is closed", "T<n> is not open:
+# the ledger has no opened event for it"), not on Daniel's hold ("T<n> is on Daniel's hold since
+# <since> (<id>): <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that
+# nothing settled and no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask
+# that names tickets, team ask --tickets', refuses no report and no hand-off but its tickets'
+# builders: such a ticket is held, below, and a verdict's own design pause, design-<head8>, refuses
+# no rerun of that verdict, below); it takes no --past-ask, so a report refused for an ask, whose
+# events teamd has logged already, is run again once the ask is settled, as the manual says. Before
+# that guard, and for every hand-off below, a task whose plan approval stands withdrawn
+# (plan_approval in bin/lib/ledger.jq) is refused naming it ("T<n>'s plan approval was withdrawn at
+# <ts> in Discord message <id>, so no <hand-off> hand-off; approve the plan again first (step 3 of
+# the manual)").
 # Then it prints each of the report's events: one teamd logged (by its report_id) as "already
 # logged <event> <key=value>...", and its pending review, which teamd leaves to the coordinator,
 # logged through team-log with --sent-back's list as its sent_back unless the ledger holds a review
@@ -93,10 +94,10 @@
 # parallel (team-log), its entry for that phase, the last entry for a later phase, and 1 when the
 # latest plan-approved has none, so a later approval without it builds one ticket at a time again.
 # Before a project's first launch of a phase after a merged part, or its first ask for a built
-# ticket there (no ticket of the phase in that project running or done, and the project's latest
-# merged naming the phase among its phases_left with no ticket of the project in a phase before it
-# there), it fetches origin's base into that project's task worktree (with no credential prompt, at
-# most 60 seconds) and fast-forwards the task branch to it when the branch is its ancestor, "brought
+# ticket there (no ticket of the phase in that project running or done, the project's latest merged
+# naming the phase among its phases_left, and every phase before it merged there, as said below), it
+# fetches origin's base into that project's task worktree (with no credential prompt, at most 60
+# seconds) and fast-forwards the task branch to it when the branch is its ancestor, "brought
 # phase <p>'s task branch to origin/<base>: <branch> <old8>..<new8> in <worktree>", so the phase's
 # ticket worktrees, and at cap 1 the task worktree, hold what merged into the base since; a branch
 # that holds the base already is left as it is, and a project's phase already started is never
@@ -112,21 +113,24 @@
 # builder, and a launch in it is refused by team-worker.
 # A built ticket (team-tickets: logged done, but in a ticket worktree still open, so not on the task
 # branch) of the phase being built comes first. The task branch of its project takes none of the
-# phase's tickets while an earlier phase of the project has not merged there (no merged of the
-# project, or its latest names that phase in its phases_left and was logged before the ticket-done
-# of one of the project's tickets in it, a built one's not counting), nor, the project having an
-# earlier phase and no ticket of this one done, while a PR of its repo is open: "ticket NN is built
+# phase's tickets while an earlier phase of the project has not merged there, nor, the project
+# having an earlier phase and no ticket of this one done, while a PR of its repo is open. A phase
+# has not merged with no merged of the project, or when its latest names the phase in its
+# phases_left and one of the project's tickets in it has no ticket-done that counts: one logged
+# before that merged by a ticket not built then, or, for a ticket not built now, its latest one
+# after it, when git shows that one's commit (its head, else the last of its commits) in the merged
+# head or in origin's base as last fetched. While it takes none, the fill says "ticket NN is built
 # and not on <branch>: <why>; once it has merged, team-next T<n> --fill asks for it" ("tickets NN,
 # MM are built ... asks for them"), and the ready tickets are launched as below. Once the branch
-# takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>): T<n> your
-# ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your checks
-# again on the merged head and report ticket-done NN again with that head last in its commits",
-# first relaunching it, as a running ticket's (below), when it was stowed or crashed, or a restart
-# of this machine ended it (one only missing from the session list with no restart since is asked as
-# it is, since a message wakes a settled session), or, with its worktree not on this machine or no
-# builder launched on it, names the step instead; and launches no ticket in that project until each
-# built one is integrated, "... so no ticket of phase <p> is launched in <project> until each is: NN
-# is asked now, the rest in turn".
+# takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>):
+# T<n> your ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your
+# checks again on the merged head and report ticket-done NN again with that head last in its
+# commits", first relaunching it, as a running ticket's (below), when it was stowed or crashed, or a
+# restart of this machine ended it (one only missing from the session list with no restart since is
+# asked as it is, since a message wakes a settled session), or, with its worktree not on this
+# machine or no builder launched on it, names the step instead; and launches no ticket in that
+# project until each built one is integrated, "... so no ticket of phase <p> is launched in
+# <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
 # cap 1, the lowest-numbered ready ticket is launched in the task's worktree (T<n>-builder), when
 # none runs. That launch is refused while the task branch of its project takes none of the phase's
@@ -281,23 +285,27 @@
 # say the state of, prints the gh pr close command to run, which holds the hand-off up no more. A
 # rerun after the report is logged, before the reviewer is launched, closes it the same way until a
 # later PR of the repository.
-# A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged, when
-# the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a blocking,
-# correctness, security or real-data finding with no --sent-back list of the numbers that go back
-# (before the merge, so it prints no merge line), and a pass whose PR head on GitHub is not the
-# reviewed head, naming both (exit 75 when GitHub cannot be read); on a project whose agent-review
-# the reviewer App posts, a verdict whose session is not the latest reviewer launch's in the
-# verdict's project (teamd's refusal, naming it). The verdict's project is its sender's launch's:
-# its PR is that project's latest (team-state T<n> --json --project <it>; the task's latest when the
-# launch names none), and the holder of its work that project's latest builder launch in the task's
-# own worktree (one naming no ticket, so never a later phase's ticket builder in a worktree of its
-# own), so a verdict in one repository never reads another's PR. For a PR of a project the App posts
-# for (own_bar in bin/lib/team.sh), once the review and its done are logged it runs
-# team-review-check on the reviewed head, success for a pass and failure for findings, its summary
-# "T<n>'s review of <head> passed" or "... found findings", and prints "posted agent-review
-# <conclusion> on <head> as the reviewer App's check run <id>", which --ci's merge line then names
-# as GitHub shows it; findings on a head the PR moved past, and a review naming its head by a
-# prefix, not in full, post nothing and say so; a post that fails exits 1 after naming the
+# A reviewer's DONE pass or DONE findings launches nothing but a guard review (below): refused,
+# before anything is logged, when the task has no plan-approved, a DONE findings without
+# --sent-back, a pass that counts a blocking, correctness, security or real-data finding with no
+# --sent-back list of the numbers that go back (before the merge, so it prints no merge line), and a
+# pass whose PR head on GitHub is neither the reviewed head nor what team-catch-up made of it by
+# merging the base (reviewed_head in bin/lib/ledger.jq), naming both (exit 75 when GitHub, the PR's
+# changed files included, cannot be read); on a project whose agent-review the reviewer App posts, a
+# verdict whose session is not the latest reviewer launch's in the verdict's project (teamd's
+# refusal, naming it). The verdict's project is its sender's launch's: its PR is that project's
+# latest (team-state T<n> --json --project <it>; the task's latest when the launch names none), and
+# the holder of its work that project's latest builder launch in the task's own worktree (one naming
+# no ticket, so never a later phase's ticket builder in a worktree of its own), so a verdict in one
+# repository never reads another's PR. For a PR of a project the App posts for (own_bar in
+# bin/lib/team.sh), once the review and its done are logged it runs team-review-check on the
+# reviewed head, or on the PR's head when the review stands for it, success for a pass and failure
+# for findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
+# "posted agent-review <conclusion> on <head> as the reviewer App's check run <id>", which --ci's
+# merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
+# naming its head by a prefix, not in full, post nothing and say so, as does a rerun of a verdict
+# that a later review of the head overturned ("posted no agent-review: a later review of <head>
+# ended in <verdict>, whose check stands"); a post that fails exits 1 after naming the
 # team-review-check command, the review staying logged, and a rerun posts it again, but one whose
 # check run was posted and whose token alone was not revoked is said as posted, with why.
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
@@ -318,6 +326,14 @@
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then merges the PR when its gates hold, says what
 # holds it, or hands a red check back as a round".
+# Before that line, a pass on a PR whose change is guarded, one whose review names a guarded area or
+# with a changed path that bin/lib/guarded lists for the project, launches a second, fresh reviewer
+# in the project's worktree on the brief guard-review-<k>, the lowest k from 1 whose brief no launch
+# read, which asks the guard question of the reviewed head alone, beside the checks wait. A rerun
+# launches it when it is not yet launched, never a second for the same pass, and a guard review's
+# own pass launches none. Its findings go back as a round, whose fixed head's pass launches a new
+# one, as does a pass on the same head by a reviewer launched after those findings, when they are
+# settled with no commit.
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose earlier
 # PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which a
 # branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
@@ -1415,15 +1431,15 @@ same_def='def same($p): .event == $p.event and
 #   event that holds it, or null: one teamd appended anywhere in the task's events, by its
 #   report_id, and a pending one since the sender's launch, whose index is anchor (-1 with none).
 # - briefs: the briefs the task's launches read, one name a line (brief_launched).
-# - sender_wt, launch_project, sender_ticket, sender_session: the worktree, as a local path, the
-#   project, the ticket (a ticket worktree's builder's) and the session of the launch of the session
-#   the report's done or paused names (a launch of null's when it names none).
+# - sender_wt, launch_project, sender_ticket, sender_session, sender_brief: the worktree, as a local
+#   path, the project, the ticket (a ticket worktree's builder's), the session and the brief it
+#   works from (session_launch in bin/lib/ledger.jq) of the launch of the session the report's done
+#   or paused names (a launch of null's when it names none).
 # - review: the report's pending review less its confirmed paths, which only the ledger's line needs
 #   and which may be longer than a command line takes, or null.
 # - review_at: the index of the event that holds that review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
-  | map(select(.event == "launch" and .session == $session)) | last
-  | . + {worktree: (.worktree | local_path($home))};'
+  | session_launch($session) | . + {worktree: (.worktree | local_path($home))};'
 held_prog="$same_def"' . as $events
   | ([$parsed[] | .session | strings] | first) as $session
   | ([to_entries[] | select(.value.event == "launch" and .value.session == $session) | .key] | last // -1) as $anchor
@@ -1432,7 +1448,7 @@ held_prog="$same_def"' . as $events
        | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
            | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
-sender_ticket='' sender_session='' review='' review_at=''
+sender_ticket='' sender_session='' sender_brief='' review='' review_at=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
       "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
       paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
@@ -1448,6 +1464,7 @@ json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", 
   sender_wt="$launch_def sender_launch | .worktree | tostring" \
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
+  sender_brief="$launch_def sender_launch | .brief // empty" \
   review='$parsed | map(select(.event == "review")) | first | del(.confirmed) | tojson' \
   review_at="($held_prog) | [.events[] | select(.event.event == \"review\") | .at] | first | tojson" \
   -- --argjson report "$(jq -c '{kind, pending: [.pending[]? | {verdict}]}' <<<"$report")" \
@@ -1933,22 +1950,22 @@ changed_files() {
 }
 
 # base_due <project> <phase> <the tickets as JSON>: before the project's first launch of <phase>,
-# when the project's latest merged names it among its phases_left and no phase before it there has a
-# ticket of the project (the project's next phase after a merged part), fetches origin's base,
-# through origin_git, into the task worktree in <project> and, when the task branch is its ancestor
-# and not at it, adds "<worktree> <branch> <base> <head> <base's tip>", tab-separated, to moves, for
-# move_to_base; a branch that holds the base already adds nothing. Its git runs with the worktree's
-# git directory taken from the repository's record (wt_git and wt_run). Refused, having moved no
-# branch, when no repository's record names the worktree, the worktree is off its branch or has
-# uncommitted changes, or the branch has commits the base does not hold (exit 1), or the base cannot
-# be fetched (exit 75).
+# when the project's latest merged names it among its phases_left and every phase before it has
+# merged there, as phase_busy says (the project's next phase after a merged part), fetches origin's
+# base, through origin_git, into the task worktree in <project> and, when the task branch is its
+# ancestor and not at it, adds "<worktree> <branch> <base> <head> <base's tip>", tab-separated, to
+# moves, for move_to_base; a branch that holds the base already adds nothing. Its git runs with the
+# worktree's git directory taken from the repository's record (wt_git and wt_run). Refused, having
+# moved no branch, when no repository's record names the worktree, the worktree is off its branch or
+# has uncommitted changes, or the branch has commits the base does not hold (exit 1), or the base
+# cannot be fetched (exit 75).
 base_due() {
-  local project=$1 p=$2 ticket_list=$3 line wt branch base on dirty head onto why stop mine rc=0 NET_ERR
-  mine=$(jq -c --arg proj "$project" '[.[] | select(.project == $proj) | .phase // 1] | unique' <<<"$ticket_list")
+  local project=$1 p=$2 ticket_list=$3 line wt branch base on dirty head onto why stop unmerged rc=0 NET_ERR
   ledger_jq '[.[] | select(.event == "merged" and (.project // $proj) == $proj)] | last
-      | . != null and (.phases_left | type) == "array" and any(.phases_left[]; . == $p)
-        and all(.phases_left[] | select(. < $p); IN($mine[]) | not)' \
-    -e --arg proj "$project" --argjson p "$p" --argjson mine "$mine" <<<"$events" >/dev/null || return 0
+      | . != null and (.phases_left | type) == "array" and any(.phases_left[]; . == $p)' \
+    -e --arg proj "$project" --argjson p "$p" <<<"$events" >/dev/null || return 0
+  unmerged=$(phase_busy "$project" "$p" "$ticket_list" unmerged) || exit
+  [[ -z $unmerged ]] || return 0
   line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $proj and .ticket == null)] | last
       | select(. != null) | .worktree, .branch' -r --arg proj "$project" <<<"$events")
   { IFS= read -r wt; IFS= read -r branch; } <<<"$line"
@@ -1991,36 +2008,80 @@ move_to_base() {
   done
 }
 
-# phase_busy <project> <phase> <the tickets as JSON>: why the task branch in <project> takes no
-# ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of the
-# project has not merged there (no merged of the project, or its latest names that phase in its
-# phases_left and was logged before the ticket-done of one of the project's tickets in it, a built
-# one's not counting), nor, the project having an earlier phase and no ticket of this one done,
-# while a PR of its repo is open. phases_left alone does not show it: it counts every project's
-# tickets, and it leaves out a phase whose tickets were all done by then, whose PR is still to
-# merge.
+# merge_holds <project> <commit> <merged head>: whether git, in the project's task worktree, shows
+# the commit, a sha, in the merged head or in origin's base as last fetched. False when it cannot
+# tell.
+merge_holds() {
+  local project=$1 commit=$2 head=$3 wt base to
+  [[ $commit =~ ^[0-9a-f]{7,40}$ ]] || return 1
+  wt=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $proj and .ticket == null)] | last
+      | .worktree // empty' -r --arg proj "$project" <<<"$events") || return 1
+  [[ -n $wt ]] && worktree_git_dir "$wt" "$project" || return 1
+  base=$(team_project "$project" base) || return 1
+  for to in "$head" "refs/remotes/origin/$base"; do
+    ! wt_git "$wt" merge-base --is-ancestor "$commit" "$to" 2>/dev/null || return 0
+  done
+  return 1
+}
+
+# phase_busy <project> <phase> <the tickets as JSON> [unmerged]: why the task branch in <project>
+# takes no ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of
+# the project has not merged there, nor, the project having an earlier phase and no ticket of this
+# one done, while a PR of its repo is open. With a fourth argument, as base_due gives, it answers
+# for the unmerged phase alone and says nothing of an open PR. The header says when a phase has not
+# merged; merge_holds is asked only of a ticket logged done after that merge and not built now.
+# phases_left alone does not show it: it counts every project's tickets, and it leaves out a phase
+# whose tickets were all done by then, whose PR is still to merge.
 phase_busy() {
-  local project=$1 p=$2 ticket_list=$3 repo
+  local project=$1 p=$2 ticket_list=$3 only=${4:-} repo lines kind q n commit done_at merged_at head
+  local base
   repo=$(team_project "$project" repo) || exit 1
-  ledger_jq 'def ph: .phase // 1;
+  # One line a fact, in the order they hold the branch: "wait <q>", a phase that has not merged;
+  # "late <q> <NN> <commit> <done at> <merged at> <merged head>", a ticket done after the merge; and
+  # "open <url>", an open PR.
+  lines=$(ledger_jq 'def ph: .phase // 1;
       def same: canonical_repo | ascii_downcase;
       [$tickets[] | select(.project == $proj)] as $mine
       | ([$mine[] | ph | select(. < $p)] | unique) as $earlier
       | select($earlier != [])
       | (to_entries | map(select(.value.event == "merged" and (.value.project // $proj) == $proj)) | last)
         as $merged
-      | (if $merged == null then $earlier
-         else .[:$merged.key] as $before
+      | (if $merged == null then [["wait", $earlier[0]]]
+         else .[:$merged.key] as $before | .[$merged.key:] as $since | built_tickets($home) as $built
            | ([$before[] | select(.event == "ticket-done") | .ticket] - ($before | built_tickets($home))) as $landed
-           | [$earlier[] | . as $q | select(IN($merged.value.phases_left[]?)
-               and any($mine[]; ph == $q and (.ticket | IN($landed[]) | not)))]
-         end | first) as $unmerged
-      | if $unmerged != null then "phase \($unmerged) has not merged in \($proj), and holds the branch until it does"
-        elif any($mine[]; ph == $p and .state == "done") then empty
-        else first(lifecycle | lifecycle_open_prs[] | select((.repo | same) == ($repo | same)) | .url) // empty
-          | "\(.), an earlier PR of \($proj), is open and holds the branch until it merges"
-        end' \
-    -r --arg proj "$project" --argjson p "$p" --argjson tickets "$ticket_list" --arg repo "$repo" <<<"$events"
+           | [label $held | $earlier[] | . as $q | select(IN($merged.value.phases_left[]?))
+               | [$mine[] | select(ph == $q) | .ticket | select(IN($landed[]) | not)] as $short
+               | [$short[] | select(IN($built[]) | not) as $t
+                   | [$since[] | select(.event == "ticket-done" and .ticket == $t)] | last | values] as $late
+               | if ($late | length) < ($short | length) then ["wait", $q], break $held
+                 else $late[] | ["late", $q, .ticket,
+                     ((.head // (.commits | last)) | select(. != "")) // "-", .ts, $merged.value.ts,
+                     $merged.value.head // "-"]
+                 end]
+         end) as $unmerged
+      | $unmerged[],
+        (if $only != "" or any($unmerged[]; .[0] == "wait") or any($mine[]; ph == $p and .state == "done")
+         then empty
+         else first(lifecycle | lifecycle_open_prs[] | select((.repo | same) == ($repo | same)) | .url) // empty
+           | ["open", .]
+         end)
+      | @tsv' \
+    -r --arg proj "$project" --argjson p "$p" --argjson tickets "$ticket_list" --arg repo "$repo" \
+    --arg only "$only" <<<"$events") ||
+    return
+  while IFS=$'\t' read -r kind q n commit done_at merged_at head; do
+    case $kind in
+      wait) echo "phase $q has not merged in $project, and holds the branch until it does" ;;
+      open) echo "$q, an earlier PR of $project, is open and holds the branch until it merges" ;;
+      late)
+        ! merge_holds "$project" "$commit" "$head" || continue
+        base=$(team_project "$project" base) || exit 1
+        echo "phase $q has not merged whole in $project: ticket $n was marked done at $done_at, after the merge at $merged_at, and git shows its commit neither in that merge nor in origin/$base as last fetched, so the phase holds the branch until a PR with that work merges, or ticket-done $n is logged again with a commit the merge holds"
+        ;;
+      *) continue ;;
+    esac
+    return 0
+  done <<<"$lines"
 }
 
 # built_lines <project> <phase> <the busy reason or nothing> <NN>...: what the fill says of the
@@ -2700,6 +2761,44 @@ design_pause() {
   echo "paused: asked Daniel $id ($reason); take their answer with team answer $task $id <message id>, then the design-pause skill"
 }
 
+# The guard review a pass on the head $guard_head is due (the header), read before the pass is
+# logged: sets guard_name to its brief's name, guard_file to a file of the guarded areas and paths,
+# guard_project and guard_wt, or leaves guard_name empty: when the pass is a guard review's own, one
+# of this head was launched that did not end in findings before the pass's reviewer was launched
+# (guard_findings_before), or the change is not guarded. A change one of whose paths cannot be
+# judged counts as guarded, the reason standing in the list. Exits 75 when GitHub cannot give the
+# changed files.
+guard_name='' guard_head='' guard_file='' guard_project='' guard_wt=''
+guard_due() {
+  local k=1 record rc=0 reasons='[]' lines
+  if ledger_jq '$brief | guard_brief' -en --arg brief "$sender_brief" >/dev/null; then return 0; fi
+  while record=$TEAM_HOME/tasks/$task/brief-guard-review-$k && [[ -e $record.md ]] && brief_launched "guard-review-$k"; do
+    if ledger_jq 'same_head($record[0].values.head; $head) and (guard_findings_before("brief-guard-review-\($k)"; $session) | not)' \
+      -e --slurpfile record "$record.json" --arg head "$guard_head" --arg k "$k" --arg session "$sender_session" <<<"$events" >/dev/null; then
+      return 0
+    fi
+    k=$((k + 1))
+  done
+  pr_file_reasons "$(team_mktemp -d)" "$pr_project" "$(jq -r .repo <<<"$pr")" "$(jq -r .number <<<"$pr")" \
+    "$(jq -r '.changed_files // "unknown number of"' <<<"$pr")" || rc=$?
+  if ((rc == 1)); then
+    echo "${0##*/}: GitHub cannot be read for $pr_url (${PR_FILE_REASONS[0]#GitHub cannot be read: }); run the same command again" >&2
+    exit 75
+  fi
+  ((rc == 0)) || exit 1
+  ((${#PR_FILE_REASONS[@]} == 0)) || reasons=$(jq -cn '$ARGS.positional' --args "${PR_FILE_REASONS[@]}") || exit 1
+  lines=$(jq -r --slurpfile guarded <(printf '%s' "$PR_GUARDED") --argjson reasons "$reasons" '
+    $guarded[0] as $paths | ($paths[] | "- \(.areas | map("`\(.)`") | join(", ")): `\(.path)`"),
+    ((.guarded // []) - [$paths[].areas[]] | .[] | "- `\(.)`: named by the review"),
+    ($reasons[] | "- not told: \(.)")' <<<"$review") || exit 1
+  [[ -n $lines ]] || return 0
+  guard_project=${launch_project:-$pr_project}
+  guard_wt=$(project_worktree "$task" "$guard_project" <<<"$events") || exit
+  guard_file=$(team_mktemp)
+  printf '%s\n' "$lines" >"$guard_file"
+  guard_name=guard-review-$k
+}
+
 if [[ $handoff == verdict ]]; then
   # The verdict's project is its sender's launch's (team-log refuses a pass on another's PR).
   read_state "$launch_project"
@@ -2708,13 +2807,24 @@ if [[ $handoff == verdict ]]; then
   replaced=$(jq -r '.pr | objects | .replaced // empty' <<<"$state") || exit
   if [[ -n $replaced ]]; then pr=null; fi
   if [[ $kind == "DONE pass" && $pr != null ]]; then
-    # A pass is taken only on the PR's head as GitHub has it now.
+    # A pass is taken only on the PR's head as GitHub has it now, or on the head a clean catch-up
+    # merged the base into to make that one, whose review stands for it; the guard review is then of
+    # the reviewed head, so both passes stand for the PR's.
     if [[ $pr_error == true ]]; then
       echo "${0##*/}: GitHub cannot be read for $pr_url ($pr_reason); run the same command again" >&2
       exit 75
     fi
+    guard_head=$live_head
+    if [[ $same != true ]]; then
+      same=$(ledger_jq 'same_head(reviewed_head($head); $reviewed)' --arg head "$live_head" --arg reviewed "$reviewed" <<<"$events") || exit 1
+      guard_head=$reviewed
+    fi
     [[ $same == true ]] ||
       die "the PR's head $live_head moved past the reviewed head $reviewed, so the pass is not taken; re-review the new head"
+    if [[ $sent == '[]' ]]; then guard_due; fi
+  elif [[ $pr != null && $pr_error != true && $same != true ]]; then
+    # Findings on the head a clean catch-up merged the base into are the PR's head's too.
+    same=$(ledger_jq 'same_head(reviewed_head($head); $reviewed)' --arg head "$live_head" --arg reviewed "$reviewed" <<<"$events") || exit 1
   fi
   # A hand-off to the live holder, a fix round or a pass with no PR to go on with, is refused
   # before anything is logged when the holder's worktree is refused for its work.
@@ -2725,17 +2835,24 @@ if [[ $handoff == verdict ]]; then
 
   # The reviewer App's check, posted once the review is logged, for a PR of a project whose
   # agent-review the App posts (own_bar): success for a pass, failure for findings (a pass that
-  # sent findings back is logged as findings), on the reviewed head while it is the PR's head, and
-  # only when the review names that head in full, since a prefix stands for no one commit.
+  # sent findings back is logged as findings), on the PR's head while the review stands for it, and
+  # only when the review names that head in full, since a prefix stands for no one commit. A rerun
+  # of a verdict that a later review of the head overturned leaves that review's check standing.
   posted=''
   if [[ $pr != null && -n $pr_project ]]; then
     own=$(own_bar "$pr_project") || exit 1
     if [[ $(jq -r '.app? // empty' <<<"$own") ]]; then
       verdict=$(jq -r .verdict <<<"$review")
+      later=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
+        | first(.events[] | select(.event.event == "review") | .at) as $at
+        | $all | overturned_by($at; $project; $head) // empty' \
+        -r --argjson parsed "$parsed" --arg project "$launch_project" --arg head "$reviewed") || exit 1
       if [[ $pr_error != true && $same != true ]]; then
         echo "posted no agent-review: the PR's head ${live_head:0:8} moved past the reviewed head $short, whose check would not count"
       elif [[ ! $reviewed =~ ^[0-9a-fA-F]{40}$ ]]; then
         echo "posted no agent-review: $task's review names its head $reviewed by a prefix, not in full, so the reviewer App's check is not posted on the PR's head ${live_head:0:8}; a review whose brief records the full head posts it"
+      elif [[ -n $later ]]; then
+        echo "posted no agent-review: a later review of $short ended in $later, whose check stands"
       else
         posted=failure check_sha=$reviewed summary="$task's review of $short found findings"
         if [[ $verdict == pass ]]; then posted=success summary="$task's review of $short passed"; fi
@@ -2785,6 +2902,11 @@ if [[ $handoff == verdict ]]; then
     go_on="$task the review of $short passed: go on with your delivery"
     if [[ $holds == gone ]]; then echo "$gone $go_on"; else echo "send to $who: $go_on"; fi
     exit 0
+  fi
+  # Before the checks wait's line, the last one, which a launch that fails leaves to the rerun.
+  if [[ -n $guard_name ]]; then
+    hand_off reviewer guard-review "$guard_name" "$guard_project" "$guard_wt" \
+      --set "pr=$pr_url" --set "head=$guard_head" --set-file "guarded=$guard_file"
   fi
   arm_line "$pr_url" "$short"
   exit 0

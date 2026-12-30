@@ -20,7 +20,7 @@ use team_api::client::{Client, Events};
 use team_api::door::{DoorWork, ReadSourceJob};
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, StreamFrame, socket_path};
 use team_core::door::ANSWER_GRACE;
-use team_core::ledger::ledger_path;
+use team_core::ledger::{self, ledger_path};
 use team_core::writer::{self, Writer};
 use team_model::error::{Class, Error};
 use team_model::ids::{DoorKind, DoorRef};
@@ -505,6 +505,14 @@ fn raw(socket: &Path, request: &str) -> String {
 const RAN: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"ran","id":"a1","exit":1}"#;
 const CLAIMED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"effect-claimed","effect":"merge","target":"T1","key":"pr-1"}"#;
 
+fn writer_of(event: &str) -> &'static str {
+    if event == RAN {
+        "team-run-approved"
+    } else {
+        "teamd"
+    }
+}
+
 struct Written {
     _root: TempDir,
     platform: FakePlatform,
@@ -527,18 +535,17 @@ impl Written {
     }
 
     fn append(&mut self, event: &str) -> Result<(), Error> {
-        self.append_keyed(event, None)
+        self.append_as(writer_of(event), event, None)
     }
 
     fn append_keyed(&mut self, event: &str, key: Option<&str>) -> Result<(), Error> {
-        let by = if event == RAN {
-            "team-run-approved"
-        } else {
-            "teamd"
-        };
+        self.append_as(writer_of(event), event, key)
+    }
+
+    fn append_as(&mut self, by: &str, event: &str, key: Option<&str>) -> Result<(), Error> {
         let request = writer::Request {
             writer: by.to_owned(),
-            event: event.to_owned(),
+            event: ledger::read(event, writer_of(event))?,
             wait: None,
             key: key.map(str::to_owned),
         };
@@ -551,8 +558,8 @@ fn a_refused_append_publishes_no_snapshot_and_an_append_does() {
     let mut written = Written::new();
     let (mut publisher, mut snapshot) = Publisher::new(&written.writer);
     written
-        .append("not json")
-        .expect_err("a line that is not JSON");
+        .append_as("teamd", RAN, None)
+        .expect_err("an event of another writer's");
     assert!(!publisher.moved(&written.writer));
     assert!(!snapshot.has_changed().expect("the publisher is there"));
     written.append(RAN).expect("the append");

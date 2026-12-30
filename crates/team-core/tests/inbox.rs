@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Unblocks};
 use team_core::replay::{self, Replay};
+use team_model::event::NewEvent;
 use team_model::ids::Ts;
 
 struct Ledger {
@@ -74,7 +75,8 @@ impl Ledger {
             adoption,
             &[],
         );
-        self.lines.extend(plan.events.iter().map(Value::to_string));
+        self.lines
+            .extend(plan.events.iter().map(|event| value(event).to_string()));
         let bad = self.replay().report.bad;
         assert!(bad.is_empty(), "{bad:?}");
         plan
@@ -142,6 +144,10 @@ fn numbers(plan: &Plan) -> Vec<(u32, String)> {
         .collect()
 }
 
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
+}
+
 fn shown(plan: &Plan) -> Vec<String> {
     plan.listed.iter().map(inbox::line).collect()
 }
@@ -149,6 +155,7 @@ fn shown(plan: &Plan) -> Vec<String> {
 fn kinds(plan: &Plan) -> Vec<String> {
     plan.events
         .iter()
+        .map(value)
         .map(|event| {
             format!(
                 "{} {}{}",
@@ -258,8 +265,8 @@ fn a_derived_item_is_opened_once_while_listed_closed_settled_when_it_is_not_and_
         ]
     );
     assert_eq!(
-        first.events[0],
-        json!({"ts": first.events[0]["ts"], "task": "team", "event": "item-opened",
+        value(&first.events[0]),
+        json!({"ts": first.events[0].ts(), "task": "team", "event": "item-opened",
             "item": "request/interview/T9/9999", "kind": "request", "owes": "daniel", "waits": "team",
             "text": "T9 Nine: interview under way <#9999>", "rule": "interview",
             "key": "interview T9 9999", "since": "2026-12-08T09:00:00Z"})

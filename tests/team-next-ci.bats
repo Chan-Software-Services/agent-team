@@ -122,14 +122,14 @@ reruns_logged() {
   reviewing "$sha"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  sends_verdict reviewer pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=reviewer session=r0000002
-logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[\"ci\"] report=$id
+logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[] report=$id
 $(arm_line "$sha")"
   assert_equal "$(logged_from $((count + 1)) | jq -c '{event, verdict, head, guarded, role, session}')" \
     "$(jq -cn --arg h "$sha" '{event: "done", verdict: null, head: null, guarded: null, role: "reviewer", session: "r0000002"},
-      {event: "review", verdict: "pass", head: $h, guarded: ["ci"], role: null, session: null}' | jq -c .)"
+      {event: "review", verdict: "pass", head: $h, guarded: [], role: null, session: null}' | jq -c .)"
   assert_equal "$(outside_calls)" ""
   assert_equal "$(bg_calls)" ""
 }
@@ -390,6 +390,35 @@ launched T7-builder c0000001"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
   assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "a guard review's pass logged after the checks failed leaves them the round's, and the next rereview's since says they failed" {
+  local short=${sha:0:8} fix
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 260000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "launched T7-reviewer c0000001"
+  red_checks "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
+  # The guard reviewer relaunched while the round waits for the stow takes no round.
+  launched r0000009 brief-guard-review-1 '[]' reviewer
+  sends_verdict r0000009 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  sends builder paused "why=stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000002"
+  assert_equal "$(record round-1 | jq -r .values.findings)" "the failed checks test-shards (2), build, data and lint of $short"
+  fix=$(commit two.txt "fix: the failed checks")
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  grep -qxF "The last review, of \`$short\`, passed; then the checks test-shards (2), build, data and lint failed on it, which this round fixed." \
+    "$TEAM_HOME/tasks/T7/brief-rereview-2.md"
 }
 
 @test "--ci is refused, logging nothing and waiting on nothing: no pass on an open PR, checks that failed, a closed or held task, an ask, a worker" {

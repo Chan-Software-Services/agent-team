@@ -18,6 +18,8 @@ setup() {
   stub_reply test-shell ''
   ln "$BATS_TEST_TMPDIR/stubs/team-heavy" "$BATS_TEST_TMPDIR/code/bin/team-heavy"
   export TEAM_TEST_SHELL=$BATS_TEST_TMPDIR/stubs/test-shell
+  # The session running the suite may name its own.
+  unset CLAUDE_CODE_SHELL
   export TEAM_TEST_PROJECT=agent-team
   export TEAM_TEST_COMMANDS=$'cargo nextest\ncargo test\nbats\npytest'
   cd "$HOME" || return
@@ -434,6 +436,18 @@ argv() {
   rm -f "$STUB_CALLS"/*.log
   run "$ROUTER" git log -- a b
   [ "$(stub_calls test-shell)" = "$(argv -c 'git log -- a b')" ]
+}
+
+@test "a server's launch with no TEAM_ variable, as claude plugin eval starts a stand-in, keeps its arguments and status" {
+  stub_command stand-in
+  stub_reply stand-in ready 7
+  unset TEAM_TEST_SHELL TEAM_TEST_COMMANDS TEAM_TEST_PROJECT
+  export CLAUDE_CODE_SHELL=bash
+  run -7 --separate-stderr "$ROUTER" \
+    "$BATS_TEST_TMPDIR/stubs/stand-in --eval-mock-server '/tmp/a b/mocks.json' \"c'd \\\$HOME\""
+  [ "$output" = ready ]
+  [ -z "$stderr" ]
+  [ "$(stub_calls stand-in)" = "$(argv --eval-mock-server '/tmp/a b/mocks.json' "c'd \$HOME")" ]
 }
 
 @test "without TEAM_TEST_SHELL where it is needed the router names it and exits 127" {

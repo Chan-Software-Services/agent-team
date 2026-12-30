@@ -414,10 +414,10 @@ logged_since() {
   run_bin -0 --separate-stderr team answer --item 5 1564000000000000010
   assert_equal "$output" "no"
   assert_equal "$stderr" ""
-  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"act_key":"answered/T7/1564000000000000010/sign-in","item":3}
+  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":3,"act_key":"answered/T7/1564000000000000010/sign-in"}
 {"task":"T7","event":"resumed","id":"waiting-1"}
 {"task":"team","event":"item-closed","item":"request/T7/sign-in/2026-10-01T10:00:02Z","reason":"settled"}
-{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"act_key":"answered/T8/1564000000000000010/port","item":5}
+{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":5,"act_key":"answered/T8/1564000000000000010/port"}
 {"task":"T8","event":"resumed","id":"waiting-1"}'
   # The second --item's read of the inbox closes T7's answered ask. Each task's thread is looked in
   # first, then #coordinator.
