@@ -15,7 +15,8 @@ Counting such a file hides comments, and refusing it refuses a valid script.
 
 So the crate has a small reader of shell that finds only where comments are, tracking quotes, expansions, here-documents, `case` patterns and regexes.
 It is judged by what bash itself reads as a comment (`bash --posix` for a script of `sh`), and it agreed with bash on every comment outside backticks of 868 scripts.
-A script that leaves something open at its end, closes what it never opened, or uses `${ command; }`, is named as unreadable and fails the check, never counted as holding no comments.
+A script that leaves something open at its end, closes what it never opened, or uses a form the reader does not take, is named as unreadable and fails the check, never counted as holding no comments.
+Those forms are `${ command; }` and a here-document's word that the reader would have to expand or decode, which `comment-check check --help` names.
 
 ## Consequences
 

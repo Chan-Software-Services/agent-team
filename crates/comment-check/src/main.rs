@@ -105,12 +105,16 @@ In a shell file a comment is what bash reads as one, a comment after code includ
 string, a word, an expansion or a here-document's body.
 Exempt there are the #! line, the license header (the file's first comment, with no code before it,
 naming an SPDX license or starting with Copyright) and a ShellCheck directive (shellcheck and then
-disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=).
+disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=), any
+words after the directive on its line included.
 
 In any language a file with @generated or DO NOT EDIT in a comment of its first five lines is
 skipped.
 A file that cannot be read fails the check by name, a shell file with a quote, a parenthesis, a
-here-document or a case left open among them, or with a ${ command; }.";
+here-document or a case left open among them.
+Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,
+a ${ } that holds a blank or an operator or a $' ' that holds a backslash, and a here-document in
+backticks ended by the closing backtick. Rewrite the line it names, or name the file in exclude.";
 
 const WHICH_FILES_ARE_READ: &str = "comment-check check --help says which files are read and which comments of a shell file are exempt.";
 

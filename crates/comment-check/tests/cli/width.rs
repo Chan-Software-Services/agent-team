@@ -598,6 +598,8 @@ fn the_check_help_says_what_a_shell_file_is_and_what_is_exempt_there() {
         "Exempt there are the #! line, the license header (the file's first comment, with no code before it,\nnaming an SPDX license or starting with Copyright)",
         "ShellCheck directive",
         "disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=",
+        "any\nwords after the directive on its line included",
+        "Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,\na ${ } that holds a blank or an operator or a $' ' that holds a backslash, and a here-document in\nbackticks ended by the closing backtick. Rewrite the line it names, or name the file in exclude.",
     ] {
         assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
     }
