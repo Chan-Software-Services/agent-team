@@ -1208,6 +1208,7 @@ team_cpu_of() {
   team_cpu_machine 3370 200 30 50 400
   run_bin -0 team-capacity sample
   assert_equal "$(team_cpu_of 2395 300)" '[3370000000000,true,true]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .cpu.stacks)" 0.5
   # team-level shows it as the team's cores.
   local cores
   cores=$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r '.cpu.team * 10 | round / 10 | tostring')
@@ -1229,6 +1230,7 @@ team_cpu_of() {
   # The team's processes, the builder's 140 s, the shell's 25 s and the 40 s of the stranger in the
   # slice.
   assert_equal "$(team_cpu_of 205 300)" '[3370000000000,true,true]'
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .cpu.stacks)" 0.5
   age_by 300
   team_cpu_machine 4000 260 40 60 700
   run_bin -0 team-capacity sample
@@ -2006,15 +2008,144 @@ old_cost() {
   assert_contains "$output" "test:tests-run: 3.0 GiB, the seed: test_gib 3 GiB in capacity.json (4 samples of 5)"
 }
 
+# cpu_cost <kind> <cpu seconds>:<seconds>...: one cost line of <kind> per pair; a side left empty
+# leaves its key out.
+cpu_cost() {
+  local pair
+  mkdir -p "$STATE_DIR"
+  for pair in "${@:2}"; do
+    jq -cn --arg kind "$1" --arg cpu "${pair%:*}" --arg seconds "${pair#*:}" \
+      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: 1048576, measure: "footprint"}
+       + (if $cpu == "" then {} else {cpu_seconds: ($cpu | tonumber)} end)
+       + (if $seconds == "" then {} else {seconds: ($seconds | tonumber)} end)' >>"$STATE_DIR/costs.jsonl"
+  done
+}
+
+# cost_cores <costs --json>: each test: and heavy: kind as [kind, cores, cores_source], and any
+# other kind that has either key.
+cost_cores() {
+  jq -c '.costs[] | select((.kind | test("^(test|heavy):")) or has("cores") or has("cores_source"))
+    | [.kind, .cores, .cores_source]' <<<"$1"
+}
+
+@test "costs: a run's cores are its seed until 5 lines, then the 90th percentile of its last 20" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  cpu_cost test:four 60:60 120:60 180:60 240:60
+  cpu_cost heavy:four 60:60 120:60 180:60 240:60
+  cpu_cost test:five 60:60 120:60 180:60 240:60 300:60
+  # The 9th of 10.
+  cpu_cost heavy:ten 60:60 120:60 180:60 240:60 300:60 360:60 420:60 480:60 540:60 600:60
+  # The 3 lines of 9 cores are older than the last 20.
+  # shellcheck disable=SC2046 # one word per line
+  cpu_cost heavy:old 540:60 540:60 540:60 $(printf '120:60 %.0s' {1..20})
+  # Never under half a core.
+  # shellcheck disable=SC2046 # one word per line
+  cpu_cost test:idle $(printf '6:60 %.0s' {1..20})
+  # A line with no CPU or no number of seconds is no sample; one of 0 seconds counts as 1 second.
+  cpu_cost test:gaps 120:60 120:60 120:60 120:60 :60 120:
+  echo '{"at":"2026-11-01T10:00:00Z","kind":"test:gaps","peak_bytes":1,"measure":"footprint","cpu_seconds":9,"seconds":"60"}' \
+    >>"$STATE_DIR/costs.jsonl"
+  cpu_cost test:instant 2:0 2:0 2:0 2:0 2:0
+  run_bin -0 team-capacity costs --json
+  run -0 cost_cores "$output"
+  assert_equal "$output" '["heavy:four",3,"seed"]
+["heavy:old",2,"learned"]
+["heavy:ten",9,"learned"]
+["test:five",5,"learned"]
+["test:four",1,"seed"]
+["test:gaps",1,"seed"]
+["test:idle",0.5,"learned"]
+["test:instant",2,"learned"]'
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"test_cores": 1.5, "heavy_cores": 4}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity costs --json
+  run -0 cost_cores "$output"
+  assert_contains "$output" '["test:four",1.5,"seed"]'
+  assert_contains "$output" '["heavy:four",4,"seed"]'
+}
+
+# cores_reading <others> <stacks> [<jq filter>]: a stored reading of an 8-core Linux machine, taken
+# now, with that many cores busy in other programs and in stacks.
+cores_reading() {
+  busy_reading ".cpu = {cpus: 8, seconds: 300, stacks: $2, team: 1.5, others: $1}${3:+ | $3}"
+}
+
+# status_cores: status --json's cores, on one line.
+status_cores() {
+  "$REPO_ROOT/bin/team-capacity" status --json | jq -c .cores
+}
+
+@test "status: the workers get the CPU budget less the stacks' cores, the line is twice that, and the live runs hold their own cores" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"reserve_cores": 2}' >"$HOME/.config/agent-team/capacity.json"
+  cores_reading 1 1
+  run_entry aaaaaaaaaaaa test:x $$ 100 '.cores = 1.5'
+  run_entry bbbbbbbbbbbb test:y $$ 100 '.cores = 0.5'
+  run -0 --separate-stderr status_cores
+  assert_equal "$output" '{"limit":8,"base":4,"budget":5,"stacks":1,"workers":4,"overbook":2,"held":2,"free":6}'
+  run_bin -0 team-capacity status
+  assert_contains "$output" "cores: runs hold 2 of 8, 6 free; the limit is 2 times a base of 4; the workers have 4, from a budget of 5 and stacks at 1"
+}
+
+@test "status: macOS counts its line from the budget without reserve_cores, still within the level's share" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"reserve_cores": 2}' >"$HOME/.config/agent-team/capacity.json"
+  cores_reading 1 1
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.workers, .base, .limit]' <<<"$output")" '[4,4,8]'
+  cores_reading 1 1 '.os = "macos"'
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.workers, .base, .limit]' <<<"$output")" '[4,6,12]'
+  # With nothing else running the full level's 90% of 8 cores, 7.2, is the smaller bound.
+  cores_reading 0 1 '.os = "macos"'
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.base, .limit]' <<<"$output")" '[6.2,12.4]'
+}
+
+@test "status: the stacks' cores are their mean over 15 minutes, with no CPU reading the budget is the level's share, and the workers get min_cores at least" {
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.budget, .stacks, .workers, .limit]' <<<"$output")" '[10.8,0,10.8,21.6]'
+  # Older than 15 minutes, then three inside: 4 cores, no figure and no CPU reading.
+  cores_reading 1 9 '.at = (now - 1200 | floor | todate)'
+  cores_reading 1 4 '.at = (now - 600 | floor | todate)'
+  cores_reading 1 0 '.at = (now - 300 | floor | todate) | del(.cpu.stacks)'
+  busy_reading
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.budget, .stacks, .workers]' <<<"$output")" '[6,1.33,4.67]'
+  # The other programs take every core, so the budget is under min_cores.
+  cores_reading 8 0
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.budget, .workers, .base, .limit, .free]' <<<"$output")" '[0,1,1,2,2]'
+}
+
+@test "status: an admitted run holds its own cores, else its kind's, a waiting one none, and free stops at 0" {
+  cores_reading 1 1
+  cpu_cost test:learned 120:60 120:60 120:60 120:60 120:60
+  run_entry aaaaaaaaaaaa test:learned $$ 100 '.cores = 5'
+  run_entry bbbbbbbbbbbb test:learned $$ 100
+  run_entry cccccccccccc heavy:unseen $$ 100 '.cores = null'
+  run_entry dddddddddddd heavy:unseen $$ 100 '.state = "waiting" | .admitted = null'
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.limit, .held, .free]' <<<"$output")" '[10,10,0]'
+  run_entry eeeeeeeeeeee test:unseen $$ 100
+  run -0 --separate-stderr status_cores
+  assert_equal "$(jq -c '[.limit, .held, .free]' <<<"$output")" '[10,11,0]'
+}
+
 @test "a malformed capacity.json is refused by sample, status and costs, naming each problem" {
   mkdir -p "$HOME/.config/agent-team"
   local file=$HOME/.config/agent-team/capacity.json sub
   echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook)"
   done
-  local bad
+  local bad key
+  for key in test_cores heavy_cores cores_overbook; do
+    echo "{\"$key\": 0}" >"$file"
+    run_bin -1 --separate-stderr team-capacity status
+    assert_equal "$stderr" "team-capacity: $file: $key must be a number above 0, not 0"
+  done
   for bad in 0 101 '"95"'; do
     echo "{\"quota_reserve\": $bad}" >"$file"
     run_bin -1 --separate-stderr team-capacity status
@@ -2067,6 +2198,7 @@ old_cost() {
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
   assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
     "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
+    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8; the workers have 10.8, from a budget of 10.8 and stacks at 0" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
@@ -2105,7 +2237,9 @@ old_cost() {
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" "team-capacity: took no reading of the machine's load: no MemTotal and MemAvailable in $TEAM_MEMINFO"
   assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" \
-    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" "quota: no reading")"
+    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
+    "cores: runs hold 0 of 21.6, 21.6 free; the limit is 2 times a base of 10.8; the workers have 10.8, from a budget of 10.8 and stacks at 0" \
+    "quota: no reading")"
   run_bin -0 team-capacity status --stored --json
   assert_equal "$(jq -c '[.stale, .reading]' <<<"$output")" '[true,null]'
 }
@@ -2332,7 +2466,8 @@ EOF
   at=$(jq -r .at "$STATE_DIR/readings.jsonl")
   run_bin -0 team-capacity status --stored
   assert_equal "${lines[1]}" "cpu: the machine's cores are full since $(date -d "$at" +%H:%M): load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
-  assert_contains "${lines[2]}" "  T7: "
+  assert_contains "${lines[2]}" "cores: runs hold "
+  assert_contains "${lines[3]}" "  T7: "
   run_bin -0 team-capacity status --stored --json
   assert_equal "$(jq -c '.cpu_load | [.load, .cpus, .per_core, .figure, .full, .since, .error]' <<<"$output")" \
     "[24,12,2,1.5,true,\"$at\",null]"
@@ -2980,6 +3115,138 @@ pass_machine() {
   cost test:big 10240 10240 10240 10240 10240
 }
 
+# pass_cpu <others>: pass_machine on 8 cores, <others> of them busy in other programs.
+pass_cpu() {
+  pass_machine
+  jq -c --argjson others "$1" '.cpu = {cpus: 8, seconds: 300, stacks: 0, team: 0, others: $others}' \
+    "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+}
+
+# pass_cores <others>: pass_cpu with no core kept back, so runs may hold twice what <others> leave,
+# 14.4 cores at most.
+pass_cores() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"reserve_cores": 0}' >"$HOME/.config/agent-team/capacity.json"
+  pass_cpu "$1"
+}
+
+# cores_cost <kind> <cores>: 5 cost lines of <kind>, enough to learn that it uses <cores> cores.
+cores_cost() {
+  local seconds
+  seconds=$(jq -n "$2 * 60")
+  cpu_cost "$1" "$seconds:60" "$seconds:60" "$seconds:60" "$seconds:60" "$seconds:60"
+}
+
+@test "admit --entry: a waiter short of cores waits, and hears what it needs, what is free and what holds the rest" {
+  pass_cores 2.9
+  cores_cost test:shop:pytest 1.5
+  local n
+  for n in 1 2 3 4 5 6 7; do
+    run_entry "11111111111$n" test:other "$$" 0 '.cores = 1.4'
+  done
+  run_waiter aaaaaaaaaaaa test:shop:pytest 10
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:shop:pytest: it needs 1.5 cores, and 0.4 of 10.2 are free for runs now: 2 x 5.1 cores, 9.8 held by 7 live runs; room comes when a run ends"
+  assert_equal "$(jq -r .state "$STATE_DIR/runs/aaaaaaaaaaaa/entry.json")" waiting
+}
+
+@test "admit --entry: a waiter larger than the whole limit runs alone, and waits behind a run that is live, admitted or held" {
+  pass_cores 6
+  cores_cost test:wide 12
+  run_waiter aaaaaaaaaaaa test:wide 20
+  ask 0 aaaaaaaaaaaa
+  run_waiter bbbbbbbbbbbb test:wide 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:wide: it needs 12.0 cores, and 0.0 of 4.0 are free for runs now: 2 x 2.0 cores, 12.0 held by 1 live run; room comes when a run ends"
+  # One admitted before it in the same walk.
+  rm -r "${STATE_DIR:?}/runs"
+  run_waiter cccccccccccc test:tests-run 20
+  run_waiter dddddddddddd test:wide 10
+  ask 75 dddddddddddd
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" '[["cccccccccccc","admitted"],["dddddddddddd","waiting"]]'
+  # One held before it, for its own asking.
+  rm -r "${STATE_DIR:?}/runs"
+  run_waiter eeeeeeeeeeee heavy:other 20
+  run_waiter ffffffffffff test:wide 10
+  ask 75 ffffffffffff
+  assert_equal "$stderr" "no room for test:wide: it needs 12.0 cores, and 1.0 of 4.0 are free for runs now: 2 x 2.0 cores, 0.0 held by 0 live runs, 3.0 set aside for run eeeeeeeeeeee (heavy:other), which is next; room comes when a run ends"
+}
+
+@test "admit --entry: a pass counts each run it admits before it judges the next, and an admitted run holds those cores whatever its kind learns later" {
+  pass_cores 3
+  cores_cost test:pair 2
+  run_entry 111111111111 test:other "$$" 0 '.cores = 5'
+  run_waiter aaaaaaaaaaaa test:pair 30
+  run_waiter bbbbbbbbbbbb test:pair 20
+  run_waiter cccccccccccc test:pair 10
+  ask 75 cccccccccccc
+  assert_equal "$stderr" "no room for test:pair: it needs 2.0 cores, and 1.0 of 10.0 are free for runs now: 2 x 5.0 cores, 9.0 held by 3 live runs; room comes when a run ends"
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" \
+    '[["111111111111","admitted"],["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"],["cccccccccccc","waiting"]]'
+  rm "$STATE_DIR/costs.jsonl" "$STATE_DIR/runs/pass"
+  cores_cost test:pair 0.5
+  run_waiter dddddddddddd test:tests-run 5 '.kind = "test:later"'
+  cores_cost test:later 2
+  ask 75 dddddddddddd
+  assert_regex "$(jq -r '.reasons.dddddddddddd' "$STATE_DIR/runs/pass")" ' and 0\.5 of 10\.0 are free '
+}
+
+@test "admit --entry: smaller waiters pass one short of cores for 2 minutes, and none after until it has started" {
+  pass_cores 3
+  cores_cost test:four 4
+  # Admitted without a pass, so it holds its kind's cores.
+  cores_cost test:other 7
+  run_entry 111111111111 test:other "$$" 0
+  run_waiter aaaaaaaaaaaa test:four 60
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+
+  run_waiter cccccccccccc test:tests-run 4
+  run_change aaaaaaaaaaaa '.asked = (now - 121 | floor | todate)'
+  ask 75 cccccccccccc
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:four), which has waited 2 min for 4.0 cores"
+  assert_regex "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" '^no room for test:four: it needs 4\.0 cores, and 2\.0 of 10\.0 are free '
+
+  rm -r "${STATE_DIR:?}/runs/111111111111" "${STATE_DIR:?}/runs/pass"
+  ask 0 cccccccccccc
+  assert_equal "$(entry_states | jq -c 'map([.[0], .[1]])')" \
+    '[["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"],["cccccccccccc","admitted"]]'
+}
+
+@test "admit --entry: a waiter short of both memory and cores hears of memory" {
+  pass_cores 3
+  run_entry 111111111111 test:other "$$" 0 '.cores = 10 | .estimate_bytes = 10 * 1073741824'
+  run_waiter aaaaaaaaaaaa test:big 121
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for test:big: it needs 11\.0 GiB, and 10\.0 GiB is free .*; room comes when a run ends or memory frees$'
+  assert_regex "$(jq -r '.reasons.bbbbbbbbbbbb' "$STATE_DIR/runs/pass")" ' which has waited 2 min for 11\.0 GiB$'
+}
+
+@test "admit --entry: a kind that has not learned its cores takes the lower of its own and its seed_kind's" {
+  pass_cores 3
+  cores_cost test:lean 0.5
+  cores_cost test:fat 4
+  cores_cost test:known 2
+  run_waiter aaaaaaaaaaaa test:new 30 '.seed_kind = "test:lean"'
+  run_waiter bbbbbbbbbbbb test:newer 20 '.seed_kind = "test:fat"'
+  run_waiter cccccccccccc test:known 10 '.seed_kind = "test:lean"'
+  ask 0 cccccccccccc
+  assert_equal "$(cat "$STATE_DIR"/runs/*/entry.json | jq -sc 'map([.id, .cores]) | sort')" \
+    '[["aaaaaaaaaaaa",0.5],["bbbbbbbbbbbb",1],["cccccccccccc",2]]'
+}
+
+@test "admit --entry: with the default settings a second run of 1 core runs beside a live one on a budget of 5" {
+  # 8 cores, 2 busy in other programs and 1 kept back.
+  pass_cpu 2
+  run_entry 111111111111 test:tests-run "$$" 0
+  run_waiter aaaaaaaaaaaa test:tests-run 0
+  ask 0 aaaaaaaaaaaa
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq -c '.cores | [.budget, .held]' <<<"$output")" '[5,2]'
+}
+
 @test "admit --entry: one asking admits every waiter that fits, and nothing goes to admitted.json" {
   pass_machine
   run_waiter aaaaaaaaaaaa test:tests-run 20
@@ -3077,8 +3344,8 @@ pass_machine() {
         capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
           runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
                  entry("b"; "test:tests-run"; "waiting"; $now)],
-          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5},
-                   reading: {memory: {total: (32 * $gib), team: 0}},
+          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
+                   reading: {memory: {total: (32 * $gib), team: 0}}, cores: {limit: 10, base: 5, overbook: 2},
                    reserved: {items: [{part: "runs", kind: "test:other", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
     assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
   done
@@ -3742,6 +4009,14 @@ admit_behind_the_lock() {
   assert_contains "$(<"$BATS_TEST_TMPDIR/first")" \
     "team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 10 s; nothing was admitted, try again"
   assert_equal 1 "$(jq length "$STATE_DIR/admitted.json")"
+}
+
+@test "a new run's entry has cores, null" {
+  # shellcheck disable=SC2016 # the inner shell's variables
+  run -0 bash -c 'source "$1/bin/lib/team.sh"; source "$1/bin/lib/runs.sh"
+    runs_make test:tests-run false "" "" probe $$
+    jq -c "[has(\"cores\"), .cores]" "$RUNS_DIR/$RUNS_ID/entry.json"' _ "$REPO_ROOT"
+  assert_equal "$output" '[true,null]'
 }
 
 @test "no program an admission starts keeps capacity.lock, nor one team-heavy starts to write its run's entry" {
