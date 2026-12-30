@@ -310,14 +310,15 @@
 # When it fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
 # logged, but recording its notes failed: <its last stderr line>", "run: team findings record ..."
 # and "then team-next T<n> again for the next step, which logs nothing twice and records nothing
-# twice". A pass on a PR whose live head, the reviewed one, is not the head the ledger holds for it,
-# as after a round that reported review-ready, logs a pr event at that head marked on_pass, once,
-# since a pass counts toward the merge only at the head the ledger holds; on_pass ends no builder's
-# launch, and a branch's replaced PR gets none. Once the review and its done are logged, the last
-# line is what is left for the coordinator, the holder being the task's latest builder launch naming
-# no ticket, under the context mark (`bin/lib/context-mark`, 250,000 tokens today) while team-state
-# reads its context under it or none, and gone when its session is not live. For a pass on a PR,
-# whatever its checks show, the last line arms the checks wait and no merge line is printed:
+# twice". A pass that sends no finding back, on a PR whose live head, the reviewed one, is not the
+# head the ledger holds for it, as after a round that reported review-ready, logs a pr event at that
+# head marked on_pass, once, since a pass counts toward the merge only at the head the ledger holds;
+# on_pass ends no builder's launch, and a branch's replaced PR gets none. Once the review and its
+# done are logged, the last line is what is left for the coordinator, the holder being the task's
+# latest builder launch naming no ticket, under the context mark (`bin/lib/context-mark`, 250,000
+# tokens today) while team-state reads its context under it or none, and gone when its session is
+# not live. For a pass on a PR, whatever its checks show, the last line arms the checks wait and no
+# merge line is printed:
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then merges the PR when its gates hold, says what
 # holds it, or hands a red check back as a round".
