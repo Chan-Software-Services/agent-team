@@ -52,6 +52,15 @@
 #     (<project>, priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
+#   **Refused, and gone past**: the period's denied events, any task's, one line for each guard,
+#     "- <guard>: <count>, in <tasks>; such as: <why>", at most three tasks, the lowest numbers
+#     first, then "and <n> more"; <why> is the newest's, on one line and cut at 160 characters. The
+#     guard with most comes first, then by name, none left out. A refusal's guard is the one its
+#     why, else its what, names first: command-guard (or its rules:<id> or table:<id>),
+#     scratch-only-edits, session-records-guard, team-heavy (or exit 77), pre-commit hook, deny or
+#     permission rule, Claude Code's built-in check or auto mode. One naming none is auto mode's
+#     when the hook logged it (a session, no report, a tool's name as its what), else
+#     "no reason given".
 #   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
@@ -466,6 +475,29 @@ compose() {
       | if $s < 3600 then "\([$s / 60 | floor, 0] | max) min ago"
         elif $s < 172800 then "\($s / 3600 | floor) h ago" else "\($s / 86400 | floor) days ago" end;
     def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
+    def guard_in:
+      . as $text
+      | [["command-guard", "command-guard|\\b(?:rules|table):[a-z0-9]"],
+         ["scratch-only-edits", "scratch-only-edits"],
+         ["session-records-guard", "session[- ]records[- ]guard"],
+         ["team-heavy", "team-heavy|\\bexit 77\\b"],
+         ["pre-commit hook", "pre-commit"],
+         ["deny or permission rule", "\\b(?:deny rule|permission rule)\\b|permission to use"],
+         ["Claude Code\u0027s built-in check", "built-in (?:[a-z-]+ ){0,4}check"],
+         ["auto mode", "auto[- ]mode"]]
+      | map(.[0] as $name | .[1] as $re | $text | match($re; "i") | {$name, at: .offset})
+      | min_by(.at) | .name;
+    def refusing_guard:
+      (.why | tostring | guard_in) // (.what | tostring | guard_in)
+      // if .session != null and .report_kind == null
+            and (.what | tostring | test("^(?:[A-Z][A-Za-z]+|mcp__[A-Za-z0-9_-]+)$"))
+         then "auto mode" else "no reason given" end;
+    def few_tasks: map(.task) | unique | sort_by(.[1:] | tonumber)
+      | (.[:3] | join(", ")) + if length > 3 then " and \(length - 3) more" else "" end;
+    def refusals_by_guard:
+      map(. + {guard: refusing_guard}) | group_by(.guard) | sort_by([-length, .[0].guard])
+      | map("- \(.[0].guard): \(length), in \(few_tasks); such as: "
+          + (sort_by(.ts) | last | .why | tostring | gsub("\\s+"; " ") | clip(160)));
     $tasks[0] as $tasks
     | $inbox_f[0] as $inbox | $sweep_f[0] as $sweep | $uptime_f[0] as $uptime | $queue_f[0] as $queue
     | $warnings_f[0] as $warnings
@@ -497,6 +529,8 @@ compose() {
          else $sweep | map("- \(.text | tostring | clip(300))") | capped($stuck) end)
         + [$tasks | awaiting_resume[] | "- \({task: ., title: $titles[.]} | named): stowed, waiting to resume"]
         | if . == [] then [] else ["**Stuck**"] + . end),
+       ([$events[] | select(.event == "denied" and in_period)] | refusals_by_guard
+        | if . == [] then [] else ["**Refused, and gone past**"] + . end),
        (if $uptime.error != null then [$uptime | unread("Production")]
         elif $uptime.line == null then [] else [$uptime.line] end),
        ["**Usage and warnings**", $week] + $warnings,
