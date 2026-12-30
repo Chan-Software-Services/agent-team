@@ -10,36 +10,44 @@
 #   stowed_at    when team-stowed last ran in the session, null when never
 #   released_at  when a hold of its was last released, null when never
 #   blocks       how many auto-compactions the standing or the last hold refused
+#   summary_due  true from a release until the session's next PostToolUse, which measures the
+#                compaction's summary
 #
 # each time in epoch seconds. Each write is whole, to a temporary file moved into place, under
 # flock on <file>.lock, waited for 5 seconds. Each transition is a JSON line appended to
 # $COMPACT_HOLD_LOG: {"at": "<UTC ISO time>", "session", "event": "held" | "told" | "reminded" |
-# "stowed" | "released"}, a release with its "why": "stowed", "timeout" or "ceiling".
+# "stowed" | "released" | "summary"}, a release with its "why": "stowed", "timeout" or "ceiling", a
+# summary with its "chars", the length of a compaction's summary.
 # It provides:
 #   COMPACT_HOLD_DIR              ~/.local/state/agent-team/compact-hold
 #   COMPACT_HOLD_LOG              ~/.local/state/agent-team/compact-hold.log
 #   compact_hold_session <id>     whether <id> may name a record: letters, digits and dashes.
 #   compact_hold_read <session>   prints the session's record, the empty one (every time null,
-#                                 blocks 0) with no file; fails, saying so on stderr, for a file
-#                                 that is not one JSON object.
+#                                 blocks 0, summary_due false) with no file; fails, saying so on
+#                                 stderr, for a file that is not one JSON object.
 #   compact_hold_update <session> <program> [jq arguments...]
 #                                 under the lock, runs the jq <program> on the record as
 #                                 compact_hold_read prints it, with $now the time in epoch seconds
 #                                 (TEAM_COMPACT_HOLD_NOW when set, the tests' clock);
 #                                 the program prints one object, whose record is the new record,
 #                                 written when it differs from the one read, and whose log is a
-#                                 list of {event} or {event, why}, each appended to the log with
-#                                 the time and the session; the whole object is printed as one
-#                                 line. Fails, writing nothing and saying why on stderr, when the
-#                                 lock is not had in 5 seconds or the read or the program fails;
-#                                 fails too, printing nothing, when the log cannot be opened
-#                                 or the record's write fails, the record then as it was and
-#                                 the log with no new line, or when the append itself fails,
-#                                 after the write.
+#                                 list of {event} with any fields of its own, each appended to the
+#                                 log with the time and the session; the whole object is printed
+#                                 as one line. Fails, writing nothing and saying why on stderr,
+#                                 when the lock is not had in 5 seconds or the read or the program
+#                                 fails; fails too, printing nothing, when the log cannot be opened
+#                                 or the record's write fails, the record then as it was and the
+#                                 log with no new line, or when the append itself fails, after
+#                                 the write.
 #   compact_hold_context <file>   prints the tokens the latest main-conversation reply of the
 #                                 transcript <file> read (input, cache writes and cache reads, as
 #                                 team.sh's session_context sums them), 0 when it has none or
 #                                 cannot be read.
+#   compact_hold_summary <file> <seconds>
+#                                 prints the length in characters of the latest main-conversation
+#                                 compaction summary of the transcript <file>, when it was written
+#                                 at <seconds>, an epoch time, or later; else, or when the file or
+#                                 the entry cannot be read, nothing. It prints none of the text.
 #   compact_hold_clock <seconds>  prints an epoch time as HH:MM, in UTC.
 # shellcheck shell=bash
 
@@ -53,8 +61,8 @@ compact_hold_session() {
 compact_hold_read() {
   local hold_file=$COMPACT_HOLD_DIR/$1.json
   if [[ ! -e $hold_file ]]; then
-    echo '{"held_at":null,"told_at":null,"stowed_at":null,"released_at":null,"blocks":0}'
-  elif ! jq -ce '{held_at: null, told_at: null, stowed_at: null, released_at: null, blocks: 0} + objects' "$hold_file" 2>/dev/null; then
+    echo '{"held_at":null,"told_at":null,"stowed_at":null,"released_at":null,"blocks":0,"summary_due":false}'
+  elif ! jq -ce '{held_at: null, told_at: null, stowed_at: null, released_at: null, blocks: 0, summary_due: false} + objects' "$hold_file" 2>/dev/null; then
     echo "$hold_file is not a compact-hold record" >&2
     return 1
   fi
@@ -95,6 +103,15 @@ compact_hold_context() {
       | numbers | select(. > 0))' 2>/dev/null) || hold_tokens=''
   fi
   echo "${hold_tokens:-0}"
+}
+
+compact_hold_summary() {
+  [[ -n $1 && -f $1 ]] || return 0
+  # As above, jq stops at the first summary it finds. Claude Code stamps it with milliseconds.
+  { tac -- "$1" 2>/dev/null || true; } | jq -nR --argjson since "$2" 'first(inputs | fromjson? | objects
+    | select(.isCompactSummary == true and (.isSidechain | not)))
+    | select((.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $since)
+    | .message.content | strings | length' 2>/dev/null || true
 }
 
 compact_hold_clock() {

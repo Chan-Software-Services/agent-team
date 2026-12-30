@@ -27,18 +27,26 @@
 # PreCompact, any other trigger (manual, Daniel's /compact): never held, and the record is left as
 # it is; it runs with the stowed instructions when a stow stands since the session's last release,
 # else the unstowed ones. An event with no usable session_id runs with the unstowed ones too.
-# The instructions, its stdout on exit 0, which Claude Code gives the compaction's summary:
-#   stowed    "The coordinator stowed at <HH:MM> UTC (team-stowed), so the disk holds its decisions
-#             up to then. Keep in this summary, word for word: ..." (Daniel's decisions and answers
-#             after that time, each promise, each open task's wait)
+# The instructions, its stdout on exit 0, which Claude Code gives the compaction's summary. Both
+# have it name what is on disk and leave the text out, and carry over from an earlier summary
+# nothing the ledger, tasks/ or the memory holds (no finished task, merged PR or lesson):
+#   stowed    "The coordinator stowed at <HH:MM> UTC (team-stowed), so the disk holds what came
+#             before then. Copy word for word only what came after the stow: ..." (Daniel's
+#             decisions and answers, and each promise made to them), the whole summary under
+#             20,000 characters
 #   unstowed  "The coordinator did not stow before this compaction (<why>). Keep in this summary,
-#             word for word: ... Begin the next turn by running the stow skill on what this summary
-#             holds.", <why> being "it was held 15 minutes after the tell", "the conversation
-#             reached 300k tokens" or "no stow was recorded"
+#             word for word: ..." (every decision and answer of Daniel's, each promise, each open
+#             task's wait, but for what an earlier summary carried from before the last stow)
+#             "... Begin the next turn by running the stow skill on what this summary holds.",
+#             <why> being "it was held 15 minutes after the tell", "the conversation reached 300k
+#             tokens" or "no stow was recorded"
 # PostToolUse, with a hold standing, not stowed since it began and not yet told: it logs "told" and
 # prints {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": <text>}},
 # the text telling the coordinator to run the stow skill now and end it with team-stowed, and when
 # the compaction runs anyway. Told once per hold; every other PostToolUse prints nothing.
+# The first PostToolUse after a release also logs "summary" with chars, the length of the latest
+# summary the transcript_path holds from the release on, and never its text; with none it can read
+# it logs nothing, and no later one looks again.
 # UserPromptSubmit and Stop, with a hold standing and not stowed since it began, remind: each logs
 # "reminded" and prints that text, the prompt as its additionalContext (hookEventName
 # "UserPromptSubmit"), the turn's end as {"decision": "block", "reason": <text>}, which keeps the
@@ -75,16 +83,17 @@ team_exit_trap 'status=$?; [[ $status != 2 || -n $holding ]] || exit 1'
 source "$TEAM_LIB/compact-hold.sh"
 
 keep='every promise made to Daniel; and each open task'"'"'s id with what it waits on.'
+dropped='no finished task, no merged pull request, no lesson'
 
 # stowed <stowed_at>: the compaction runs after a stow.
 stowed() {
-  echo "The coordinator stowed at $(compact_hold_clock "$1") UTC (team-stowed), so the disk holds its decisions up to then. Keep in this summary, word for word: every decision or answer Daniel gave after that time, with its Discord message id; $keep"
+  echo "The coordinator stowed at $(compact_hold_clock "$1") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, and each promise made to them. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
   exit 0
 }
 
 # unstowed <why>: the compaction runs with no stow before it.
 unstowed() {
-  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep Begin the next turn by running the stow skill on what this summary holds."
+  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep The exception is what an earlier summary carried from before the last stow, which is on disk: name its file or id, leave its text out, and carry over nothing that the ledger, tasks/ or the memory holds: $dropped. Begin the next turn by running the stow skill on what this summary holds."
   exit 0
 }
 
@@ -128,7 +137,7 @@ case $name in
     fi
     context=$(compact_hold_context "$(jq -r '.transcript_path | strings' <<<"$event")")
     out=$(compact_hold_update "$session" '
-      def release($why): {record: (.held_at = null | .told_at = null | .released_at = $now),
+      def release($why): {record: (.held_at = null | .told_at = null | .released_at = $now | .summary_due = true),
         log: [{event: "released", why: $why}], run: $why, stowed_at};
       def fresh: .stowed_at != null and $now - .stowed_at < 600;
       if .held_at == null or (.stowed_at != null and .stowed_at >= .held_at and (fresh | not)) then
@@ -147,12 +156,23 @@ case $name in
     ;;
   PostToolUse)
     out=$(compact_hold_update "$session" '
-      if .held_at != null and (.stowed_at == null or .stowed_at < .held_at) and .told_at == null
-      then {record: (.told_at = $now), log: [{event: "told"}], runs_at: ($now + 900)} else {record: .} end')
-    runs_at=$(jq -r '.runs_at // ""' <<<"$out")
-    [[ -n $runs_at ]] || exit 0
-    jq -cn --arg text "$(tell_text "$runs_at" 1)" \
+      (if .summary_due then .released_at else null end) as $since
+      | .summary_due = false
+      | if .held_at != null and (.stowed_at == null or .stowed_at < .held_at) and .told_at == null
+        then {record: (.told_at = $now), log: [{event: "told"}], runs_at: ($now + 900)} else {record: .} end
+      | .summary_since = $since')
+    {
+      IFS= read -r runs_at
+      IFS= read -r since
+    } < <(jq -r '.runs_at // "", .summary_since // ""' <<<"$out")
+    [[ -z $runs_at ]] || jq -cn --arg text "$(tell_text "$runs_at" 1)" \
       '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $text}}'
+    [[ -n $since ]] || exit 0
+    chars=$(compact_hold_summary "$(jq -r '.transcript_path | strings' <<<"$event")" "$since")
+    [[ -n $chars ]] || exit 0
+    # A measure that cannot be logged is lost, not the tell, which a failed hook would not deliver.
+    compact_hold_update "$session" '{record: ., log: [{event: "summary", chars: $chars}]}' \
+      --argjson chars "$chars" >/dev/null || exit 0
     ;;
   UserPromptSubmit)
     text=$(remind)
