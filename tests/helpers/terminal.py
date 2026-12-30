@@ -6,8 +6,8 @@ since the previous one shows its --expect, in order; then the output is read to 
 Prints everything the terminal showed, with \\r\\n as \\n, and exits as the command did, or 124
 once the command hangs, naming on stderr the text it was still waiting for. A hang is 180 s with no
 new output, or 10 minutes in all for one that keeps printing: it catches a command that stops or
-loops, while a long run on a busy machine (tests/run runs the bats files in parallel, and a whole
-team-doctor prints nothing until it ends) still ends.
+loops, while a long run on a busy machine (tests/run runs the bats files in parallel, and
+team-bootstrap prints nothing while it reads a whole team-doctor --json) still ends.
 """
 
 import os
