@@ -48,7 +48,7 @@
 <li>Before a production write, the ops agent reads the exact documents the write will match, reports a question with their count, their ids and each write call, and waits for the answer. <cite>roles/ops.md:25-29</cite></li>
 <li>A <strong>topic</strong> session is one topic's read-only design or research conversation with Daniel, started by the assistant on their word. <cite>roles/topic.md:3</cite></li>
 <li>A topic session researches the web, the code and the records read-only, writes only its task directory, and changes no repository. <cite>roles/topic.md:8-9</cite></li>
-<li>The <strong>assistant</strong> does not do what needs a worker or a repository change: that goes to the coordinator, but for a new repository, which the assistant makes by <code>team-repo-create</code> on Daniel's word. Merges, asks, plans and a task's status stay in <code>#coordinator</code> and the task's thread. <cite>roles/assistant.md:15-16</cite></li>
+<li>For the <strong>assistant</strong>, merges, asks, plans and a task's status stay in <code>#coordinator</code> and the task's thread. <cite>roles/assistant.md:16</cite></li>
 <li>To hand something to the coordinator, the assistant writes the body to a file, runs <code>team-assistant send</code>, and sends the coordinator the hand-off's id. <cite>roles/assistant.md:68-69</cite></li>
 <li>The assistant's <strong>read session</strong> answers one production question of Daniel's, relayed by the assistant, then reports to the assistant and stops. <cite>roles/assistant-read.md:3</cite></li>
 <li>The <strong>coordinator</strong> hears Daniel in <code>#coordinator</code> and each task's thread, the workers through reports, and the assistant by message. It opens tasks, briefs and launches workers, keeps the ledger, and merges on passed gates. <cite>roles/coordinator.md:4-5</cite></li>
@@ -105,7 +105,7 @@
 <p class="lead">A worker's settings are its role's file laid over a shared one, and the hooks they name run around the session's tool calls.</p>
 <p>The directory <code>settings/</code> holds the worker settings: <code>worker.json</code>, which is shared, and one file per role layered on it, in which <code>team-worker</code> fills in the placeholders. <cite>LAYOUT.md:281</cite></p>
 <p><code>bin/lib/role-settings.jq</code> renders a role's settings: the permission lists, each event's hook list and each auto mode list are joined, the shared ones first, so a role's hooks add to the shared hooks. <cite>bin/lib/role-settings.jq:1-2</cite> <cite>bin/lib/role-settings.jq:4-8</cite></p>
-<p>The shared file runs hooks before a worker's Bash call: the lease fence, then the command guard, then <code>session-records-guard</code>, which also runs before a read or a search. Each blocks the call when it fails. <cite>settings/worker.json:598-611</cite></p>
+<p>The shared file runs hooks before a worker's Bash call: the lease fence, the command guard and <code>session-records-guard</code>, which also runs before a read or a search. Each blocks the call when it fails. <cite>settings/worker.json:598-611</cite></p>
 <p><code>settings/planner.json</code> and <code>settings/reviewer.json</code> each set a shorter prompt cache time than the shared file's, since a reviewer's or planner's cache is rarely read after five minutes. <cite>LAYOUT.md:282</cite> <cite>settings/planner.json:2</cite> <cite>settings/reviewer.json:2</cite></p>
 <p>Both run the <code>scratch-only-edits</code> hook before an edit or a Bash call, blocking on failure. <cite>settings/planner.json:27-30</cite> <cite>settings/reviewer.json:4-13</cite></p>
 <p>The ops role's file runs <code>ops-log</code> before and after each production tool call, and on its failure. <cite>settings/ops.json:38-52</cite></p>
@@ -118,7 +118,7 @@
 <p>The directory <code>bin/hooks/</code> holds the sessions' hooks, with git's hooks for the code checkout and for the team home in two directories under it. <cite>LAYOUT.md:16-18</cite></p>
 <ul>
 <li><code>command-guard</code> runs before the Bash calls of a worker, of the assistant and of a gate's agents. It refuses a guarded thing a command runs, never for its name inside an argument, a commit message, a search or a file's text. <cite>bin/hooks/command-guard:2-6</cite></li>
-<li><code>scratch-only-edits</code> keeps the files that planners, topic sessions and reviewers write inside the worktree's <code>.scratch/</code> directory, and lets a planner or a topic session also write inside the task directory of each of its task's other worktrees. The settings of an ops session run the same hook and name one file to it, <code>.scratch/answer.md</code>. <cite>bin/hooks/scratch-only-edits:2-4</cite> <cite>settings/ops.json:34-35</cite></li>
+<li>The settings of an ops session run the hook <code>scratch-only-edits</code> and name one file to it, <code>.scratch/answer.md</code>. <cite>settings/ops.json:34-35</cite></li>
 <li><code>session-records-guard</code> lets a worker reach, of the session records Claude Code keeps, only its own, and refuses its subagents' transcripts. <cite>bin/hooks/session-records-guard:2-4</cite></li>
 <li><code>ledger-relay</code> appends to the ledger the events that a write-confined session's scripts spooled, which they cannot write themselves. <cite>bin/hooks/ledger-relay:2-4</cite></li>
 <li><code>denial-log</code> logs each denial auto mode makes as an event in the ledger, so the retro reads the denials from the ledger instead of the transcripts. <cite>bin/hooks/denial-log:2-3</cite></li>
@@ -192,8 +192,8 @@
 <section id="models">
 <details open>
 <summary><h2>Models and effort</h2></summary>
-<p class="lead">One file in the team home holds a model and an effort for each category of session, and a launch that is told no model reads it by the session's category.</p>
-<p>The file is the team home's <code>models.toml</code>, and <code>team models</code> is its one reader. The assistant's read session is launched with no model and runs on its settings' word. <cite>sops/models.md:5</cite> <cite>crates/team-model/src/models.rs:8</cite> <cite>bin/claude-assistant-read:104-105</cite></p>
+<p class="lead">One file in the team home holds a model and an effort for each category of session.</p>
+<p>The file is the team home's <code>models.toml</code>. The assistant's read session is launched with no model and runs on its settings' word. <cite>sops/models.md:3</cite> <cite>crates/team-model/src/models.rs:8</cite> <cite>bin/claude-assistant-read:104-105</cite></p>
 <p>A worker's category is the one its brief's template maps to, else its role's, and it is resolved with the worktree's project and the task's path. <cite>bin/team-worker:144-149</cite> <cite>bin/team-worker:150-154</cite></p>
 <p>A table in <code>team-model</code> maps each brief template to its category: the feature planner's template to a planner category of its own, for one, and the guide's to the builder's. <cite>crates/team-model/src/models.rs:44-54</cite></p>
 <p>Each category falls back through its parent, the part before its last dot, to <code>default</code>. <cite>sops/models.md:31</cite></p>
