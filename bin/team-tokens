@@ -2325,8 +2325,8 @@ def build_report(opts):
         return sum(r["w"] for t in tasks for r in by_task.get(t, []) if r["role"] in WORKERS and (role is None or r["role"] == role))
 
     # A task that logged no ticket done would add its cost to a per-ticket figure and no ticket.
-    ticketed = [t for t in complete if any(e.get("event") == "ticket-done" for e in by_task_events.get(t, []))]
-    unticketed = [t for t in complete if t not in ticketed]
+    with_ticket_done = [t for t in complete if any(e.get("event") == "ticket-done" for e in by_task_events.get(t, []))]
+    without_ticket_done = [t for t in complete if t not in with_ticket_done]
     coordinator_w = sum(r["w"] for r in rows if r["role"] == "coordinator")
     report["outcomes"] = {
         "sessions": outcome_sessions,
@@ -2339,12 +2339,12 @@ def build_report(opts):
             "launches": kinds["launch"],
         },
         "complete_tasks": {"count": len(complete), "merged": done["merged"], "tickets_done": done["ticket-done"], "reviews": done["review"],
-                           "without_ticket_done": {"count": len(unticketed), "worker_w": r6(task_w(tasks=unticketed)),
-                                                   "builder_w": r6(task_w("builder", unticketed))}},
+                           "without_ticket_done": {"count": len(without_ticket_done), "worker_w": r6(task_w(tasks=without_ticket_done)),
+                                                   "builder_w": r6(task_w("builder", without_ticket_done))}},
         "measures": {
             "worker_w_per_merge": r6(ratio(task_w(), done["merged"])),
-            "worker_w_per_ticket": r6(ratio(task_w(tasks=ticketed), done["ticket-done"])),
-            "builder_w_per_ticket": r6(ratio(task_w("builder", ticketed), done["ticket-done"])),
+            "worker_w_per_ticket": r6(ratio(task_w(tasks=with_ticket_done), done["ticket-done"])),
+            "builder_w_per_ticket": r6(ratio(task_w("builder", with_ticket_done), done["ticket-done"])),
             "reviewer_w_per_review": r6(ratio(task_w("reviewer"), done["review"])),
             "coordinator_w_per_merge": r6(ratio(coordinator_w, kinds["merged"])),
             "coordinator_w_per_launch": r6(ratio(coordinator_w, kinds["launch"])),
