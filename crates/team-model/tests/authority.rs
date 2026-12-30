@@ -31,70 +31,220 @@ const DISCORD: Principal = Principal::Door {
     kind: DoorKind::Discord,
 };
 
-const READERS: &[Verb] = &[
-    Verb::Hello,
-    Verb::Status,
-    Verb::Sessions,
-    Verb::ReportShow,
-    Verb::ListInbox,
-    Verb::OweList,
-    Verb::Queue,
-    Verb::NoticeList,
-    Verb::Uptake,
-    Verb::UptimeStatus,
-    Verb::ConsultRecord,
-    Verb::ConsultList,
-    Verb::ConsultCheck,
-    Verb::PreferenceList,
+const ENGINE: &[&str] = &[
+    "adopt_inbox",
+    "answer_ask",
+    "append",
+    "ask",
+    "consult_check",
+    "consult_list",
+    "consult_record",
+    "conversation_archive",
+    "conversation_open",
+    "day_add",
+    "day_date",
+    "day_done",
+    "day_drop",
+    "day_keep",
+    "day_list",
+    "door_result",
+    "events",
+    "findings_list",
+    "findings_numbers",
+    "findings_record",
+    "findings_triage",
+    "hello",
+    "lease_anchor",
+    "lease_check",
+    "lease_release",
+    "lease_renew",
+    "lease_status",
+    "lease_take",
+    "list_inbox",
+    "log_word",
+    "memory_approve",
+    "memory_collect",
+    "memory_drop",
+    "memory_due",
+    "memory_list",
+    "memory_regroup",
+    "memory_revise",
+    "memory_ticket",
+    "notice_judge",
+    "notice_list",
+    "owe_add",
+    "owe_done",
+    "owe_list",
+    "owe_renew",
+    "post",
+    "post_inbox",
+    "preference_list",
+    "preference_propose",
+    "preference_settle",
+    "queue",
+    "queue_amend",
+    "queue_approve",
+    "queue_drop",
+    "queue_import",
+    "queue_propose",
+    "queue_ready",
+    "queue_set",
+    "queue_take",
+    "queue_tidy",
+    "read_word",
+    "report",
+    "report_show",
+    "sessions",
+    "status",
+    "uptake",
+    "uptime_run",
+    "uptime_status",
+    "zone_set",
 ];
+
+const COMMAND_LINE: &[&str] = &[
+    "adopt_inbox",
+    "answer_ask",
+    "append",
+    "ask",
+    "consult_check",
+    "consult_list",
+    "consult_record",
+    "conversation_archive",
+    "conversation_open",
+    "day_add",
+    "day_date",
+    "day_done",
+    "day_drop",
+    "day_keep",
+    "day_list",
+    "events",
+    "findings_list",
+    "findings_numbers",
+    "findings_record",
+    "findings_triage",
+    "hello",
+    "lease_anchor",
+    "lease_check",
+    "lease_release",
+    "lease_renew",
+    "lease_status",
+    "lease_take",
+    "list_inbox",
+    "log_word",
+    "memory_approve",
+    "memory_collect",
+    "memory_drop",
+    "memory_due",
+    "memory_list",
+    "memory_regroup",
+    "memory_revise",
+    "memory_ticket",
+    "notice_judge",
+    "notice_list",
+    "owe_add",
+    "owe_done",
+    "owe_list",
+    "owe_renew",
+    "post",
+    "post_inbox",
+    "preference_list",
+    "preference_propose",
+    "preference_settle",
+    "queue",
+    "queue_amend",
+    "queue_approve",
+    "queue_drop",
+    "queue_import",
+    "queue_propose",
+    "queue_ready",
+    "queue_set",
+    "queue_take",
+    "queue_tidy",
+    "read_word",
+    "report",
+    "report_show",
+    "sessions",
+    "status",
+    "uptake",
+    "uptime_run",
+    "uptime_status",
+    "zone_set",
+];
+
+const READERS: &[&str] = &[
+    "consult_check",
+    "consult_list",
+    "consult_record",
+    "hello",
+    "list_inbox",
+    "notice_list",
+    "owe_list",
+    "preference_list",
+    "queue",
+    "report_show",
+    "sessions",
+    "status",
+    "uptake",
+    "uptime_status",
+];
+
+const WORK: &[&str] = &["consult_list", "consult_record", "post"];
+
+const DOOR: &[&str] = &["door_result", "events", "hello"];
+
+const THROUGH_DOOR: &[&str] = &[];
+
+fn held_by(principal: &Principal) -> Vec<&'static str> {
+    let mut names: Vec<&str> = Verb::ALL
+        .iter()
+        .copied()
+        .filter(|verb| authorize(principal, *verb).is_ok())
+        .map(Verb::name)
+        .collect();
+    names.sort_unstable();
+    names
+}
 
 #[test]
 fn the_engine_holds_every_verb() {
-    assert_eq!(verbs(&Principal::Engine), Verb::ALL);
+    assert_eq!(held_by(&Principal::Engine), ENGINE);
 }
 
 #[test]
 fn daniel_at_the_command_line_holds_every_verb_but_door_result() {
-    let but_door_result: Vec<Verb> = Verb::ALL
-        .iter()
-        .copied()
-        .filter(|verb| *verb != Verb::DoorResult)
-        .collect();
-    assert_eq!(verbs(&Principal::DanielAtCommandLine), but_door_result);
+    assert_eq!(held_by(&Principal::DanielAtCommandLine), COMMAND_LINE);
 }
 
 #[test]
 fn a_judgment_session_holds_the_readers() {
-    assert_eq!(verbs(&session(SessionKind::Judgment, "reviewer")), READERS);
+    assert_eq!(
+        held_by(&session(SessionKind::Judgment, "reviewer")),
+        READERS
+    );
 }
 
 #[test]
 fn a_conversation_session_holds_the_readers() {
     assert_eq!(
-        verbs(&session(SessionKind::Conversation, "assistant")),
+        held_by(&session(SessionKind::Conversation, "assistant")),
         READERS
     );
 }
 
 #[test]
 fn a_work_session_holds_post_and_the_consult_verbs() {
-    assert_eq!(
-        verbs(&session(SessionKind::Work, "builder")),
-        &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList][..]
-    );
+    assert_eq!(held_by(&session(SessionKind::Work, "builder")), WORK);
 }
 
 #[test]
 fn daniel_through_the_door_holds_no_verb() {
-    assert_eq!(verbs(&Principal::DanielThroughDoor), &[][..]);
+    assert_eq!(held_by(&Principal::DanielThroughDoor), THROUGH_DOOR);
 }
 
 #[test]
 fn a_door_holds_hello_events_and_door_result() {
-    assert_eq!(
-        verbs(&DISCORD),
-        &[Verb::Hello, Verb::Events, Verb::DoorResult][..]
-    );
+    assert_eq!(held_by(&DISCORD), DOOR);
 }
 
 #[test]
@@ -290,8 +440,8 @@ fn no_session_or_door_holds_a_lease_verb() {
 #[test]
 fn a_principal_may_call_each_verb_it_holds() {
     for principal in every_principal() {
-        for verb in verbs(&principal) {
-            assert_eq!(authorize(&principal, *verb), Ok(()));
+        for verb in verbs(&principal).iter().copied() {
+            assert_eq!(authorize(&principal, verb), Ok(()));
         }
     }
 }
