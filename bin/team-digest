@@ -61,7 +61,7 @@
 #     reply-scan, pre-commit hook, deny or permission rule, Claude Code's built-in check or auto
 #     mode. One naming none of these is auto mode's when the hook logged it (a session, no report,
 #     a tool's name as its what), else "no reason given". A denial the hook logged and the worker
-#     also reported counts twice.
+#     also reported as allowed-way counts twice.
 #   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
