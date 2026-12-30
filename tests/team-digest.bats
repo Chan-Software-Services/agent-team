@@ -1101,7 +1101,7 @@ hooked() {
 # The refusals section of the draft text <draft>, from its heading to its blank line:
 # refusals_section <draft>
 refusals_section() {
-  sed -n '/^\*\*Refused, and gone past/,/^$/p' <<<"$1" | sed '${/^$/d}'
+  sed -n '/^\*\*Refused calls/,/^$/p' <<<"$1" | sed '${/^$/d}'
 }
 
 @test "each guard that refused in the period has one line, with its count and tasks, one with no reason included, and none from before it" {
@@ -1134,7 +1134,7 @@ refusals_section() {
   stub_reply team-sweep '[{"task": "T5", "kind": "silent", "text": "T5 silent: T5-builder quiet for 40 min"}]' 1
   run_bin -0 --separate-stderr team-digest draft
   assert_equal "$stderr" ""
-  assert_equal "$(refusals_section "$output")" "**Refused, and gone past**
+  assert_equal "$(refusals_section "$output")" "**Refused calls**
 - command-guard: 5, in T8, T9, T12 and 2 more; such as: command-guard refused the jar move, and the suite would exit 77
 - auto mode: 3, in T8, T13; such as: auto mode called the jar label unclear
 - deny or permission rule: 2, in T16; such as: You don't have permission to use the attic
@@ -1146,7 +1146,7 @@ refusals_section() {
 - pre-commit hook: 1, in T19; such as: ${long:0:157}...
 - reply-scan: 1, in T24; such as: reply-scan refused at secrets:pantry-key
 - scratch-only-edits: 1, in T20; such as: Scratch-Only-Edits refused the shelf note"
-  assert_equal "$(grep '^\*\*[SRU]' <<<"$output" | paste -sd ' ')" "**Stuck** **Refused, and gone past** **Usage and warnings**"
+  assert_equal "$(grep '^\*\*[SRU]' <<<"$output" | paste -sd ' ')" "**Stuck** **Refused calls** **Usage and warnings**"
 }
 
 @test "a period with no refusal has no refusals section" {
@@ -1154,4 +1154,13 @@ refusals_section() {
   refused 2026-11-23T20:00:00Z T8 "command-guard refused a jar move before the period"
   run_bin -0 team-digest draft
   [[ $output != *Refused* ]]
+}
+
+@test "a refusal whose worker then stopped is counted under a title that claims only the refusal" {
+  draft_views
+  hooked 2026-11-24T06:00:00Z T8 Bash "no verdict"
+  event 2026-11-24T06:01:00Z T8 blocked '{reason: "the jar shelf stays shut", cause: "denial", role: "builder", session: "b0000001"}'
+  run_bin -0 team-digest draft
+  assert_equal "$(refusals_section "$output")" "**Refused calls**
+- auto mode: 1, in T8; such as: no verdict"
 }

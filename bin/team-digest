@@ -52,7 +52,7 @@
 #     (<project>, priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
-#   **Refused, and gone past**: the period's denied events, any task's, one line for each guard,
+#   **Refused calls**: the period's denied events, any task's, one line for each guard,
 #     "- <guard>: <count>, in <tasks>; such as: <why>", at most three tasks, the lowest numbers
 #     first, then "and <n> more"; <why> is the newest's, on one line and cut at 160 characters. The
 #     guard with most comes first, then by name, none left out. A refusal's guard is the one its
@@ -60,7 +60,8 @@
 #     session-records-guard (or its table:<rule>), team-heavy (or exit 77), content-scan,
 #     reply-scan, pre-commit hook, deny or permission rule, Claude Code's built-in check or auto
 #     mode. One naming none of these is auto mode's when the hook logged it (a session, no report,
-#     a tool's name as its what), else "no reason given".
+#     a tool's name as its what), else "no reason given". A denial the hook logged and the worker
+#     also reported counts twice.
 #   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
@@ -532,7 +533,7 @@ compose() {
         + [$tasks | awaiting_resume[] | "- \({task: ., title: $titles[.]} | named): stowed, waiting to resume"]
         | if . == [] then [] else ["**Stuck**"] + . end),
        ([$events[] | select(.event == "denied" and in_period)] | refusals_by_guard
-        | if . == [] then [] else ["**Refused, and gone past**"] + . end),
+        | if . == [] then [] else ["**Refused calls**"] + . end),
        (if $uptime.error != null then [$uptime | unread("Production")]
         elif $uptime.line == null then [] else [$uptime.line] end),
        ["**Usage and warnings**", $week] + $warnings,
