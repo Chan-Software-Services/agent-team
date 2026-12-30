@@ -15,7 +15,7 @@ use team_api::wire::{
 use team_model::error::Class;
 use teamd::background::Background;
 
-use home::{END_WAIT, Home, Service, answer, door_job, posted};
+use home::{END_WAIT, Home, Service, answer, door_job, executable, posted};
 
 const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:02Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
@@ -33,6 +33,9 @@ const QUIET: Duration = Duration::from_millis(500);
 fn held(lines: &[&str]) -> Home {
     let home = Home::new();
     home.registry(&[("proj", "")]);
+    let scanner = home.code().join("bin/lib");
+    std::fs::create_dir_all(&scanner).expect("the scanner's directory");
+    executable(&scanner.join("content-scan"), "#!/bin/sh\nexit 0\n");
     let project = home.records().join("projects/proj");
     std::fs::create_dir_all(&project).expect("the project's records");
     std::fs::write(
