@@ -241,6 +241,36 @@ unset"
 # wall-clock: freshness compares file times, which a test sets through touch -d from the moved
 # clock while the kernel writes a new file's, and the build's stamp, from the real one.
 # bats test_tags=wall-clock
+@test "a release build that links cargo's own file over a program of the same bytes leaves the program the file it was, and cargo's file its time" {
+  built stale
+  local cargos=$code/target/release/build/teamd/0123456789abcdef/out/teamd before
+  mkdir -p "${cargos%/*}"
+  cp -p "$binary" "$cargos"
+  before=$(stat -c '%i %Y' "$binary")
+  local cargos_before
+  cargos_before=$(stat -c '%i %Y' "$cargos")
+  # A build that fails leaves the program its time too.
+  stub_script cargo <<<'ln -f target/release/build/teamd/0123456789abcdef/out/teamd target/release/teamd; exit 101'
+  teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$(stat -c '%i %Y' "$binary")" "$before"
+  stub_script cargo <<<'ln -f target/release/build/teamd/0123456789abcdef/out/teamd target/release/teamd'
+  teamd teamd_path
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$(stat -c '%i %Y' "$binary")" "${before% *} $(stat -c %Y "$code/target/teamd-build.started")"
+  assert_equal "$(stat -c '%i %Y' "$cargos")" "$cargos_before"
+  # A second name that cannot be made, as where there are no hard links, says nothing.
+  stub_command ln
+  stub_script ln <<<'echo "ln: failed to create hard link" >&2; exit 1'
+  stub_script cargo <<<':'
+  built stale
+  teamd teamd_path
+  assert_equal "$status $stderr" "0 "
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "two callers at once on a stale teamd build it once, the second taking the first's build" {
   local profile one two
   export CARGO_SECONDS=1
@@ -304,6 +334,48 @@ unset"
   assert_equal "$status" 1
   assert_equal "$stderr" "cannot build teamd: cannot put target/bats/teamd in target/release; the log: $code/target/teamd-build.log; run cargo build --profile bats --locked --bin teamd in $code"
   assert_equal "$("$binary")" old
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "a release build whose program cannot be put in place leaves none dated after the build's start" {
+  built stale
+  # Cargo links a file of its own over each program, dated after the build's start as the end of a
+  # compile is.
+  stub_script cargo <<'SH'
+for name in teamd team door-discord; do
+  cp target/release/teamd "target/cargos-$name"
+  echo "# $name" >>"target/cargos-$name"
+  touch -d '+1 minute' "target/cargos-$name"
+  ln -f "target/cargos-$name" "target/release/$name"
+done
+SH
+  mkdir "$code/target/release/.teamd.next"
+  teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "cannot build teamd: cannot put target/release/teamd in target/release; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code"
+  assert_equal "$(find "$code/target/release" -type f -newer "$code/target/teamd-build.started" -printf '%f\n')" ""
+  # Where a copy can be made, cargo's file keeps its time.
+  [[ $code/target/cargos-team -nt $code/target/teamd-build.started ]]
+  [[ $code/target/cargos-door-discord -nt $code/target/teamd-build.started ]]
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "a release build that fails after cargo linked a program leaves it dated no later than the build's start" {
+  built stale
+  stub_script cargo <<'SH'
+cp target/release/teamd target/cargos-team
+touch -d '+1 minute' target/cargos-team
+ln -f target/cargos-team target/release/team
+exit 101
+SH
+  teamd teamd_path
+  assert_equal "$status" 1
+  [[ ! $code/target/release/team -nt $code/target/teamd-build.started ]]
+  [[ $code/target/cargos-team -nt $code/target/teamd-build.started ]]
 }
 
 @test "a failed build refuses with the log's last line, its path and the command to run" {
