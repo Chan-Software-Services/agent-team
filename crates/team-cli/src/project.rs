@@ -63,7 +63,8 @@ Per project:\n\
 \x20                  delivery = \"direct-pr\" (default none)\n\
 \x20 kept_pictures    optional: the directory of the project's kept pictures, the PNG files of its\n\
 \x20                  screens that it commits and draws again when a screen's look changes, as a\n\
-\x20                  path from the repository's root with no / at its end (default none)\n\
+\x20                  path from the repository's root with no / at its end and no empty or .\n\
+\x20                  part (default none)\n\
 \x20 uptime           optional: the project's production checks, which the lease holder's teamd\n\
 \x20                  runs at each heartbeat mark (team uptime), an array of tables ([[<name>.uptime]]), each with\n\
 \x20                  exactly three strings (default none):\n\

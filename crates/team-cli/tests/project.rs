@@ -158,7 +158,7 @@ fn kept_pictures_prints_the_directory_or_an_empty_line_and_check_refuses_a_bad_o
     let bad = Fixture::new(Some(
         &REGISTRY.replace("\"docs/pictures\"", "\"docs/pictures/\""),
     ));
-    let line = "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end";
+    let line = "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part";
     for words in [&["--check"][..], &["beta", "base"]] {
         let (code, _, refusal) = said(&bad.run(words));
         assert_eq!(code, Some(1), "{words:?}");

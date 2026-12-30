@@ -1090,12 +1090,13 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
             }
         }
         if let Some(kept) = project.get("kept_pictures")
-            && kept
-                .as_str()
-                .is_none_or(|kept| !is_relative_path(kept) || kept.ends_with('/'))
+            && kept.as_str().is_none_or(|kept| {
+                !is_relative_path(kept)
+                    || kept.split('/').any(|part| part.is_empty() || part == ".")
+            })
         {
             problems.push(hard(format!(
-                "{name}.kept_pictures: must be a directory's path from the repository's root, with no / at its end"
+                "{name}.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part"
             )));
         }
         uptime_checks += check_uptime(name, project.get("uptime"), &mut problems);

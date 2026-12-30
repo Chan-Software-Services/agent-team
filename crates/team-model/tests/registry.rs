@@ -696,11 +696,15 @@ fn a_kept_pictures_is_a_directorys_relative_path_with_no_slash_at_its_end() {
         "\"~/pictures\"",
         "\"docs/../pictures\"",
         "\"docs/pictures/\"",
+        "\"./docs/pictures\"",
+        "\"docs//pictures\"",
+        "\"docs/./pictures\"",
+        "\".\"",
     ] {
         refused_with(
             &with(bad),
             &[
-                "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end",
+                "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part",
             ],
         );
     }
