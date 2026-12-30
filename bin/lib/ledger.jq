@@ -3194,17 +3194,18 @@ def sweep($sessions; $plan; $activity; $health; $self):
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
-# list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue
-# made them, then team memory due --json's ($memory), its findings, one memory-due for each project
-# whose memory review is due, as team memory made them, then team-current check --json's ($current),
-# one current-stale finding naming each item whose task closed, and each until item on a task T<m>
-# merged that closed with no merge (its closed entry's task being T<m>), counting items by id, so an
-# item with both entries is one, then team-current due --json's for the coordinator's list ($due),
-# one current-due finding for each item whose review date has come, then team-assistant list --open
-# --to coordinator --json's list ($handoffs), one assistant-handoff finding for each sent more than
-# 30 minutes before $now (seconds); each view null when there is nothing to read, and {error} when
-# its script failed, which is one finding of kind queue, memory, current or assistant-handoff naming
-# the error and "fix what <script> names" (one current finding when both team-current views failed).
+# list --json's object ($queue), its findings (queue-ready, queue and the weekly -due ones) as team
+# queue made them, then team memory due --json's ($memory), its findings, one memory-due for each
+# project whose memory review is due, as team memory made them, then team-current check --json's
+# ($current), one current-stale finding naming each item whose task closed, and each until item on a
+# task T<m> merged that closed with no merge (its closed entry's task being T<m>), counting items by
+# id, so an item with both entries is one, then team-current due --json's for the coordinator's list
+# ($due), one current-due finding for each item whose review date has come, then team-assistant list
+# --open --to coordinator --json's list ($handoffs), one assistant-handoff finding for each sent
+# more than 30 minutes before $now (seconds); each view null when there is nothing to read, and
+# {error} when its script failed, which is one finding of kind queue, memory, current or
+# assistant-handoff naming the error and "fix what <script> names" (one current finding when both
+# team-current views failed).
 # Each finding has task and name null, and session null but a memory-due's, its project, a
 # current-due's, its item id, and an assistant-handoff's, its hand-off id, so each project, item and
 # hand-off is a finding of its own.
