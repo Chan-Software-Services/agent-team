@@ -25,6 +25,11 @@ The review is no task: it opens no thread and changes no code.
    - Waits on Daniel: one line for Daniel's list, with the proposal, what it waits on, the options and a recommendation.
    - Clocks: for each proposal with pending findings that expire before the next review, one line for Daniel's list: the counts and the first expiry, with the answers "triage now", "let them expire" and "schedule the architecture review".
      An unapproved proposal near its 30 days is sorted with the rest: Daniel's when it is work, the memory review's when it is a rule, and the architecture review's when it is review notes; a rule or review notes also go on Daniel's list as a clock.
+
+   When `projects/<project>/goals.md` exists in the team home, order that project's ready items by its goals, its guard and its limits, and change no priority, since the page never ranks one project against another.
+   Keep as many of the order's first ids as one current item's line holds, in place of that project's earlier item (`team-current done <its id>`): `team-current add next - "<project> queue-ready, unless urgent or security, opens the first still ready of (none left: order again by the page): <id>, <id>" --where projects/<project>/goals.md --review-by <the next review's day, at most 7 days off>`.
+   When step 3 or the sweep's `queue-ready` names an item of that project, open the first item of that order that is still ready instead (`team-open --queued <id>` takes any ready id), and once none of its ids is still ready, order what is ready by the page again and write a new item.
+   An urgent fault or a security item keeps its place in the queue: when it is the one named, open it.
 3. **Open.** While `team queue list` says there is room, run `team-open --queued <id>` for the proposal its `queue-ready` line names.
    Stop at "no room", or at `team-open`'s exit 75 for room; the rest stay ranked ready for the sweep's `queue-ready`.
 4. **Hand off.** When at least one line waits on Daniel, write the list to a file (`mktemp`).

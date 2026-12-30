@@ -1642,6 +1642,16 @@ skill_step() { # <skill> <n>
   grep -qF '`team post --coordinator --file <line>`' "$skill"
   # A rule waits for the memory review, and review notes for the architecture review.
   grep -qF "the memory review's when it is a rule, and the architecture review's when it is review notes" "$skill"
+  # A goals page orders its project's ready items in a current item, and changes no priority.
+  grep -qF 'When `projects/<project>/goals.md` exists in the team home' "$skill"
+  grep -qF 'change no priority' "$skill"
+  grep -qF '`team-current add next - "' "$skill"
+  grep -qF -- '--where projects/<project>/goals.md --review-by <' "$skill"
+  grep -qF 'open the first item of that order that is still ready' "$skill"
+  grep -qF 'An urgent fault or a security item keeps its place' "$skill"
+  "$REPO_ROOT/bin/team-current" --help | grep -qF 'team-current add <kind> <task or -> <text> --where <detail>'
+  "$REPO_ROOT/bin/team-current" --help | grep -qF -- '--review-by <YYYY-MM-DD>)'
+  "$REPO_ROOT/bin/team-open" --help | grep -qF -- '--queued <id>'
   # The flags it runs are team queue review's.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   # The hand-off kind is one the coordinator sends.
