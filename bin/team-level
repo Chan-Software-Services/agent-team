@@ -11,7 +11,8 @@
 #        team-level tick
 #
 # status   The default. The mode, the level and its share, the team's budget (its memory and
-#          cores, and what bounds each: the share, or what the other programs leave), after its
+#          cores, and what bounds each: the machine's own figure, the share, or what the other
+#          programs leave), after its
 #          cores line the load as team-capacity load says it, what the
 #          team's live work uses and reserves, split as team-capacity status --json splits it,
 #          and the last change, who made it and when. With no reading of the last 10 minutes it
@@ -19,11 +20,13 @@
 #          uses 5.0 GiB, 1.0 GiB of it in swap, and 2.5 cores (the reading at 10:00)": a
 #          team processes' swap counts as use, and the swap part is always said.
 #          With --json one object:
-#          {schema: "team-level/1", machine, mode, level, share, says (the acknowledgement's
+#          {schema: "team-level/1", machine, mode, level, share (null at full with base_cores and
+#          memory_gib both set, whose words then carry no "(N%)"), says (the acknowledgement's
 #          words), budget: {memory_bytes (null with no reading), cores, bound_by: {memory,
-#          cores}, each "share" or "others"}, reserved_bytes,
-#          reserved_split ({sessions_use, runs, admissions, stacks, gates},
-#          the bytes of each part team-capacity status --json splits what is reserved into),
+#          cores}, each "figure", "share" or "others"}, reserved_bytes,
+#          reserved_split ({sessions_use, runs, admissions, stacks, gates, and coordinator with
+#          memory_gib set}, the bytes of each part team-capacity status --json splits what is
+#          reserved into),
 #          reserved (each item team-capacity status --json reserves: {part, kind, task, name,
 #          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap),
 #          swap_bytes (the swap part), cores}, cpu_load (team-capacity load --json's object),
@@ -106,11 +109,14 @@
 # The budget, with T the memory total, C the cores (nproc --all's, the machine's), s the level's
 # share, O_m and O_c what the other programs use, from the newest reading (team-capacity sample) and
 # capacity.json's settings:
-#   memory  max(0, min(s * T, T - O_m - reserve_gib))
-#   cores   max(0, min(s * C, C - O_c - reserve_cores)), from the newest reading with CPU, s * C
-#           (the machine's cores) when none has
+#   memory  memory_gib at full, the lower of it and minor_share * T at minor, whatever the other
+#           programs use; with memory_gib unset, max(0, min(s * T, T - O_m - reserve_gib))
+#   cores   base_cores at full, the lower of it and minor_share * C at minor, whatever the other
+#           programs use; with base_cores unset, max(0, min(s * C, C - O_c - reserve_cores)),
+#           from the newest reading with CPU, s * C (the machine's cores) when none has
 #
-# so none's budget is 0, and a level's never more than what Daniel's programs leave.
+# so none's budget is 0, and without the figures a level's never more than what Daniel's programs
+# leave.
 # Every subcommand but status refuses on a machine that does not hold the lease. A level.jsonl
 # line that is not a level record is refused, naming its number.
 # Refused, exit 1, before it reads or changes anything: every subcommand but status in a worker
@@ -422,7 +428,7 @@ tick() {
   if [[ -n $ts ]]; then
     content=$(jq -r -L "$TEAM_LIB" --arg ts "$ts" --arg stow "$(stow_says)" --slurpfile state "$work/state.json" '
       include "capacity"; include "stack";
-      "Resources: auto \(.change) the team to \(.level) (\($state[0].share | percent)) at \({at: $ts} | capacity_time): \(.reading | level_reason); \($stow)"
+      "Resources: auto \(.change) the team to \(.level)\($state[0].share | percent_note) at \({at: $ts} | capacity_time): \(.reading | level_reason); \($stow)"
       ' "$work/auto.json")
     echo "$content"
   fi

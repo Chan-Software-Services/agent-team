@@ -3032,7 +3032,7 @@ def level_findings:
   else
     (select(.stow != []) | "stow \([.stow[].task] | join(", then "))" as $next
      | {task: null, kind: "level-stow", session: null, name: null, next: $next,
-        text: "level: over budget at \(.level) (\(.share * 100 | round)%): \($next)"}),
+        text: "level: over budget at \(.level)\(if .share == null then "" else " (\(.share * 100 | round)%)" end): \($next)"}),
     (first(.resume[] | select(.fits and .hold == null)) | "relaunch its \(.roles | roles)" as $next
      | {task: null, kind: "level-resume", session: null, name: null, next: $next,
         text: "level: \(.task) fits again: \($next)"}),

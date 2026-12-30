@@ -720,7 +720,11 @@ SCRIPT
   echo '{"full_share": 0.05}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'stack memory')" "WARN stack memory: with nothing else running, full's budget is 1.5 GiB of 30.6 GiB, less than a stack of conventioner needs, so team-capacity never admits it: conventioner's 2.8 GiB of mem_limits; fix: Daniel raises full_share or lowers reserve_gib in ~/.config/agent-team/capacity.json, or gives this machine more memory"
-  rm "$HOME/.config/agent-team/capacity.json"
+  # With memory_gib set, that is the budget, and the fix names it.
+  echo '{"base_cores": 10, "ceiling_cores": 12, "memory_gib": 2}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'stack memory')" "WARN stack memory: with nothing else running, full's budget is 2.0 GiB of 30.6 GiB, less than a stack of conventioner needs, so team-capacity never admits it: conventioner's 2.8 GiB of mem_limits; fix: Daniel raises memory_gib in ~/.config/agent-team/capacity.json"
+  echo '{"base_cores": 10, "ceiling_cores": 12}' >"$HOME/.config/agent-team/capacity.json"
 
   # A wrapper whose config fails, or that is not there, leaves its project unweighed.
   touch "$BATS_TEST_TMPDIR/site-config.fail"

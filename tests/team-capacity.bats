@@ -942,7 +942,7 @@ team_reading() {
     jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1702,null]'
   # One systemctl call for the team's slice, every task's slice and every live team session's scope.
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
 }
 
 @test "sample: a cgroup's use is its working set, so page cache never counts and a group it cannot read counts its processes" {
@@ -989,7 +989,7 @@ team_reading() {
       (.sessions | map([.id, .memory / $mib, .cpu_seconds]))])' "$STATE_DIR/readings.jsonl")" \
     '[["T7",1536,[["a1b2c3d4",512,60]]],["T9",300,[["b1b2c3d4",300,40]]]]'
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
 @test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
@@ -1258,7 +1258,7 @@ team_cpu_of() {
   proc 400 1 2048 99 /
   unit agent-team.slice CPUUsageNSec=5000000000
   run_bin -0 team-capacity sample
-  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice"]'
+  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service"]'
   assert_equal "$(jq -c '[.tasks, .team_cpu_nsec, .systemd]' "$STATE_DIR/readings.jsonl")" '[[],5000000000,true]'
 }
 
@@ -2138,7 +2138,7 @@ status_cores() {
   echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook, base_cores, ceiling_cores, allowance_core_hours, memory_gib, session_share, containers_share, session_cores, steal_share)"
   done
   local bad key
   for key in test_cores heavy_cores cores_overbook; do
@@ -2158,6 +2158,31 @@ status_cores() {
   run_bin -1 --separate-stderr team-capacity costs
   assert_contains "$stderr" "team-capacity: $file is not JSON: "
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
+}
+
+@test "capacity.json takes the machine's figures, and a base over the ceiling or a ceiling over the machine's cores is refused, naming both numbers" {
+  mkdir -p "$HOME/.config/agent-team"
+  local file=$HOME/.config/agent-team/capacity.json
+  echo '{"base_cores": 7.2, "ceiling_cores": 10, "allowance_core_hours": 6, "memory_gib": 16, "session_share": 0.7,
+    "containers_share": 0.5, "session_cores": 1, "steal_share": 0.25}' >"$file"
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -c '.settings | [.base_cores, .ceiling_cores, .allowance_core_hours, .memory_gib, .session_share,
+    .containers_share, .session_cores, .steal_share]' <<<"$output")" '[7.2,10,6,16,0.7,0.5,1,0.25]'
+  local bad says
+  while IFS='|' read -r bad says; do
+    echo "$bad" >"$file"
+    run_bin -1 --separate-stderr team-capacity status
+    assert_equal "$stderr" "team-capacity: $file: $says"
+  done <<'CASES'
+{"base_cores": 8, "ceiling_cores": 6}|base_cores is 8, over ceiling_cores, 6
+{"base_cores": 9.6}|base_cores is 9.6, over ceiling_cores' default, 9, 0.75 of this machine's 12 cores
+{"ceiling_cores": 14}|ceiling_cores is 14, over this machine's 12 cores
+{"base_cores": 0, "memory_gib": 0, "allowance_core_hours": 0}|base_cores must be a number above 0, not 0; memory_gib must be a number above 0, not 0; allowance_core_hours must be a number above 0, not 0
+{"ceiling_cores": "8", "session_cores": 0}|ceiling_cores must be a number above 0, not "8"; session_cores must be a number above 0, not 0
+{"session_share": 1.5, "containers_share": 0, "steal_share": 2}|session_share must be a number above 0 and at most 1, not 1.5; containers_share must be a number above 0 and at most 1, not 0; steal_share must be a number above 0 and at most 1, not 2
+CASES
+  echo '{"base_cores": 9, "ceiling_cores": 12}' >"$file"
+  run_bin -0 team-capacity status
 }
 
 @test "status: the team's swap is said beside its use, and a task's or session's only from 0.05 GiB, and a reading stored before swap counted has none" {
@@ -3466,6 +3491,32 @@ cores_cost() {
   assert_regex "$stderr" 'and 14.8 GiB is free for runs now: .* 5.2 GiB promised'
 }
 
+@test "admit --entry: with memory_gib that budget bounds a run, whatever other programs use, and it waits when the memory is not there now" {
+  mkdir -p "$HOME/.config/agent-team"
+  local file=$HOME/.config/agent-team/capacity.json
+  echo '{"base_cores": 7.2, "memory_gib": 16}' >"$file"
+  # By the reading other programs use 28 of the 32 GiB; 24 GiB are available as the run asks.
+  team_reading 28
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 16.0 GiB free for runs before it"
+
+  # With that run gone, another asks with 8 GiB available, then with a budget under its estimate.
+  rm -r "${STATE_DIR:?}"/runs/aaaaaaaaaaaa "${STATE_DIR:?}/runs/pass"
+  run_waiter bbbbbbbbbbbb test:big 5
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 8388608 kB\n' >"$TEAM_MEMINFO"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 8.0 GiB is free for runs now: 8.0 GiB available, 0.0 GiB promised to stacks, the gate and new sessions, 0.0 GiB held for 0 live run(s); room comes when a run ends or memory frees"
+
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 25165824 kB\n' >"$TEAM_MEMINFO"
+  echo '{"base_cores": 7.2, "memory_gib": 10}' >"$file"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 10.0 GiB is free for runs now, bound by the team's memory budget: 10.0 GiB of full left; room comes when a run ends or memory frees"
+}
+
 @test "admit --entry: the level's share bounds a run while memory is free" {
   team_reading 8
   level minor
@@ -3576,6 +3627,40 @@ cores_cost() {
   # A kind with no line among the last 20 test lines no longer sets the room.
   for i in {1..20}; do cost test:node 2000; done
   assert_equal "$(kept_mib)" 2200
+}
+
+@test "with memory_gib the room kept for runs is never under the largest heavy run's estimate, and a live heavy run's hold counts into it once" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  team_reading 8 "T7 builder a1b2c3d4 0.5"
+  kept_mib() {
+    guard_sandbox
+    "$REPO_ROOT/bin/team-capacity" status --json | jq '[.reserved.items[] | select(.kind == "room") | .bytes / 1048576] | add // 0'
+  }
+  figure() { printf '{"memory_gib": %s}\n' "$1" >"$HOME/.config/agent-team/capacity.json"; }
+  # With no heavy cost line the largest heavy run is heavy_gib's 5 GiB, over a test run's 1.5.
+  figure 5.9
+  assert_equal "$(kept_mib)" 5120
+  run_bin -75 team-capacity admit --dry-run --kind session:builder --task T8
+  assert_regex "$output" 'no room for session:builder at full \(90%\): 5\.5 GiB of 5\.9 GiB reserved, a builder needs 0\.5 GiB'
+  figure 6
+  run_bin -0 team-capacity admit --dry-run --kind session:builder --task T8
+  # A live heavy run that holds that much is the room: nothing more is kept beside it, so the same
+  # session fits the same budget, where the room on top of the run would refuse it.
+  run_waiter bbbbbbbbbbbb heavy:tests-run 5
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$(kept_mib)" 0
+  run_bin -0 team-capacity admit --dry-run --kind session:builder --task T8
+  rm -r "${STATE_DIR:?}/runs/bbbbbbbbbbbb"
+  # A learned heavy kind's estimate counts, from the kinds of the last 20 heavy cost lines.
+  cost heavy:tests-run 8000 8000 8000 8000 8000
+  assert_equal "$(kept_mib)" 8800
+  local i
+  for i in {1..20}; do cost heavy:docker-build 2000; done
+  assert_equal "$(kept_mib)" 2200
+  # Without the figure a heavy kind never counts.
+  echo '{}' >"$HOME/.config/agent-team/capacity.json"
+  assert_equal "$(kept_mib)" 1536
 }
 
 @test "the pass keeps the team within its budget: three test runs admitted take the room kept for runs, and plan stows nobody" {
@@ -5343,4 +5428,33 @@ LAST="the machine is under critical memory pressure and it was the last admitted
   done
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T15
   assert_equal "$stderr" "no room for session:builder at full (90%): 6.0 GiB of 6.2 GiB reserved, a builder needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+}
+
+@test "with memory_gib the coordinator's side, its two sessions' trees and teamd, counts in the reserved memory, at least 2 GiB of it" {
+  sample_machine
+  proc 300 99 1024 10 "$TEAM_HOME"
+  proc 310 300 512 1 "$TEAM_HOME"
+  proc 400 99 512 10 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+  cgroup_memory agent-team-teamd.service 100 0
+  run_bin -0 team-capacity sample
+  coordinator_side() { reserved_items | grep '"coordinator"' || true; }
+  # With no memory_gib nothing is reserved for it, and status has no memory line.
+  assert_equal "$(coordinator_side)" ""
+  assert_equal "$(reserved_split | jq 'has("coordinator")')" false
+  assert_equal "$(reserved_split | jq .bytes)" 2.04
+  run_bin -0 team-capacity status
+  assert_equal "$(grep -c '^memory: ' <<<"$output")" 0
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  # 1536 MiB of the coordinator's tree, 512 of the assistant's and 100 of teamd's unit.
+  assert_equal "$(coordinator_side)" '["coordinator","coordinator",null,2.1]'
+  assert_equal "$(reserved_split | jq .coordinator)" 2.1
+  run_bin -0 team-level status
+  assert_contains "$output" "coordinator's side 2.1 GiB"
+  run_bin -0 team-capacity status
+  # The line counts every reservation: the 2.04 GiB from before and the coordinator's side's 2.1.
+  assert_contains "$output" "memory: 4.1 GiB reserved of a budget of 16.0 GiB"
+  # Under 2 GiB, and unread (a stored reading with no figure), it still holds 2 GiB.
+  team_reading 0
+  assert_equal "$(coordinator_side)" '["coordinator","coordinator",null,2]'
 }

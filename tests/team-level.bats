@@ -270,6 +270,51 @@ high_and_budget() {
   assert_contains "$output" "  cores: 3.6, bound by the share (no reading of the CPU yet: 30% of 12)"
 }
 
+@test "with the machine's figures the budget is base_cores and memory_gib, whatever other programs use" {
+  mkdir -p "$HOME/.config/agent-team"
+  local file=$HOME/.config/agent-team/capacity.json others
+  local figures='[.level, .share, .budget.memory_bytes / 1073741824, .budget.cores]'
+  echo '{"base_cores": 7.2, "memory_gib": 16}' >"$file"
+  for others in "0 0" "28 11"; do
+    no_readings
+    # shellcheck disable=SC2086 # the GiB and the cores, two arguments
+    reading 1 $others
+    run_bin -0 --separate-stderr team-level status --json
+    assert_equal "$(jq -c "$figures" <<<"$output")" '["full",null,16,7.2]'
+  done
+  run_bin -0 team-level status
+  assert_contains "$output" "Resources: manual, full: 16.0 GiB and 7.2 cores for the team; "
+  assert_contains "$output" "  memory: 16.0 GiB, this machine's memory_gib, of 32.0 GiB; other programs use 28.0 GiB"
+  assert_contains "$output" "  cores: 7.2, this machine's base_cores, of 12; other programs use 11"
+  slice_use 1
+  run_bin -0 team-level apply
+  assert_equal "$(slice_calls)" "CPUQuota=720% MemoryHigh=$((16 * GIB)) MemoryMax=$((17 * GIB))"
+
+  # Minor takes the lower of each figure and minor_share of the machine.
+  run_bin -0 team-level minor
+  assert_contains "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; "
+  run_bin -0 team-level status
+  assert_contains "$output" "  memory: 9.6 GiB, bound by the share: 30% of 32.0 GiB, under memory_gib's 16 GiB; other programs use 28.0 GiB"
+  assert_contains "$output" "  cores: 3.6, bound by the share: 30% of 12, under base_cores' 7.2; other programs use 11"
+  echo '{"base_cores": 2, "memory_gib": 8}' >"$file"
+  run_bin -0 --separate-stderr team-level status --json
+  assert_equal "$(jq -c "$figures" <<<"$output")" '["minor",0.3,8,2]'
+  run_bin -0 team-level none
+  run_bin -0 --separate-stderr team-level status --json
+  assert_equal "$(jq -c "$figures" <<<"$output")" '["none",0,0,0]'
+
+  # One figure alone leaves the other's budget as it is without figures.
+  run_bin -0 team-level full
+  no_readings
+  reading 1 8 1
+  echo '{"base_cores": 7.2}' >"$file"
+  run_bin -0 --separate-stderr team-level status --json
+  assert_equal "$(jq -c "$figures" <<<"$output")" '["full",0.9,20,7.2]'
+  echo '{"memory_gib": 16}' >"$file"
+  run_bin -0 --separate-stderr team-level status --json
+  assert_equal "$(jq -c "$figures" <<<"$output")" '["full",0.9,16,10]'
+}
+
 @test "a level change holds the slice and the team's containers to the budget" {
   STACKS='[{"name": "conventioner-2", "class": "team", "task": "T7", "project": "conventioner", "memory": 1073741824, "cpu": 0.1, "limits": 2147483648}]'
   reading 1 8 2

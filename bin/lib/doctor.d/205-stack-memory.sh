@@ -1,8 +1,9 @@
 # stack memory  Warns while a registered project with a stack block has a stack whose mem_limits,
 #               the seed team-capacity admits a stack it has no estimate of at, exceed full's
-#               memory budget with nothing else running (min(full_share * T, T - reserve_gib), T
-#               the newest reading's memory total, as team-level sizes it), so team-stack up would
-#               never be admitted, naming each such project. The limits are the wrapper's config
+#               memory budget with nothing else running (capacity.json's memory_gib, or, with
+#               none, min(full_share * T, T - reserve_gib), T the newest reading's memory total,
+#               as team-level sizes it), so team-stack up would never be admitted, naming each such
+#               project. The limits are the wrapper's config
 #               --format json, run in the primary checkout with TH_PORTS=auto and
 #               COMPOSE_PROJECT_NAME team-doctor-<project>, which starts nothing. Passes saying so
 #               with no stack block, with no reading of the machine's load yet or a team-capacity
@@ -58,7 +59,11 @@ stack_memory() {
   budget=$(jq -L "$TEAM_LIB" 'include "capacity"; include "stack";
     capacity_budget(.settings; "full"; .reading | .memory.others = 0; null; 0).memory_bytes' <<<"$status")
   total=$(jq -r '.reading.memory.total' <<<"$status")
-  fix="Daniel raises full_share or lowers reserve_gib in ~/.config/agent-team/capacity.json, or gives this machine more memory"
+  if [[ $(jq -r '.settings.memory_gib // "none"' <<<"$status") == none ]]; then
+    fix="Daniel raises full_share or lowers reserve_gib in ~/.config/agent-team/capacity.json, or gives this machine more memory"
+  else
+    fix="Daniel raises memory_gib in ~/.config/agent-team/capacity.json"
+  fi
 
   # Each stack's mem_limits, from its wrapper's config in the primary checkout, called as a
   # project of its own whose ports Docker assigns, so it names no stack that runs.
