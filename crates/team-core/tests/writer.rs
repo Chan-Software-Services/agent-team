@@ -6,7 +6,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -22,7 +23,9 @@ use team_core::writer::{
 };
 use team_harness::fake::FakeHarness;
 use team_model::chain;
-use team_model::error::{Class, Error, LeaseReason, LedgerReason, Reason};
+use team_model::error::{
+    Class, Error, FileAction, LeaseReason, LedgerReason, PlatformReason, Reason,
+};
 use team_model::event::NewEvent;
 use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
@@ -991,6 +994,53 @@ fn a_fence_whose_state_cannot_be_read_refuses_as_unavailable() {
         (Class::Unavailable, "path_unavailable")
     );
     assert_eq!(home.text(), "");
+}
+
+fn assert_unread(refused: &Error, expected: &Path) {
+    assert_eq!(refused.class, Class::Unavailable);
+    assert!(
+        matches!(
+            &refused.reason,
+            Reason::Platform(PlatformReason::PathUnavailable {
+                action: FileAction::Read,
+                path,
+                ..
+            }) if path == expected
+        ),
+        "the refusal names the path: {refused}"
+    );
+}
+
+#[test]
+fn a_fence_mark_that_is_a_link_to_nothing_refuses_as_unavailable() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let state = home.platform.state_dir();
+    fs::create_dir_all(&state).expect("the state directory");
+    let mark = state.join("fenced");
+    symlink(state.join("gone"), &mark).expect("a link to nothing");
+    let refused = fenced(&home.platform).expect_err("never read as no fence");
+    assert_unread(&refused, &mark);
+    let refused = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("never read as unfenced");
+    assert_unread(&refused, &mark);
+    assert_eq!(home.text(), "");
+}
+
+#[test]
+fn a_ledger_that_is_a_link_to_nothing_refuses_as_unavailable() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let gone = home.home.join("gone");
+    symlink(&gone, home.ledger()).expect("a link to nothing");
+    let refused = home.open().expect_err("never read as an empty ledger");
+    assert_unread(&refused, &home.ledger());
+    let refused = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("never read as an empty ledger");
+    assert_unread(&refused, &home.ledger());
+    assert!(!gone.exists(), "nothing is written through the link");
 }
 
 #[test]
