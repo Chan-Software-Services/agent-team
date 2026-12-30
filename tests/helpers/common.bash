@@ -2550,3 +2550,10 @@ assert_regex() {
     return 1
   fi
 }
+
+# tool_env_of <name>: the env that keeps a session's tool caches in <name>'s folder on disk, as
+# JSON, as bin/lib/temp-files.sh session_tool_env gives it.
+tool_env_of() {
+  jq -cn --arg tools "$HOME/.cache/agent-team/sessions/$1/tools" '{NODE_COMPILE_CACHE: "\($tools)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tools)/playwright-transform", PUPPETEER_TMP_DIR: $tools}'
+}
