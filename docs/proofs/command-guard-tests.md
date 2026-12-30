@@ -2,7 +2,7 @@
 kind: proof
 covers: [tests/helpers/warm-rules/, tests/helpers/warm-rules.bash, tests/command-guard.bats, tests/command-guard-broker.bats, tests/command-guard-delete.bats, tests/command-guard-kill.bats]
 task: T1109
-verified: 2026-12-27
+verified: 2026-12-30
 ---
 
 # A command-guard test file costs at least one run of the guard and one run of its rule table's main() for each input, one load of the table, and each test's sandbox
@@ -363,7 +363,8 @@ The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
 
 - **What the judge itself costs is the first four rows**, 98.6 seconds, a quarter of the gap.
   The fresh starts are the price of the check that the judge answers as a new Python does, and a load a test is the price of no test resting on another's judge.
-- **The check against the deny rules** reads its settings file anew for each input it is asked about, at 64 ms each.
+- **The check against the deny rules** read its settings file anew for each input it was asked about at `856a4fc26`, at 64 ms each.
+  A later change reads it once in a test, as the next section says.
 - **The tests' own shell** is bats' `run` with the two streams apart, and the forks that build an input and hand it over.
 - **The rest is a third of the gap, and only its place is measured, for two files.**
   The calls of the guard took 30.3 seconds in the kill file and 57.6 in the delete file.
@@ -375,6 +376,44 @@ The four together went from 3.3 times the bound to 2.0, which is 41% less CPU.
 - For `command-guard` and the broker file the rest was not split so.
 - **Nearly half of what is left is the guard itself**, 393.7 of 843.5 seconds, its Bash and its `jq` calls.
   While each input starts the guard, a change to the tests alone leaves that part as it is, at these prices and this number of inputs.
+
+## Since: a settings file's rules are read once in a test
+
+The sections above are of `856a4fc26`, and their figures stand for it.
+Since then `denied_in` (`tests/helpers/common.bash`) keeps a settings file's Bash deny rules in the test's shell, reads them again when the file's text differs, and walks the rules and the command's forms as arrays.
+
+What follows was taken on 2026-12-30 on the same machine.
+"Base" is commit `c88aacfab` with the lease probe fix of `ea5f4a103` applied, and "head" is commit `2f7627dd6`.
+The guard, its rules and the settings files are the same bytes in both.
+
+**One check against the deny rules**, priced as `prices.py` prices it, the lowest of 2 runs of a test that makes 40 checks:
+
+```
+base: one check against the deny rules 0.0676
+head: one check against the deny rules 0.0369
+```
+
+**The kill file whole**, measured, by `whole.py`:
+
+```
+command-guard-kill base: exit 0, 22 passed, 0 failed, 1 skipped; CPU 48.7 s (44.3 waited for + 4.4 the judges'), 2117 ms a test; wall 897.5 s, 39.02 s a test
+command-guard-kill head: exit 0, 22 passed, 0 failed, 1 skipped; CPU 46.3 s (41.8 waited for + 4.4 the judges'), 2012 ms a test; wall 699.1 s, 30.40 s a test
+```
+
+**The other three files are worked out, not measured**: whole runs of them were left out to spare the machine's processor.
+Each figure is the price of one check times the file's number of checks at head, counted in CI run 52667106841, at a commit that logs each check.
+The kill file is in the table too, beside its measured 2.4 seconds.
+
+| File | Checks | Base, CPU s in checks | Head, CPU s in checks | Less |
+| - | - | - | - | - |
+| `command-guard` | 462 | 31.2 | 17.0 | 14.2 |
+| `command-guard-broker` | 0 | 0.0 | 0.0 | 0.0 |
+| `command-guard-delete` | 270 | 18.3 | 10.0 | 8.3 |
+| `command-guard-kill` | 62 | 4.2 | 2.3 | 1.9 |
+
+The broker file makes no check against the deny rules, so this change leaves it as it was.
+The price at head spreads one reading of the settings file over the 40 checks of its one test, while each test of a file reads it for itself.
+So a file whose tests make few checks each saves less than the table says.
 
 ## Scripts
 
@@ -524,6 +563,44 @@ for side in head burn; do
   python3 -I whole.py "$side" one-kill
   grep timing: "out/one-kill.$side"
 done
+```
+
+`price_denied.py`, the price of one check against the deny rules in each checkout, run with the checkouts `base` and `head` of "Since" beside it:
+
+```python
+"""The CPU s of one check against the deny rules in each checkout, priced as prices.py prices it:
+python3 -I price_denied.py <checkout>...
+
+A file of one test that makes 40 checks against the deny rules, against the same with none, each the
+lowest of 2 runs."""
+import os
+import resource
+import subprocess
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+
+
+def bats(root, path):
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    subprocess.run([f"{root}/tests/vendor/bats-core/bin/bats", path], cwd=root, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, check=True)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+
+
+for side in sys.argv[1:]:
+    root = f"{here}/{side}"
+    copy = f"{root}/tests/empty-denied.bats"
+    costs = {}
+    for count in (0, 40):
+        with open(copy, "w", encoding="utf-8") as file:
+            file.write('load helpers/common\nsetup() { sandbox; }\n@test "checks" {\n'
+                       f"  for ((i = 0; i < {count}; i++)); do\n"
+                       '    if denied_in "$REPO_ROOT/settings/worker.json" "git push origin HEAD"; then return 1; fi\n  done\n}\n')
+        costs[count] = min(bats(root, copy) for _ in range(2))
+    os.remove(copy)
+    print(f"{side}: one check against the deny rules {(costs[40] - costs[0]) / 40:.4f}")
 ```
 
 `free_python.c`, a `python3` that only starts:
