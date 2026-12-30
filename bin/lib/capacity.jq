@@ -1,8 +1,8 @@
 # The definitions team-capacity reads the machine with and team-level sizes the team with: the
 # settings of capacity.json, the worktrees held, a reading of the machine's load with the team's
 # use per task, the cost samples it learns from, the estimates, the level record (level.jsonl),
-# the budget, the reservations and the room, the admission rule, the slice's limits, the stow and
-# resume plans, and the texts.
+# the budget, the reservations and the room, the admission rule, the slice's limits, the CPU
+# allowance, the stow and resume plans, and the texts.
 # Included as: jq -L bin/lib 'include "capacity"; include "stack"; ...', stack after it, as
 # tests/README.md's "jq includes" says for jq 1.8.2. The program, not this module, reads the ledger
 # (held_worktrees; plan_tasks in ledger.jq for the plans).
@@ -26,6 +26,9 @@ def capacity_kinds:
    allowance_core_hours: "positive", memory_gib: "positive", session_share: "share", containers_share: "share",
    session_cores: "positive", steal_share: "share"};
 
+# ceiling_cores with none given, on a machine of <cpus> cores.
+def ceiling_default($cpus): 0.75 * $cpus;
+
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it; once every value is of its kind, also a base over the ceiling (the
 # given one, else 0.75 of the machine's <cpus> cores) and a given ceiling over <cpus>, which 0,
@@ -39,8 +42,8 @@ def capacity_problems($cpus):
          if $base == null then empty
          elif $ceiling != null then
            (if $base > $ceiling then "base_cores is \($base), over ceiling_cores, \($ceiling)" else empty end)
-         elif $cpus > 0 and $base > 0.75 * $cpus then
-           "base_cores is \($base), over ceiling_cores' default, \(0.75 * $cpus), 0.75 of this machine's \($cpus) cores"
+         elif $cpus > 0 and $base > ceiling_default($cpus) then
+           "base_cores is \($base), over ceiling_cores' default, \(ceiling_default($cpus)), 0.75 of this machine's \($cpus) cores"
          else empty end]
       | if . == [] then "" else ": " + join("; ") end
     end;
@@ -377,13 +380,15 @@ def capacity_reading($in):
   # (teamd's unit, the lead slice once there is one, and each team or gate container, from its
   # processes); procs, the CPU seconds of each process of the coordinator's and assistant's trees
   # that none of those counters or the team's slice holds (on macOS, which has no counters, of
-  # teamd's tree and of every team or gate process outside runs too); and cores, the containers' CPU
-  # as Docker gives it, which macOS counts for the time since the last look. What Docker, the
-  # session list or systemd did not answer for is kept from the reading before, so that nothing
-  # counts whole twice.
+  # teamd's tree and of every team or gate process outside runs too); in_runs, those of each process
+  # inside a macOS run, which the run is charged for, so that one that outlives it counts from
+  # there; and cores, the containers' CPU as Docker gives it, which macOS counts for the time since
+  # the last look. What Docker or systemd did not answer for is kept from the reading before, and
+  # with no session list, or no pid of teamd's, each process counted before is counted on while it
+  # lives, so that nothing counts whole twice.
   | ($in.os == "linux") as $linux
   | ($in.prior_counted // {}) as $before
-  | def kept($prefix): ($before.procs // {}) + ($before.cgroups // {}) | with_entries(select(.key | startswith($prefix)));
+  | def kept($prefix): ($before.cgroups // {}) | with_entries(select(.key | startswith($prefix)));
     def trees: [.[] | tostring | limit(4096; recurse($kids[.] // [] | .[] | select($holder[.] | not)))] | unique;
     (if $linux | not then null elif $in.units == null then $before.cgroups.lead
      else unit("agent-lead.slice").ControlGroup // "" | if . == "" then null else . end
@@ -403,29 +408,30 @@ def capacity_reading($in):
   | (if $linux then {}
      else [$in.runs[] | select(.state == "admitted") | .pid] | trees | map({key: ., value: true}) | from_entries
      end) as $in_runs
+  | ($in.sessions == null or (($linux | not) and $in.teamd_pid == null)) as $unanswered
   | ([$in.sessions // [] | .[] | select(.name | IN("coordinator", "assistant")) | .pid]
      + [if $linux then empty else $in.teamd_pid // empty end]
+     + if $unanswered then [$before.procs // {} | keys[] | ltrimstr("proc:")] else [] end
      | trees | map(select($in_runs[.] | not))) as $side
-  | (if $in.sessions == null then kept("lead:")
-     else [$side[] | $by_pid[.] // empty
-           | (.cgroup // "") as $group
-           | select((.in_team or any($counted_paths[]; . as $path | $group | under($path))) | not)
-           | {key: "lead:\(.pid)", value: .seconds}] | from_entries
-     end) as $lead_seconds
+  | ([$side[] | $by_pid[.] // empty
+      | (.cgroup // "") as $group
+      | select((.in_team or any($counted_paths[]; . as $path | $group | under($path))) | not)
+      | {key: "proc:\(.pid)", value: .seconds}] | from_entries) as $side_seconds
   | (if $linux then {}
-     else ($side | map({key: ., value: true}) | from_entries) as $on_side
-     | [$procs[] | (.pid | tostring) as $pid
-        | select((.team or .gate) and ($on_side[$pid] or $in_runs[$pid] | not))
-        | {key: "proc:\($pid)", value: .seconds}] | from_entries
+     else [$procs[] | select((.team or .gate) and ($in_runs[.pid | tostring] | not))
+           | {key: "proc:\(.pid)", value: .seconds}] | from_entries
      end) as $worker_seconds
+  | ([$in_runs | keys[] | $by_pid[.] // empty | {key: "proc:\(.pid)", value: .seconds}] | from_entries) as $run_seconds
   | ($base | .memory += $lead)
     + {cpu: $cpu,
        team_cpu_nsec: $team_nsec,
        systemd: (if $in.os == "linux" then $in.units != null else null end),
        sessions: ($in.sessions != null),
        counted: {os: $in.os, cgroups: ($teamd_group + $containers + (if $lead_path == null then {} else {lead: $lead_path} end)),
-                 procs: ($lead_seconds + $worker_seconds),
-                 cores: (if $linux then 0 else reading_stacks_cpu($in) end)},
+                 procs: ($side_seconds + $worker_seconds),
+                 in_runs: $run_seconds,
+                 cores: (if $linux then 0 elif $in.stacks == null then $before.cores // 0
+                         else reading_stacks_cpu($in) end)},
        tasks: $tasks,
        stacks: [$stacks[] | .cpu |= hundredths],
        runs: $runs,
@@ -688,7 +694,10 @@ def capacity_status_text:
        + "the workers have \(.workers), from a budget of \(.budget) and stacks at \(.stacks)"),
     (.settings.base_cores as $base | .allowance // empty
      | "allowance: \(.left * 10 | round / 10) of \(.of * 10 | round / 10) core-hours left above a base of \($base | cores_text)"
-       + (if .unread == [] then "" else "; \(.unread | length) of its counters could not be read" end)),
+       + (if .unread == [] then ""
+          else "; could not read the counters of "
+            + (.unread | map(sub("^container:.*/"; "container ") | sub("(?<h>[0-9a-f]{12})[0-9a-f]+"; .h)) | join(", "))
+          end)),
     ($r.tasks // [] | .[]
        | "  \(.task): \(.memory | gib)\(.swap | in_swap)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
          + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)\(.swap | in_swap)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
@@ -1304,7 +1313,8 @@ def runs_charge($record; $in):
 # counters}, left in core-hours and counters in CPU seconds. $in: {record (that file's text, "" with
 # none), counted (the reading's, as capacity_reading gives it), counters (allowance.awk's output),
 # runs (the run table's entries), costs_lines (costs.jsonl's text), boot (boot_time's, 0 when
-# unread), now, cpus}.
+# unread), level (level.jsonl's level now), now, cpus}. It fills at the machine's base, and at level
+# minor at the lower of it and minor_share of the cores.
 # A counter lower than the record's counts whole, as a new one does, and a clock put back is no
 # time.
 def capacity_allowance($s; $in):
@@ -1327,21 +1337,25 @@ def capacity_allowance($s; $in):
     | ($s.allowance_core_hours * $shrink) as $of
     # The floor is from the machine's figures, not the shrunk allowance: an interval's overrun is
     # never forgiven.
-    | (- ([$s.allowance_core_hours / 10, (($s.ceiling_cores // 0.75 * $in.cpus) - $s.base_cores) / 12] | max)) as $floor
+    | (- ([$s.allowance_core_hours / 10, (($s.ceiling_cores // ceiling_default($in.cpus)) - $s.base_cores) / 12] | max)) as $floor
     | (if $record == null then $of / 2
        else ([0, $in.now - ($record.at | fromdateiso8601)] | max / 3600) as $hours
+         | (if $in.level == "minor" and $in.cpus > 0
+            then $in.level | figure_budget($s; $s.base_cores; $in.cpus).amount
+            else $s.base_cores end) as $base
          | ([$now | to_entries[] | .key as $key | ($record.counters[$key] // 0) as $then
              | .value | if . >= $then then . - $then else . end] | add // 0) as $counted
          # Docker gives macOS the containers' CPU now and no counter, so it stands for the time
-         # since the record that the machine was on.
+         # since the record that the machine was on, 10 minutes at most: two of tick's looks.
          | ($counted + $runs.used
-            + $in.counted.cores * ([0, $in.now - ([($record.at | fromdateiso8601), $in.boot] | max)] | max)) as $used
-         | [$floor, ([$of, $record.left + $s.base_cores * $hours - $used / 3600] | min)] | max
+            + $in.counted.cores * ([0, ([600, $in.now - ([($record.at | fromdateiso8601), $in.boot] | max)] | min)] | max)) as $used
+         | [$floor, ([$of, $record.left + $base * $hours - $used / 3600] | min)] | max
        end | shown) as $left
     | {left: $left, of: ($of | shown), unread: $unread,
        record: {schema: "allowance/1", at: ($in.now | floor | todate), left: $left, shrink: $shrink,
                 limited: $record.limited, burst: $record.burst,
-                counters: ((($record.counters // {}) | with_entries(select(.key | IN($unread[])))) + $now + $runs.counters)}}
+                counters: ((($record.counters // {}) | with_entries(select(.key | IN($unread[]))))
+                           + ($in.counted.in_runs // {}) + $now + $runs.counters)}}
   end;
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
@@ -1363,7 +1377,8 @@ def capacity_status_object($in):
      cores: capacity_cores($s; $in.level.level; $samples; $in.costs; $in.runs; $in.cpus; $in.now),
      allowance: (if $in.allowance == null then null
                  else capacity_allowance($s; $in.allowance
-                                             + {now: $in.now, cpus: ($r.cpu.cpus // $in.cpus), runs: $in.runs}) end)};
+                                             + {level: $in.level.level, now: $in.now, cpus: ($r.cpu.cpus // $in.cpus),
+                                                runs: $in.runs}) end)};
 
 # The estimate a waiter's run is admitted at ($costs as kind_estimate takes it): its kind's, and
 # while that kind has fewer than 5 samples no more than its seed_kind's.

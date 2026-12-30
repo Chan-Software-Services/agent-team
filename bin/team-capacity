@@ -240,9 +240,11 @@
 #          Each reading also keeps what the CPU allowance counts (status's): counted.json, {os,
 #          cgroups ({name: the control group's path, for teamd's unit, each running team or gate
 #          container, by its process, and the lead slice}), procs ({name: CPU seconds, of each
-#          process of teamd on macOS and of the coordinator's and assistant's process trees while
-#          no lead slice exists}), cores (the containers' cores busy on macOS, else 0)}, and
-#          counted.tsv, the cgroups' cpu.stat files.
+#          process of the coordinator's and assistant's process trees that none of those groups or
+#          the team's slice holds, and on macOS of teamd's tree and of each team or gate process
+#          outside runs}), in_runs ({name: CPU seconds, of each process inside a run, on macOS}),
+#          cores (the containers' cores busy on macOS, else 0; Docker not answering keeps the
+#          last)}, and counted.tsv, the cgroups' cpu.stat files.
 # load     The 5-minute load average over the machine's cores, and whether the cores are full: at
 #          load_per_core or more per core, judged unrounded. It reads the settings and the load now,
 #          with the cores full the stored readings too, takes no reading and no lock, and exits 0
@@ -269,12 +271,13 @@
 #          "quota: no reading" with none, or "quota: could not be read (<why>)" when team-quota
 #          fails, prints no team-quota/1 object or takes over 30 seconds (bin/lib/quota.sh's
 #          quota_read), which changes nothing else. With no reading of the last 10 minutes (no
-#          heartbeat takes them) it first takes one as sample does, a reading it cannot take said on
-#          stderr; with --stored never, so it takes none (team-quota status only reads). It reads
-#          the run table under capacity.lock, as sample does, and a lock still held after 2 minutes
-#          is exit 75, naming it, as for plan; with no table yet neither takes it, and in a session
-#          that may not write the lock, a topic one, each takes it on a descriptor that only reads,
-#          as flock allows, and removes no dead entry from the run table. With --json one
+#          heartbeat takes them), or no counted.json, it first takes one as sample does, a reading
+#          it cannot take said on stderr; with --stored never, so it takes none (team-quota status
+#          only reads). It reads the run table under capacity.lock, as sample does, and a lock still
+#          held after 2 minutes is exit 75, naming it, as for plan; with no table yet neither takes
+#          it, and in a session that may not write the lock, a topic one, each takes it on a
+#          descriptor that only reads, as flock allows, and removes no dead entry from the run
+#          table. With --json one
 #          object: {schema: "team-capacity/1", machine (null without a name), settings (every key
 #          below, and from: each key's source, "capacity.json" or "default"), stale (true with no
 #          reading, or the newest more than 15 minutes old), reading (the newest, as sample writes
@@ -305,9 +308,13 @@
 #          said what to count (sample's): left is the core-hours the team has left above its
 #          base, the figure of now, worked out from ~/.local/state/agent-team/level/allowance.json
 #          (team-level tick's, which alone writes it) and the counters since, which status reads
-#          and never writes; of the allowance in force; unread the names of the counters that
+#          and never writes; of the allowance in force, which left is never over, while it may go
+#          below 0, down to minus the larger of a tenth of allowance_core_hours and (ceiling_cores
+#          less base_cores) / 12; it fills at base_cores, at minor at
+#          the lower of it and minor_share of the cores; unread the names of the counters that
 #          could not be read; record what tick keeps of it. The text line is "allowance: 1.2 of 2
-#          core-hours left above a base of 2 cores". With no record, or one that cannot be read
+#          core-hours left above a base of 2 cores", then "; could not read the counters of <names>"
+#          with any unread. With no record, or one that cannot be read
 #          (said on stderr), it starts at half. What is reserved, by part
 #          (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
@@ -634,7 +641,8 @@
 #   base_cores       above 0, no default: the CPU budget, in cores; with none the CPU rules are
 #                    full_share's and reserve_cores'
 #   ceiling_cores    above 0, default 0.75 of the machine's cores: the most cores the team may
-#                    use; checked, and not yet applied to the CPU quota
+#                    use; the allowance's floor is from it (status's), and it is not yet applied
+#                    to the CPU quota
 #   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
 #                    (status's allowance); nothing waits for it yet
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
@@ -673,11 +681,11 @@
 # docker update, and their memory within Docker Desktop's VM", its warnings and failures only
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
 # Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
-# are read by place and check, and the team's slice's and each unit's cgroup by sample, so the tests
-# run on a tree of their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of
-# sysctl's vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads the
-# machine through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on
-# macOS of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and
+# are read by place and check, and the team's slice's and each unit's cgroup by sample and status,
+# so the tests run on a tree of their own; TEAM_LOADAVG names a file read in place of /proc/loadavg
+# and of sysctl's vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads
+# the machine through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and
+# on macOS of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and
 # /proc or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
 # seconds, working directory (empty when unreadable) and, optionally, its cgroup v2 path and, as a
 # seventh column, its proportional swap in KiB (a missing column is 0);
@@ -1716,8 +1724,11 @@ status() {
   if ((!stored)); then
     if [[ -e $COUNTED ]]; then fresh_reading; else sample_now; fi
   fi
-  read_counters
-  boot=$(boot_time) || boot=0
+  # Only the allowance reads the counters, and only macOS's, the boot time.
+  : >"$work/counters"
+  [[ $GIVEN != *'"base_cores":'* ]] || read_counters
+  boot=0
+  [[ $os == linux ]] || boot=$(boot_time) || boot=0
   need_level_and_admitted
   quota_read "$QUOTA_SECONDS"
   # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ),

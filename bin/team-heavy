@@ -376,7 +376,7 @@ scope_use() {
 # run it writes why to relieved, beside <file>, and sends its team-heavy a TERM.
 # sample_peak <pgid> <file> [<measure> [<argument>...]]
 sample_peak() {
-  local pgid=$1 file=$2 peak=0 cpu=0 now cs nap='' ended='' named='' me=$BASHPID parent
+  local pgid=$1 file=$2 peak=0 cpu=0 now now_cpu nap='' ended='' named='' me=$BASHPID parent
   shift 2
   # Its sleep stays in its group.
   set +m
@@ -393,10 +393,10 @@ sample_peak() {
     kill -0 -- "-$pgid" 2>/dev/null || break
     now=0
     (($# == 0)) || now=$("$@")
-    read -r now cs <<<"$now"
+    read -r now now_cpu <<<"$now"
     if ((now > peak)); then peak=$now && echo "$peak" >"$file"; fi
     # A process that ends takes its CPU out of the tree's sum, so the highest stands.
-    if ((cs > cpu)); then cpu=$cs; fi
+    if ((now_cpu > cpu)); then cpu=$now_cpu; fi
     [[ -z $RUNS_ID ]] || runs_use "$RUNS_ID" "$now" "$peak" "$cpu"
     [[ -z $ended ]] || break
     # Asked again whether it has ended: a TERM to this sampler waits for the look in flight, and

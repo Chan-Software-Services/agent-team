@@ -5564,6 +5564,12 @@ allowance_machine() {
   run_bin -0 --separate-stderr team-capacity sample
 }
 
+# A reading taken again, which one of the last minute would answer for.
+resample() {
+  rm "$STATE_DIR/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
 # The allowance's record, taken <seconds> ago: allowance_record <left> <seconds> <counters json>
 # [<filter>]
 allowance_record() {
@@ -5678,7 +5684,7 @@ coordinator_side_processes() {
   coordinator_side_processes
   unit_cpu agent-team-teamd.service 900
   allowance_machine
-  allowance_record 3 0 '{"workers": 0, "teamd": 0, "lead:300": 0, "lead:310": 0, "lead:400": 0}'
+  allowance_record 3 0 '{"workers": 0, "teamd": 0, "proc:300": 0, "proc:310": 0, "proc:400": 0}'
   assert_left 1
 }
 
@@ -5687,10 +5693,10 @@ coordinator_side_processes() {
   unit_cpu agent-lead.slice 6300
   unit_cpu agent-team-teamd.service 900 agent-lead.slice
   allowance_machine
-  allowance_record 3 0 '{"workers": 0, "lead": 0, "lead:400": 0}'
+  allowance_record 3 0 '{"workers": 0, "lead": 0, "proc:400": 0}'
   assert_left 1
   # No teamd's, and none of the two processes the slice holds; workers, unread here, stays.
-  jq -e '.allowance.record.counters | keys == ["lead", "lead:400", "workers"]' <<<"$output" >/dev/null
+  jq -e '.allowance.record.counters | keys == ["lead", "proc:400", "workers"]' <<<"$output" >/dev/null
 }
 
 # The CPU so far that the sampler of the run <id> last wrote: run_cpu <id> <seconds>
@@ -5743,10 +5749,85 @@ run_cost() {
   as_macos # after docker_stub, whose uname says Linux
   docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "600.00%" else "0.00%" end))'
   allowance_machine
-  allowance_record 5 3600 '{}'
-  assert_left 3
-  # Ten hours, the machine off for all but the last ten minutes.
-  export TEAM_BOOT_TIME=$((EPOCHSECONDS - 600))
-  allowance_record 1 36000 '{}'
+  allowance_record 3 600 '{}'
+  assert_left 2.667
+  # The machine up for only the last minute of the 400 seconds since the record.
+  export TEAM_BOOT_TIME=$((EPOCHSECONDS - 60))
+  allowance_record 1 400 '{}'
+  assert_left 1.344
+}
+
+@test "status on macOS: a session list or teamd's pid that did not answer charges nothing twice" {
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  coordinator_side_processes
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 2.75
+  jq -c .allowance.record <<<"$output" >"$HOME/.local/state/agent-team/level/allowance.json"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  echo 'not json' >"$STUB_FIXTURES/agents.json"
+  stub_script launchctl <<<'exit 1'
+  resample
+  assert_charged 0
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  resample
+  assert_charged 0
+}
+
+@test "status on macOS: a process that outlives its run is charged only from where the run left it" {
+  as_macos
+  allowance_machine
+  allowance_record 5 0 '{}'
+  run_entry r1 test:x 4242 100
+  proc 4242 1 10 100 "$TEAM_HOME"
+  proc 4243 4242 10 3600 "$TEAM_HOME"
+  run_cpu r1 3700
+  resample
+  assert_charged 1.028
+  exec {RUN_FD}>&-
+  run_cost r1 3700
+  : >"$TEAM_READING_PROCS"
+  proc 4243 1 10 5400 "$TEAM_HOME"
+  resample
+  assert_charged 0.5
+}
+
+@test "status: at level minor the allowance fills at the minor share of a machine whose base is over it" {
+  allowance_machine
+  jq -cn '{ts: (now | floor | todate), mode: "manual", level: "minor", by: "Daniel", machine: "home-pc"}' \
+    >>"$TEAM_HOME/level.jsonl"
+  # 0.3 of the 12 cores is 3.6, under the base of 4.
+  allowance_record 0 3600 '{}'
+  assert_left 3.6
+}
+
+@test "status on macOS: the containers' CPU stands for 10 minutes at most, and Docker hung keeps it" {
+  load_docker
+  docker_stub
+  as_macos # after docker_stub, whose uname says Linux
+  docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "600.00%" else "0.00%" end))'
+  allowance_machine
+  # Asleep for 8 hours: 10 minutes of the containers' 6 cores, against 8 hours of the base.
+  allowance_record 0 28800 '{}'
   assert_left 5
+  docker_down
+  resample
+  allowance_record 3 600 '{}'
+  assert_left 2.667
+}
+
+@test "status: a counter that cannot be read is named" {
+  load_docker
+  docker_stub
+  container conventioner-2-backend-1 501 \
+    /system.slice/docker-0123456789abcdef0123456789abcdef.scope
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/system.slice/docker-0123456789abcdef0123456789abcdef.scope" 60
+  cgroup_cpu "$(workers_slice)" 0
+  allowance_machine
+  rm -r "${TEAM_CGROUP_ROOT:?}/sys/fs/cgroup/system.slice/docker-0123456789abcdef0123456789abcdef.scope"
+  run_bin -0 --separate-stderr team-capacity status
+  assert_contains "$output" "; could not read the counters of container docker-0123456789ab.scope"
 }
