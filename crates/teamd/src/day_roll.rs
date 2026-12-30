@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use serde_json::json;
 use team_api::door::{
     ConversationArchiveJob, ConversationOpenJob, DoorChannel, DoorFailure, DoorFailureClass,
     DoorMentions, DoorPlace, PostJob,
@@ -10,6 +9,7 @@ use team_core::fence::{self, Holds};
 use team_core::items::todos::{self, Archive, Head, Open, Plan};
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::Error;
+use team_model::event::{ItemReminded, NewEvent};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::lease::Time;
 use team_model::zone::Shown;
@@ -91,7 +91,7 @@ impl Claimed {
             &mut effects,
             TaskId::team().as_str(),
             &key,
-            &day::stamp(shared),
+            day::stamp(shared).as_str(),
         )?;
         let acting = posts::claim(shared, claimed).await?;
         Ok(Claimed {
@@ -106,12 +106,18 @@ impl Claimed {
         shared: &Arc<Shared>,
         settle: &Settle,
         messages: &[DoorRef],
-        logged: Vec<String>,
+        logged: Vec<NewEvent>,
     ) -> Result<(), Error> {
         let task = TaskId::team();
         let ts = day::stamp(shared);
         let settled = if messages.is_empty() {
-            effects::settle(&mut self.effects, task.as_str(), &self.key, settle, &ts)?
+            effects::settle(
+                &mut self.effects,
+                task.as_str(),
+                &self.key,
+                settle,
+                ts.as_str(),
+            )?
         } else {
             effects::settle_posted(
                 &mut self.effects,
@@ -119,7 +125,7 @@ impl Claimed {
                 &self.key,
                 settle,
                 messages,
-                &ts,
+                ts.as_str(),
             )?
         };
         let mut lines = vec![settled];
@@ -242,11 +248,12 @@ async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error>
                 .iter()
                 .map(|row| day::surfaced(&ts, &row.item, row.number, &message));
             let reminded = head.rows.iter().filter(|row| row.asking).map(|row| {
-                json!({
-                    "ts": ts, "task": "team", "event": "item-reminded", "item": row.item.as_str(),
-                    "message": {"door": "discord", "id": message.id()}
-                })
-                .to_string()
+                let reminded = ItemReminded {
+                    item: row.item.clone(),
+                    message: message.clone(),
+                    note: None,
+                };
+                NewEvent::team(&ts, reminded)
             });
             let logged = surfaced.chain(reminded).collect();
             claimed

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::event::{ConsultMargin, ConsultStronger};
+use crate::event::{ConsultMargin, ConsultMode, ConsultStronger};
 use crate::ids::{BodyHash, TaskId, Ts};
 
 const FENCE: &str = "```";
@@ -275,6 +275,15 @@ pub enum Stronger {
     Claim,
     Negation,
     Neither,
+}
+
+impl From<Mode> for ConsultMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Choose => ConsultMode::Choose,
+            Mode::Audit => ConsultMode::Audit,
+        }
+    }
 }
 
 impl From<Margin> for ConsultMargin {

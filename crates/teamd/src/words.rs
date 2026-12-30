@@ -13,8 +13,9 @@ use team_model::canonical::RepoMoves;
 use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
 use team_model::error::{Error, WordReason};
 use team_model::event::{
-    ArchitectureSchedule, InterviewConversation, MergeApproved, MergeDefaultRestored,
-    MergeDelegated, PlanApproved, Pr, Resumed, RetroSchedule, Review,
+    ArchitectureSchedule, EventKind, InterviewConversation, MergeApproved, MergeDefaultRestored,
+    MergeDelegated, NewEvent, PlanApproved, Pr, Resumed, RetroSchedule, Review, WordConfirmed,
+    WordDeferred, WordVoided,
 };
 use team_model::ids::{ActKey, DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
@@ -217,11 +218,7 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     if request.line.get(ACT_KEY_FIELD.0).is_some() {
         return Err(refused("act_key is teamd's to write"));
     }
-    let Value::Object(mut line) = ledger::written(request.line, "teamd")? else {
-        return Err(refused(
-            "team word log takes one ledger line, a JSON object",
-        ));
-    };
+    let mut line = ledger::read_value(request.line, "teamd")?.object()?;
     let event = text(&line, "event").unwrap_or_default().to_owned();
     let task = task_of(text(&line, "task").unwrap_or_default(), refused)?;
     let message = line.get("message").map(items::door_id).unwrap_or_default();
@@ -261,7 +258,7 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     line.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
     let batched = append_all(
         &shared,
-        vec![Value::Object(line).to_string()],
+        vec![ledger::read_value(Value::Object(line), "teamd")?],
         Some(act.as_str()),
     )
     .await?;
@@ -474,7 +471,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
         };
         if let Err(error) = current.next(&word.word, input) {
             tracing::warn!("the re-check of word {} logs nothing: {error}", word.word);
-        } else if let Err(error) = append_all(shared, vec![line.to_string()], None).await {
+        } else if let Err(error) = append_all(shared, vec![line], None).await {
             tracing::warn!("the re-check of word {} wrote nothing: {error}", word.word);
         }
     }
@@ -496,7 +493,7 @@ pub(crate) async fn wait_for_door(shared: &Shared) {
     }
 }
 
-async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Value)> {
+async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, NewEvent)> {
     let rules = word.kind.own_rules(None);
     let doors = doors_of(&rules, &word.conversations, None);
     let what = format!("the re-check of message {}", word.message.id());
@@ -525,26 +522,33 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Va
         since: None,
         places: rules,
     };
-    let mut stamp = Map::new();
-    stamp.insert("ts".to_owned(), json!(now()));
-    stamp.insert("task".to_owned(), json!(word.task.as_str()));
-    stamp.insert("word".to_owned(), json!(word.word.as_str()));
-    let with = |input: WordInput, event: &str, reason: Option<&str>| {
-        let mut line = stamp.clone();
-        line.insert("event".to_owned(), json!(event));
-        if let Some(reason) = reason {
-            line.insert("reason".to_owned(), json!(reason));
-        }
-        Some((input, Value::Object(line)))
-    };
+    let with =
+        |input: WordInput, kind: EventKind| Some((input, NewEvent::new(&now(), &word.task, kind)));
     match verify::verify_read(word.kind, &read, &context) {
-        Ok(_) => (word.state == WordState::Deferred)
-            .then(|| with(WordInput::Confirm, "word-confirmed", None))?,
+        Ok(_) => (word.state == WordState::Deferred).then(|| {
+            let confirmed = WordConfirmed {
+                word: word.word.clone(),
+                note: None,
+            };
+            with(WordInput::Confirm, confirmed.into())
+        })?,
         Err(refusal) => match refusal.void() {
-            Some(reason) => with(WordInput::Void, "word-voided", Some(reason.as_str())),
+            Some(reason) => {
+                let voided = WordVoided {
+                    word: word.word.clone(),
+                    reason,
+                    note: None,
+                };
+                with(WordInput::Void, voided.into())
+            }
             None => match &read {
                 SourceRead::Unreachable { reason } if word.state == WordState::Logged => {
-                    with(WordInput::Defer, "word-deferred", Some(reason))
+                    let deferred = WordDeferred {
+                        word: word.word.clone(),
+                        reason: reason.clone(),
+                        note: None,
+                    };
+                    with(WordInput::Defer, deferred.into())
                 }
                 SourceRead::Unreachable { .. }
                 | SourceRead::Found { .. }
