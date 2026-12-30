@@ -62,7 +62,7 @@
 <section id="open">
 <details open>
 <summary><h2>Opening a task</h2></summary>
-<p class="lead">One script opens a task, and for a task that is no topic it gives the number, the outline, a worktree, a thread and the first line in the ledger.</p>
+<p class="lead">One script opens a task, and for a task that is no topic it gives the number, the outline, a worktree and a thread.</p>
 <p><code>bin/team-open</code> opens a task: its number, plan, worktree from the project's pool, Discord thread and ledger entry. <cite>bin/team-open:2</cite> A topic is the exception: <code>team-open</code> opens no thread for it, and its plan is written by <code>team-topic open</code>. <cite>bin/team-open:96-98</cite></p>
 <p>It claims the next task number by creating the task's directory under <code>tasks/</code>. <cite>bin/team-open:25</cite></p>
 <p>It fetches the base in the primary checkout and puts a slot of the pool on the task's branch, made from the base as origin has it. Before it takes a slot, the primary checkout follows the base, so that the commands run from it are current. <cite>bin/team-open:31-36</cite> The form that adds a ticket's worktree fetches nothing, and the primary checkout does not follow the base then. <cite>bin/team-open:213-215</cite></p>
@@ -83,7 +83,7 @@
 <p>Facts are the planner's to find, never Daniel's: it looks each one up in the code, the docs and the project's records before the round. <cite>templates/briefs/planner-feature.md:23</cite></p>
 <p>The planner writes three things: <code>spec.md</code>, the tickets, and <code>scope.txt</code>, which lists every path the tickets change. <cite>templates/briefs/planner-feature.md:34</cite> <cite>templates/briefs/planner-feature.md:37</cite> <cite>templates/briefs/planner-feature.md:41</cite></p>
 <p>Then it runs the ticket check and fixes each line it names, and once the check passes it has the plan audited by the <code>consult</code> skill. A plan file changed after the audit needs a fresh one. <cite>templates/briefs/planner-feature.md:42-43</cite></p>
-<p><code>templates/briefs/spec-sections/sections.md</code> lists the sections a spec must have, among them the failure modes and assumptions, which the ticket check requires. <cite>templates/briefs/spec-sections/sections.md:1</cite> <cite>bin/team-tickets:67-72</cite></p>
+<p>A spec has a section of failure modes and assumptions, which the ticket check requires, and <code>templates/briefs/spec-sections/sections.md</code> holds the brief's words for it. <cite>templates/briefs/spec-sections/sections.md:1</cite> <cite>bin/team-tickets:67-72</cite></p>
 <p>The coordinator reads the spec and tickets when the planner is done. It approves a small plan itself, and puts anything bigger to Daniel as an ask that carries the ticket graph and lists the scope. Daniel's withdrawal of an approval stops the build until they approve again. <cite>roles/coordinator.md:42</cite></p>
 <p>A feature task with no approved plan takes no builder and no reviewer: the launch of one is refused while the task is still planning. <cite>bin/team-worker:39-41</cite></p>
 <p>Only Daniel approves an optimize plan, since the metric and the model are theirs to accept. <cite>docs/adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md:16</cite></p>
@@ -136,8 +136,8 @@
 <section id="checkouts">
 <details open>
 <summary><h2>Checkouts that move</h2></summary>
-<p class="lead">When the code checkout moves to a new commit, or a repository moves owner, a script moves what depends on it and says what it leaves to the coordinator.</p>
-<p>When <code>team-open</code> opens a task, the primary checkout follows the base before a slot is taken: it is fast-forwarded when it is on the base with no local change and no commit the origin lacks, and else left as it is, with the reason on one line. A primary checkout that is the code checkout follows with its binaries built and <code>teamd</code>'s service ensured when the commits change a build source, and is left as it is while another run holds the code checkout's lock. <cite>bin/team-open:31-40</cite></p>
+<p class="lead">When the code checkout moves to a new commit, or a repository moves owner, a script moves what depends on it.</p>
+<p>When <code>team-open</code> opens a task, the primary checkout follows the base before a slot is taken, and a checkout that does not follow is left as it is, with the reason on one line. A primary checkout that is the code checkout follows with its binaries built and <code>teamd</code>'s service ensured when the commits change a build source, and is left as it is while another run holds the code checkout's lock. <cite>bin/team-open:31-40</cite></p>
 <p><code>bin/lib/code-follow.sh</code> is that follow of the code checkout: a move of it to the origin's commit, then its guards' Python modules compiled, its binaries built and <code>teamd</code>'s service ensured, so that the running team keeps working. The scripts that move the code checkout source it. <cite>bin/lib/code-follow.sh:1-5</cite></p>
 <p><code>bin/lib/code</code> lists the paths the code repository holds, one glob a line. A test checks that every tracked path matches it and that none matches the list of the records, so a new path is listed in the PR that adds it. <cite>bin/lib/code:1-3</cite></p>
 <p><code>bin/lib/repo-moves.json</code> lists the repositories that moved owner, each old name with its new one and the date. <cite>bin/lib/repo-moves.json:2-4</cite> <cite>LAYOUT.md:91</cite></p>
@@ -167,7 +167,7 @@
 <p class="lead">When the approved plan gives a phase a cap above one, its ready tickets are built at once, each in a ticket worktree, and each is brought onto the task branch when it is done.</p>
 <p>A phase's cap is the one the latest plan approval gives it, and one when that approval gives none. <cite>bin/team-next:92-94</cite></p>
 <p>With a cap above one, each ready ticket is launched in number order while fewer than the cap run: <code>team-next</code> opens a ticket worktree, which a rerun reuses, writes the ticket builder's brief and launches the builder. <cite>bin/team-next:146-149</cite></p>
-<p>Before a built ticket is brought in, checks that change nothing must pass: the ticket worktree is on its ticket branch with no uncommitted change, the report's last commit is its head, that head holds the task branch's tip, and the task worktree is on the task branch with no change. Three of them, uncommitted changes in the ticket worktree among them, print the line to send the builder when they fail. <cite>bin/team-next:203-211</cite></p>
+<p>Before a built ticket is brought in, checks that change nothing must pass: the ticket worktree is on its ticket branch with no uncommitted change, the report's last commit is its head, and that head holds the task branch's tip. Some of them, uncommitted changes in the ticket worktree among them, print the line to send the builder when they fail. <cite>bin/team-next:203-211</cite></p>
 <p>Then the task branch fast-forwards to that head in the task worktree, and the ticket's file and its build notes are copied back from the ticket worktree's task directory. <cite>bin/team-next:211-216</cite></p>
 <p>Then the report's events are logged and the ticket worktree is returned. <cite>bin/team-next:228-233</cite></p>
 <p>The task branch of a project takes none of a phase's tickets while an earlier phase of that project has not merged there: such a ticket stays built, in its worktree, and comes first when the phase is built. <cite>bin/team-next:113-115</cite> <cite>bin/team-next:228-233</cite></p>
@@ -176,7 +176,7 @@
 <section id="delivery">
 <details open>
 <summary><h2>Delivery</h2></summary>
-<p class="lead">One builder delivers the tickets of a task, or of each phase of it, as one pull request, after bringing the branch up to date with its base and finding what the branch made false.</p>
+<p class="lead">One builder delivers the tickets of a task, or of each phase of it, as one pull request.</p>
 <p>A task of more than one phase has a deliverer for each phase, briefed with every ticket of that phase, and each phase ends in its own pull request. <cite>bin/team-next:74-76</cite> <cite>templates/briefs/planner-feature.md:39</cite></p>
 <p>Once the tickets of a phase, or of the task, are all done, <code>team-next</code> launches the deliverer: one builder delivers, with a brief that takes its goal from the plan. <cite>roles/coordinator.md:44</cite></p>
 <p>The builder who delivers is told that the tickets are done and pushed on the task branch. It reads the spec and every build note, and expects each ticket's boxes ticked or the ticket to say why not. <cite>templates/briefs/builder-deliver.md:3</cite> <cite>templates/briefs/builder-deliver.md:10</cite></p>
