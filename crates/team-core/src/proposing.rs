@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::Timestamp;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use team_model::error::{Error, ItemReason};
 use team_model::event::{
-    FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize, proposal_paths,
+    FindingFate, FindingNote, FindingRecorded, FindingTriaged, NewEvent, ProposalAmended,
+    ProposalApproved, ProposalApprovedBy, ProposalDropped, ProposalExpired, ProposalKind,
+    ProposalOpened, ProposalProposed, ProposalSize, proposal_paths,
 };
-use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState, Readiness};
 use team_model::registry::Triage;
 
@@ -51,58 +53,24 @@ impl Fields {
         *self == Fields::default()
     }
 
-    fn write(&self, line: &mut Map<String, Value>, every: bool) {
-        let mut put = |key: &str, value: Value| {
-            line.insert(key.to_owned(), value);
-        };
-        if let Some(kind) = self.kind {
-            put("kind", json!(kind.as_str()));
-        }
-        if let Some(project) = &self.project {
-            put("project", json!(project));
-        }
-        if let Some(summary) = &self.summary {
-            put("summary", json!(summary));
-        }
-        if let Some(priority) = self.priority {
-            put("priority", json!(priority));
-        }
-        if let Some(size) = self.size {
-            put("size", json!(size.as_str()));
-        }
-        if let Some(path) = self.path.as_ref().filter(|path| every || !path.is_empty()) {
-            put("path", json!(path));
-        }
-        let listed = |values: &[String]| every || !values.is_empty();
-        if let Some(after) = self.after.as_ref().filter(|after| listed(after)) {
-            put("after", json!(after));
-        }
-        if let Some(waits) = self
-            .waits
-            .as_ref()
-            .filter(|waits| every || !waits.is_empty())
-        {
-            put("waits", json!(waits));
-        }
-        if let Some(from) = self.from.as_ref().filter(|from| every || !from.is_empty()) {
-            put("from", json!(from));
-        }
-        if let Some(guarded) = self
-            .guarded
-            .as_ref()
-            .filter(|guarded| every || !guarded.is_empty())
-        {
-            put("guarded", json!(guarded));
-        }
-        if let Some(alone) = self.alone.filter(|alone| every || *alone) {
-            put("alone", json!(alone));
-        }
-        if let Some(takes) = self
-            .takes
-            .as_ref()
-            .filter(|takes| every || !takes.is_empty())
-        {
-            put("takes", json!(takes));
+    fn amendment(&self, proposal: &ProposalId, body: Option<&BodyHash>) -> ProposalAmended {
+        let fields = self.clone();
+        ProposalAmended {
+            proposal: proposal.clone(),
+            kind: fields.kind,
+            project: fields.project,
+            summary: fields.summary,
+            priority: fields.priority.map(Into::into),
+            size: fields.size,
+            path: fields.path,
+            body: body.cloned(),
+            after: fields.after,
+            waits: fields.waits,
+            from: fields.from,
+            guarded: fields.guarded,
+            alone: fields.alone,
+            takes: fields.takes,
+            note: None,
         }
     }
 
@@ -175,9 +143,9 @@ pub enum Approver {
     Daniel { message: DoorRef, body: BodyHash },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Changes {
-    pub events: Vec<Value>,
+    pub events: Vec<NewEvent>,
     pub lines: Vec<String>,
 }
 
@@ -196,13 +164,20 @@ fn named(proposal: &ProposalId, problems: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn line(at: &Ts, task: &str, event: &str, proposal: &ProposalId) -> Map<String, Value> {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), json!(at));
-    line.insert("task".to_owned(), json!(task));
-    line.insert("event".to_owned(), json!(event));
-    line.insert("proposal".to_owned(), json!(proposal));
-    line
+fn opening(at: &Ts, task: &TaskId, proposal: &ProposalId) -> NewEvent {
+    let opened = ProposalOpened {
+        proposal: proposal.clone(),
+        note: None,
+    };
+    NewEvent::new(at, task, opened)
+}
+
+fn filled(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.is_empty())
+}
+
+fn listed<T>(values: Option<Vec<T>>) -> Option<Vec<T>> {
+    values.filter(|values| !values.is_empty())
 }
 
 #[must_use]
@@ -217,12 +192,12 @@ pub fn propose(
     body: &BodyHash,
     projects: &Projects,
     at: &Ts,
-) -> Result<Value, Error> {
+) -> Result<NewEvent, Error> {
     replay
         .queue
         .proposals()
         .next(proposal, ProposalInput::Propose)?;
-    let mut fields = fields.clone();
+    let fields = fields.clone();
     let mut missing = Vec::new();
     if fields.project.is_none() {
         missing.push(format!("{proposal}: it names no project"));
@@ -230,18 +205,32 @@ pub fn propose(
     if fields.summary.is_none() {
         missing.push(format!("{proposal}: its summary is empty"));
     }
-    fields.kind.get_or_insert(ProposalKind::Work);
-    fields.priority.get_or_insert(PRIORITY);
-    fields.size.get_or_insert(SIZE);
     let mut problems = missing;
     problems.extend(named(proposal, fields.problems(proposal, projects)));
-    if !problems.is_empty() {
+    let (Some(project), Some(summary), true) =
+        (fields.project, fields.summary, problems.is_empty())
+    else {
         return Err(refused_all(&problems));
-    }
-    let mut event = line(at, TEAM_TASK, "proposal-proposed", proposal);
-    fields.write(&mut event, false);
-    event.insert("body".to_owned(), json!(body));
-    Ok(Value::Object(event))
+    };
+    let proposed = ProposalProposed {
+        path: filled(fields.path),
+        after: listed(fields.after),
+        waits: filled(fields.waits),
+        from: listed(fields.from),
+        guarded: filled(fields.guarded),
+        alone: fields.alone.filter(|alone| *alone),
+        takes: listed(fields.takes),
+        ..ProposalProposed::new(
+            proposal.clone(),
+            fields.kind.unwrap_or(ProposalKind::Work),
+            project,
+            summary,
+            fields.priority.unwrap_or(PRIORITY),
+            fields.size.unwrap_or(SIZE),
+            body.clone(),
+        )
+    };
+    Ok(NewEvent::team(at, proposed))
 }
 
 pub fn amend(
@@ -251,7 +240,7 @@ pub fn amend(
     body: Option<&BodyHash>,
     projects: &Projects,
     at: &Ts,
-) -> Result<Option<Value>, Error> {
+) -> Result<Option<NewEvent>, Error> {
     replay
         .queue
         .proposals()
@@ -279,7 +268,7 @@ fn amended(
     body: Option<&BodyHash>,
     projects: &Projects,
     at: &Ts,
-) -> Result<Value, Error> {
+) -> Result<NewEvent, Error> {
     replay
         .queue
         .proposals()
@@ -299,12 +288,7 @@ fn amended(
     if !problems.is_empty() {
         return Err(refused_all(&problems));
     }
-    let mut event = line(at, TEAM_TASK, "proposal-amended", proposal);
-    fields.write(&mut event, true);
-    if let Some(body) = body {
-        event.insert("body".to_owned(), json!(body));
-    }
-    Ok(Value::Object(event))
+    Ok(NewEvent::team(at, fields.amendment(proposal, body)))
 }
 
 pub fn ready(
@@ -351,15 +335,13 @@ pub fn ready(
             blockers.join("; ")
         )));
     }
-    let mut event = line(at, TEAM_TASK, "proposal-amended", proposal);
-    Fields {
+    let amended = ProposalAmended {
         after: (!now.after.is_empty()).then(Vec::new),
         waits: now.waits.as_ref().map(|_| String::new()),
-        ..Fields::default()
-    }
-    .write(&mut event, true);
+        ..ProposalAmended::new(proposal.clone())
+    };
     Ok(Changes {
-        events: vec![Value::Object(event)],
+        events: vec![NewEvent::team(at, amended)],
         lines: vec![format!("{proposal} is ready: its waits are cleared")],
     })
 }
@@ -369,7 +351,7 @@ pub fn approve(
     proposal: &ProposalId,
     approver: &Approver,
     at: &Ts,
-) -> Result<Value, Error> {
+) -> Result<NewEvent, Error> {
     not_memory(
         replay,
         proposal,
@@ -377,16 +359,19 @@ pub fn approve(
     )?;
     let proposals = replay.queue.proposals();
     proposals.next(proposal, ProposalInput::Approve)?;
-    let mut event = line(at, TEAM_TASK, "proposal-approved", proposal);
-    match approver {
+    let approved = match approver {
         Approver::Coordinator(reason) => {
             if reason.trim().is_empty() {
                 return Err(refused(format!(
                     "{proposal}: the coordinator's approval names its reason"
                 )));
             }
-            event.insert("by".to_owned(), json!("coordinator"));
-            event.insert("note".to_owned(), json!(reason));
+            ProposalApproved {
+                proposal: proposal.clone(),
+                by: ProposalApprovedBy::Coordinator,
+                message: None,
+                note: Some(reason.clone()),
+            }
         }
         Approver::Daniel { message, body } => {
             let current = proposals.get(proposal).map(|known| &known.body);
@@ -396,11 +381,15 @@ pub fn approve(
                     message.id()
                 )));
             }
-            event.insert("by".to_owned(), json!("daniel"));
-            event.insert("message".to_owned(), json!(message));
+            ProposalApproved {
+                proposal: proposal.clone(),
+                by: ProposalApprovedBy::Daniel,
+                message: Some(message.clone()),
+                note: None,
+            }
         }
-    }
-    Ok(Value::Object(event))
+    };
+    Ok(NewEvent::team(at, approved))
 }
 
 pub fn droppable(replay: &Replay, proposal: &ProposalId) -> Result<(), Error> {
@@ -435,7 +424,12 @@ fn not_memory(replay: &Replay, proposal: &ProposalId, command: &str) -> Result<(
     )))
 }
 
-pub fn drop(replay: &Replay, proposal: &ProposalId, reason: &str, at: &Ts) -> Result<Value, Error> {
+pub fn drop(
+    replay: &Replay,
+    proposal: &ProposalId,
+    reason: &str,
+    at: &Ts,
+) -> Result<NewEvent, Error> {
     not_memory(
         replay,
         proposal,
@@ -445,9 +439,12 @@ pub fn drop(replay: &Replay, proposal: &ProposalId, reason: &str, at: &Ts) -> Re
     if reason.trim().is_empty() {
         return Err(refused(format!("{proposal}: a drop names its reason")));
     }
-    let mut event = line(at, TEAM_TASK, "proposal-dropped", proposal);
-    event.insert("reason".to_owned(), json!(reason));
-    Ok(Value::Object(event))
+    let dropped = ProposalDropped {
+        proposal: proposal.clone(),
+        reason: reason.to_owned(),
+        note: None,
+    };
+    Ok(NewEvent::team(at, dropped))
 }
 
 fn opened(replay: &Replay, task: &TaskId) -> bool {
@@ -536,9 +533,11 @@ pub fn take(
             if state != Some(ProposalState::Opened) && !from.contains(task) {
                 let mut from = from.to_vec();
                 from.push(task.clone());
-                let mut event = line(at, TEAM_TASK, "proposal-amended", proposal);
-                event.insert("from".to_owned(), json!(from));
-                changes.events.push(Value::Object(event));
+                let amended = ProposalAmended {
+                    from: Some(from),
+                    ..ProposalAmended::new(proposal.clone())
+                };
+                changes.events.push(NewEvent::team(at, amended));
             }
             continue;
         }
@@ -566,12 +565,7 @@ pub fn take(
                 refusals.push(error.to_string());
                 continue;
             }
-            changes.events.push(Value::Object(line(
-                at,
-                task.as_str(),
-                "proposal-opened",
-                proposal,
-            )));
+            changes.events.push(opening(at, task, proposal));
         }
     }
     if refusals.is_empty() {
@@ -786,12 +780,7 @@ pub fn tidy(view: &View, at: &Ts) -> Changes {
         let [task] = item.citing.as_slice() else {
             continue;
         };
-        changes.events.push(Value::Object(line(
-            at,
-            task.as_str(),
-            "proposal-opened",
-            &item.id,
-        )));
+        changes.events.push(opening(at, task, &item.id));
         changes
             .lines
             .push(format!("linked {} to {task}: its plan cites it", item.id));
@@ -814,12 +803,11 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Changes, Error> {
                 now.as_second().saturating_sub(then.as_second()) >= EXPIRE_DAYS * 86_400
             });
         if due {
-            changes.events.push(Value::Object(line(
-                &at,
-                TEAM_TASK,
-                "proposal-expired",
-                &proposal.id,
-            )));
+            let expired = ProposalExpired {
+                proposal: proposal.id.clone(),
+                note: None,
+            };
+            changes.events.push(NewEvent::team(&at, expired));
             changes.lines.push(format!(
                 "proposal {} expired: nobody approved it in {EXPIRE_DAYS} days",
                 proposal.id
@@ -835,11 +823,11 @@ pub struct Queued {
     pub taken: BTreeMap<String, TaskId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Imported {
     pub proposal: ProposalId,
     pub body: Vec<u8>,
-    pub events: Vec<Value>,
+    pub events: Vec<NewEvent>,
     pub lines: Vec<String>,
 }
 
@@ -1129,40 +1117,39 @@ pub fn import(
     }
     let waits = value(&front, "waits");
     let waiting = triage_waiting(kind, waits);
-    let fields = Fields {
-        kind: Some(kind),
-        project: Some(project),
-        summary: Some(summary),
-        priority: Some(priority),
-        size: Some(size),
-        path: None,
-        after: Some(after),
-        waits: waits.filter(|_| !waiting).map(str::to_owned),
-        from: Some(from.clone()),
-        guarded: value(&front, "guarded").map(str::to_owned),
-        alone: Some(alone),
-        takes: Some(takes),
-    };
+    let waits = filled(waits.filter(|_| !waiting).map(str::to_owned));
+    let guarded = filled(value(&front, "guarded").map(str::to_owned));
     let body = front.body.into_bytes();
-    let hash = BodyHash::of(&body);
-    let mut events = Vec::new();
-    let mut proposed = line(at, TEAM_TASK, "proposal-proposed", &proposal);
-    fields.write(&mut proposed, false);
-    proposed.insert("body".to_owned(), json!(hash));
-    events.push(Value::Object(proposed));
+    let proposed = ProposalProposed {
+        after: listed(Some(after)),
+        waits,
+        from: listed(Some(from.clone())),
+        guarded,
+        alone: alone.then_some(true),
+        takes: listed(Some(takes)),
+        ..ProposalProposed::new(
+            proposal.clone(),
+            kind,
+            project,
+            summary,
+            priority,
+            size,
+            BodyHash::of(&body),
+        )
+    };
+    let mut events = vec![NewEvent::team(at, proposed)];
     let approved = !waiting || opened.is_some();
     if approved {
-        let mut approval = line(at, TEAM_TASK, "proposal-approved", &proposal);
-        approval.insert("by".to_owned(), json!("import"));
-        events.push(Value::Object(approval));
+        let approval = ProposalApproved {
+            proposal: proposal.clone(),
+            by: ProposalApprovedBy::Import,
+            message: None,
+            note: None,
+        };
+        events.push(NewEvent::team(at, approval));
     }
     if let Some(task) = &opened {
-        events.push(Value::Object(line(
-            at,
-            task.as_str(),
-            "proposal-opened",
-            &proposal,
-        )));
+        events.push(opening(at, task, &proposal));
     }
     let mut recorded = 0;
     if kind == ProposalKind::ReviewNotes {
@@ -1186,15 +1173,22 @@ pub fn import(
                 ));
                 continue;
             }
-            events.push(json!({
-                "ts": at, "task": task, "event": "finding-recorded", "finding": finding,
-                "proposal": proposal, "note": note.note.as_str(), "design": note.design,
-            }));
+            let found = FindingRecorded {
+                finding: finding.clone(),
+                proposal: proposal.clone(),
+                note: note.note,
+                design: note.design,
+                user: None,
+            };
+            events.push(NewEvent::new(at, task, found));
             if approved {
-                events.push(json!({
-                    "ts": at, "task": task, "event": "finding-triaged", "finding": finding,
-                    "fate": FindingFate::Patch.as_str(), "proposal": proposal,
-                }));
+                let triaged = FindingTriaged {
+                    finding,
+                    fate: FindingFate::Patch,
+                    proposal: Some(proposal.clone()),
+                    note: None,
+                };
+                events.push(NewEvent::new(at, task, triaged));
             }
             recorded += 1;
         }

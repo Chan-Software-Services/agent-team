@@ -10,6 +10,7 @@ use team_core::notice::{self, LeftOut, Notice};
 use team_core::replay::Replay;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{Class, EffectReason, Reason};
+use team_model::event::NewEvent;
 
 const ID: &str = "20261202T213300Z-0a1b2c";
 const TS: &str = "2026-12-02T21:34:00Z";
@@ -53,8 +54,8 @@ fn failed(id: &str, session: &str) -> Value {
     )
 }
 
-fn effect_line(line: &str) -> Value {
-    serde_json::from_str(line).unwrap()
+fn effect_line(event: &NewEvent) -> Value {
+    Value::Object(event.object().unwrap())
 }
 
 fn texts(replay: &Replay) -> Vec<String> {
