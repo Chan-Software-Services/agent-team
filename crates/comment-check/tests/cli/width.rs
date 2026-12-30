@@ -584,3 +584,27 @@ fn the_help_gives_the_rule_in_one_place() {
         assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
     }
 }
+
+#[test]
+fn the_check_help_says_what_a_shell_file_is_and_what_is_exempt_there() {
+    let repository = repository(&[]);
+
+    let run = repository.run(&["check", "--help"]);
+
+    assert_eq!(run.code, 0, "{run:?}");
+    for part in [
+        "A shell file is one named .sh or .bash, or one with no extension whose #! line names sh or bash.",
+        "A .bats file is not one.",
+        "Exempt there are the #! line, the license header",
+        "ShellCheck directive",
+        "disable=, enable=,\nsource=, source-path=, shell=, external-sources= or extended-analysis=",
+    ] {
+        assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
+    }
+    for command in ["list", "baseline"] {
+        let run = repository.run(&[command, "--help"]);
+
+        assert_eq!(run.code, 0, "{run:?}");
+        assert!(run.stdout.contains("comment-check check --help"), "{run:?}");
+    }
+}

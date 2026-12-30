@@ -21,7 +21,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "Fail when a file's comment lines differ from its baseline")]
+    #[command(
+        about = "Fail when a file's comment lines differ from its baseline",
+        long_about = CHECK_HELP
+    )]
     Check {
         #[arg(
             long,
@@ -31,7 +34,8 @@ enum Command {
         base: Option<String>,
     },
     #[command(
-        about = "Rewrite the baseline to the current counts, refusing one above what is allowed"
+        about = "Rewrite the baseline to the current counts, refusing one above what is allowed",
+        after_help = WHICH_FILES_ARE_READ
     )]
     Baseline {
         #[arg(
@@ -47,7 +51,10 @@ enum Command {
         )]
         init: bool,
     },
-    #[command(about = "Print every counted comment with its place")]
+    #[command(
+        about = "Print every counted comment with its place",
+        after_help = WHICH_FILES_ARE_READ
+    )]
     List {
         #[arg(
             help = "Files or directories, from the repository root; with none, every checked file"
@@ -85,6 +92,28 @@ enum Command {
         fix: bool,
     },
 }
+
+const CHECK_HELP: &str = r"Fail when a file's comment lines differ from its baseline
+
+A file is read when include names it and exclude does not, and it is Rust (.rs), Python (.py, .pyi),
+TypeScript (.ts, .mts, .cts, .tsx), JavaScript (.js, .mjs, .cjs, .jsx), CSS (.css), Vue (.vue) or
+shell.
+A shell file is one named .sh or .bash, or one with no extension whose #! line names sh or bash.
+A .bats file is not one.
+
+In a shell file a comment is what bash reads as one, a comment after code included: never a # in a
+string, a word, an expansion or a here-document's body.
+Exempt there are the #! line, the license header (the file's first comment, naming an SPDX license
+or starting with Copyright) and a ShellCheck directive (shellcheck and then disable=, enable=,
+source=, source-path=, shell=, external-sources= or extended-analysis=).
+
+In any language a file with @generated or DO NOT EDIT in a comment of its first five lines is
+skipped.
+A file that cannot be read fails the check by name, a shell file with a quote, a parenthesis, a
+here-document or a case left open among them, or with a ${ command; }.";
+
+const WHICH_FILES_ARE_READ: &str =
+    "comment-check check --help says which files are read and which comments are exempt.";
 
 const WIDTH_HELP: &str = r"Fail on a comment line over 100 characters or cut short mid-sentence, in the paths the [width]
 table of comment-check.toml names.
