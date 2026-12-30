@@ -1560,6 +1560,7 @@ impl Item {
             self.priority.as_u64().unwrap_or(u64::MAX),
             self.unblocks,
             self.size,
+            self.approved.clone(),
             self.id.clone(),
         )
     }
