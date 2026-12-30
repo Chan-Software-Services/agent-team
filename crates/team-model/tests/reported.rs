@@ -28,10 +28,7 @@ fn line(reported: impl Into<Reported>, kind: &str) -> String {
 }
 
 fn pairs(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(pairs) => pairs,
-        other => panic!("no object: {other}"),
-    }
+    value.as_object().cloned().unwrap()
 }
 
 #[test]
