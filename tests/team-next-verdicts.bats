@@ -230,6 +230,18 @@ guard_launches() {
   jq -r 'select(.event == "launch") | .brief // "" | select(startswith("brief-guard-review"))' "$TEAM_HOME/ledger.jsonl"
 }
 
+# guard_reviewer_resumed: T7's guard reviewer stowed for the level, then relaunched as session
+# r0000009 on the resume brief team-brief writes for its guard-review-1 brief, as the resume skill
+# does; the one session then live, since a stow ends each of the task's.
+guard_reviewer_resumed() {
+  event stowed '{machine: "home-pc", worktrees: [], roles: ["reviewer"], sessions: ["reviewer"], cause: "level"}'
+  run_bin -0 team-brief T7 resume --name resume-reviewer --set role=reviewer \
+    --set "brief=$TEAM_HOME/tasks/T7/brief-guard-review-1.md" --set "from=the stow for the level at 2026-11-02T09:00:00Z" \
+    --set "snapshot=none: your worktree stayed in place, as you left it"
+  launched r0000009 brief-resume-reviewer '[]' reviewer
+  live r0000009 40000
+}
+
 # files_on_github <JSON array>: the changed files GitHub's list of the PR gives.
 files_on_github() {
   export GH_FILES=$1
@@ -358,14 +370,38 @@ $(arm_line "$sha")"
   live b0000001 90000
   sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
   hands_on "$(arm_line "$sha")"
-  event stowed '{machine: "home-pc", worktrees: [], roles: ["reviewer"], sessions: ["reviewer"], cause: "level"}'
-  launched r0000009 brief-resume-reviewer '[]' reviewer
-  sends_verdict r0000009 pass "$sha" 'guarded=["ci"]'
+  guard_reviewer_resumed
+  sends_verdict r0000009 pass "$url" 'guarded=["ci"]'
   hands_on "$(arm_line "$sha")"
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "merge: $url at $sha, agent-review success, checks green"
   assert_equal "$(guard_launches)" brief-guard-review-1
+}
+
+@test "a guard review's findings by a reviewer relaunched on a resume brief go back as that guard review's" {
+  local fix
+  teamd_reads_github
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 90000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$sha")"
+  guard_reviewer_resumed
+  # The stow ended the builder too, which the recover-worker skill relaunches to take the findings.
+  launched b0000009 brief-resume-builder
+  live b0000009 120000 r0000009 40000
+  sends_verdict r0000009 findings .scratch/task/review.md 'findings={"security":1}' 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/review.md | sed s/b0000001/b0000009/)"
+
+  fix=$(commit two.txt "fix: finding 1")
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  hands_on "launched T7-reviewer c0000002"
+  sends_verdict c0000002 pass "$url" 'guarded=["ci"]'
+  hands_on "$(arm_line "$fix")"
+  assert_contains "$(<"$TEAM_HOME/tasks/T7/brief-guard-review-2.md")" "The last guard review, of \`${sha:0:8}\`, had findings, and sent back 1."
 }
 
 @test "a PR whose review passed before guard reviews were launched is held with the step that launches one, and that step does, on a caught-up head too" {

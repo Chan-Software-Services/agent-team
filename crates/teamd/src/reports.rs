@@ -231,7 +231,8 @@ async fn review(
         .brief
         .iter()
         .filter_map(|brief| {
-            let head = record(brief)?.pointer("/values/head")?.as_str()?.to_owned();
+            let worked_from = record_worked_from(brief, record)?;
+            let head = worked_from.pointer("/values/head")?.as_str()?.to_owned();
             Some((brief.clone(), head))
         })
         .collect();
@@ -258,18 +259,26 @@ fn paths_outside_scope(
     brief: &str,
     record: impl Fn(&str) -> Option<serde_json::Value>,
 ) -> Option<Vec<String>> {
+    let worked_from = record_worked_from(brief, record)?;
+    let paths = worked_from.get("outside_scope")?.as_array()?.iter();
+    Some(
+        paths
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+fn record_worked_from(
+    brief: &str,
+    record: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
     let mut read = HashSet::new();
     let mut brief = brief.to_owned();
     while read.insert(brief.clone()) {
         let record = record(&brief)?;
         let template = record.get("template").and_then(serde_json::Value::as_str);
         if !template.is_some_and(|template| RESUMES.contains(&template)) {
-            let paths = record.get("outside_scope")?.as_array()?.iter();
-            return Some(
-                paths
-                    .filter_map(|path| path.as_str().map(str::to_owned))
-                    .collect(),
-            );
+            return Some(record);
         }
         let resumed = Path::new(record.pointer("/values/brief")?.as_str()?);
         brief = resumed.file_stem()?.to_str()?.to_owned();
