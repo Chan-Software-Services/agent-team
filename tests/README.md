@@ -42,10 +42,10 @@ How many shards CI runs, the same job plans by those timings (`tests/shards plan
 How many shards `future-clock` runs, `shard-plan` plans the same way from the bats files its change touches alone (`tests/shards plan <jobs> --files <list>`, the list `tests/run bats --clock-ahead 365 --touched <base> --list` prints): the fewest from 1, whose largest share of the touched files ends within 30 minutes, so a change touching a few light files runs one `future-clock` job, and a broad one up to as many as `test-shards`.
 So when `tests/run` names a bats file slower than its timing, find what slowed it; refresh `tests/timings.tsv` with `tests/shards update` only for a local run whose timings have gone stale.
 A removed bats file takes its row in `tests/timings.tsv` with it, as `tests/repo.bats` holds.
-A run of `tests/run` is a heavy run or a test run (`sops/resources.md`, "Admission"), and where there is a team home each asks for memory before it starts and runs in a process group (and on Linux a scope) of its own that leaves a cost sample (`heavy:tests-run`, or `heavy:tests-run-<part>` for one part alone; a test run's is `test:agent-team:tests-run-rust` or `test:agent-team:shellcheck`).
+A run of `tests/run` is a heavy run or a test run (`sops/resources.md`, "Admission"), and where there is a team home each asks for room before it starts and runs in a process group (and on Linux a scope) of its own that leaves a cost sample (`heavy:tests-run`, or `heavy:tests-run-<part>` for one part alone; a test run's is `test:agent-team:tests-run-rust` or `test:agent-team:shellcheck`).
 A heavy run holds the machine's heavy-run lock (`bin/team-heavy`, which `team-checks` takes for the local checks too), so two suites on one machine queue instead of overlapping: the whole of `tests/run`, `bats` in each form, `toolkits`, and `shellcheck` alone of more than 2 scripts to check, the reused ones not counted.
 A test run takes no lock and shares the machine: `rust` alone, in each of its forms, and `shellcheck` alone of one or two scripts.
-A `--list` is neither and asks for no memory.
+A `--list` is neither and asks for no room.
 Tests of one file run by themselves ("Tests by name", below) are no run of `tests/run`: in a worker's shell of a project whose list of test commands in force (`team project <name> test_commands`) names it, it runs as a test run, and elsewhere unadmitted.
 The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `TEAM_JOBS` so the tests take their own.
 
