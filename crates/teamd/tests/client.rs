@@ -371,6 +371,7 @@ fn a_team_home_that_is_gone_is_refused_at_once_naming_it() {
 #[test]
 fn a_fenced_machine_is_refused_with_the_fences_words() {
     let home = Home::new();
+    fs::remove_file(home.config().join("machine")).expect("the machine's name is removed");
     let _service = home.serving(&[]);
     home.fence("2026-12-01T09:00:00Z");
     assert_eq!(
