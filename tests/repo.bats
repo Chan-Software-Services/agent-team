@@ -4313,10 +4313,18 @@ CASES
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
-  # It names the base by the rust job's own step, under a condition of its own.
-  assert_equal "$(named_step 'Name the base' <<<"$block" | sed '1,2d')" \
-    "$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
-      grep -v '^ *#' | named_step 'Name the base' | sed '1,2d')"
+  # Its base is ci.yml's rust job's on a pull request to dev and on a trial commit, and it always
+  # has one, as a run by hand skips the step.
+  assert_equal "$(named_step 'Name the base' <<<"$block")" "      - name: Name the base
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        env:
+          EVENT: \${{ github.event_name }}
+          QUEUE_BASE_SHA: \${{ github.event.merge_group.base_sha }}
+        run: |
+          base=\$QUEUE_BASE_SHA
+          [[ \$EVENT != pull_request ]] || base=\$(git rev-parse HEAD^1)
+          [[ -n \$base ]]
+          echo \"RUST_BASE=\$base\" >>\"\$GITHUB_ENV\""
   assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
