@@ -299,13 +299,14 @@ async fn repair(
     starts: SettingLine,
     target: &str,
 ) -> Result<(), Error> {
+    let began = withheld(shared, starts.clone()).await;
     let platform = Arc::clone(&shared.platform);
     let path = looked.path.clone();
     let now = blocking(move || Ok(read_setting(platform.as_ref(), &path).0.sha())).await?;
     if now != looked.seen.file.sha() {
         return Ok(());
     }
-    append(shared, starts.clone()).await?;
+    record(shared, began).await?;
     let platform = Arc::clone(&shared.platform);
     let path = looked.path.clone();
     let bytes = looked.seen.copies.get(target).cloned();
@@ -355,13 +356,22 @@ async fn scanned(shared: &Arc<Shared>, text: &str) -> Result<(), Error> {
     posts::scan_files(shared, notices::SURFACE, None, &[&staged.path]).await
 }
 
-async fn append(shared: &Arc<Shared>, mut line: SettingLine) -> Result<(), Error> {
+async fn append(shared: &Arc<Shared>, line: SettingLine) -> Result<(), Error> {
+    let line = withheld(shared, line).await;
+    record(shared, line).await
+}
+
+async fn withheld(shared: &Arc<Shared>, mut line: SettingLine) -> SettingLine {
     if let Some(problem) = &line.problem
         && let Err(error) = scanned(shared, problem).await
     {
         tracing::warn!("a setting's problem is logged withheld: {error}");
         line.problem = Some(WITHHELD.to_owned());
     }
+    line
+}
+
+async fn record(shared: &Arc<Shared>, line: SettingLine) -> Result<(), Error> {
     let mut event = serde_json::to_value(&line)
         .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
     if let Value::Object(fields) = &mut event {
@@ -384,7 +394,12 @@ async fn tell(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {
         let key = EffectKey {
             effect: EffectKind::DoorPost.into(),
             target: DoorChannel::Coordinator.name().to_owned(),
-            key: format!("setting/{}/{}", name.as_str(), told.line.ts.as_str()),
+            key: format!(
+                "setting/{}/{}/{}",
+                name.as_str(),
+                told.line.said.state.as_str(),
+                told.line.ts.as_str()
+            ),
         };
         let done = shared.snapshot.borrow().effects.state(&key) == Some(EffectState::Done);
         if !done {

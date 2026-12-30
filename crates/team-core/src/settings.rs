@@ -33,7 +33,7 @@ const COURTESIES: [&str; 2] = ["please", "thanks"];
 pub fn meant(answer: &str) -> bool {
     let read = approval::read_lines(answer, &TaskId::team()).join("\n");
     let mut words = approval::words(&read);
-    !read.contains('?')
+    approval::holds_plain_marks_alone(&read)
         && words.next() == Some("yes")
         && words.all(|word| BESIDE_A_PLAIN_YES.contains(&word) || COURTESIES.contains(&word))
 }

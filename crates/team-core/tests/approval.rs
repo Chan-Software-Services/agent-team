@@ -62,6 +62,12 @@ const REFUSING: &[&str] = &[
     "yesterday's plan",
     "T7yes",
     "1.5 yes",
+    "do it as recommended \u{1F44E}",
+    "do it as recommended \u{274C}",
+    "do it as recommended \u{2753}",
+    "do it as recommended\u{FF1F}",
+    "do it as recommended. Is that safe\u{FF1F}",
+    "do it as recommended. Sure about that \u{2753}",
 ];
 
 const REFUSING_OVER_LINES: &[&str] = &[

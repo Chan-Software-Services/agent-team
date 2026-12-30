@@ -28,6 +28,34 @@ const WORDS_BESIDE_AN_OPENING: &[&str] = &[
 
 const PLAIN_MARKS: &str = ",.!:;'-";
 
+const QUESTION_MARKS: [char; 25] = [
+    '?',
+    '¿',
+    '\u{37E}',
+    '\u{55E}',
+    '\u{61F}',
+    '\u{1367}',
+    '\u{1945}',
+    '‽',
+    '⁇',
+    '⁈',
+    '⁉',
+    '❓',
+    '❔',
+    '\u{2CFA}',
+    '\u{2CFB}',
+    '\u{2E18}',
+    '⸮',
+    '\u{2E54}',
+    '\u{A60F}',
+    '\u{A6F7}',
+    '︖',
+    '﹖',
+    '？',
+    '\u{11143}',
+    '\u{1E95F}',
+];
+
 const DOUBTS: &[&str] = &[
     "not",
     "no",
@@ -253,6 +281,11 @@ pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
+pub(crate) fn holds_plain_marks_alone(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_alphanumeric() || c.is_whitespace() || PLAIN_MARKS.contains(c))
+}
+
 fn goes_beside_an_opening(word: &str) -> bool {
     WORDS_BESIDE_AN_OPENING.contains(&word)
         || OPENINGS
@@ -264,9 +297,7 @@ fn is_a_plain_approval(answer: &str) -> bool {
     OPENINGS
         .iter()
         .any(|opening| after_word(answer, opening).is_some())
-        && answer
-            .chars()
-            .all(|c| c.is_alphanumeric() || c.is_whitespace() || PLAIN_MARKS.contains(c))
+        && holds_plain_marks_alone(answer)
         && words(answer).all(goes_beside_an_opening)
 }
 
@@ -279,7 +310,8 @@ fn names_the_recommendation(answer: &str) -> bool {
     };
     let first_sentence = sentences(rest).next().unwrap_or_default();
     words(first_sentence).all(goes_beside_an_opening)
-        && !answer.contains('?')
+        && holds_plain_marks_alone(first_sentence)
+        && !answer.contains(QUESTION_MARKS)
         && !sentences(answer).any(holds_a_doubt)
 }
 

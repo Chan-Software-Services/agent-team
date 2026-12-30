@@ -644,7 +644,7 @@ fn a_post_stopped_before_its_settle_is_posted_again_by_the_next_beat() {
             "2026-12-25T14:00:02Z",
             "effect-claimed",
             json!({"effect": "door-post", "target": "coordinator",
-                "key": "setting/capacity/2026-12-25T14:00:01Z"}),
+                "key": "setting/capacity/repaired/2026-12-25T14:00:01Z"}),
         )
     );
     let town = Town::serve(layout.ledger(&ledger), "2026-12-25T14:01:00Z");
@@ -698,6 +698,30 @@ fn a_file_written_between_its_judgment_and_its_repair_is_left_alone() {
     assert_eq!(town.read("capacity.json"), format!("{newer}\n"));
     assert_eq!(town.lines_of("capacity"), [said("good first", GOOD)]);
     assert_eq!(town.posts(), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_corrected_while_its_problem_is_scanned_is_left_alone() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.good_at_nine_then_broken_at_two();
+    let corrected = "{\"reserve_cores\":3.25}";
+    script(
+        &town.served.layout.code.join("bin/lib/content-scan"),
+        &format!(
+            "for given in \"$@\"; do last=$given; done\n\
+             case \"$(/bin/cat \"$last\")\" in *spare_cores*)\n\
+             [ -e '{marker}' ] || {{ : >'{marker}'; printf '%s\\n' '{corrected}' >'{setting}'; }} ;;\n\
+             esac\n\
+             exit 0",
+            marker = town.root().join("corrected").display(),
+            setting = town.setting("capacity.json").display(),
+        ),
+    );
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(town.read("capacity.json"), format!("{corrected}\n"));
+    let repaired = |(said, _): &(String, String)| said == "repaired";
+    assert!(!town.lines_of("capacity").iter().any(repaired));
 }
 
 #[test]
@@ -1140,6 +1164,22 @@ fn a_change_answered_with_a_plain_yes_is_posted_and_not_asked_about_again() {
     assert_eq!(
         town.posts()[1..],
         [since_your_answer("{\"reserve_cores\":4.25}")]
+    );
+}
+
+#[test]
+fn an_answer_and_a_repair_logged_in_one_second_are_both_posted() {
+    let town = Town::asked_about_a_change();
+    town.write("capacity.json", BROKEN);
+    town.replies("9001", "yes");
+    town.beat_at(&from_now(2));
+
+    let posts = town.posts();
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    assert_eq!(posts[1], since_your_answer("{\"reserve_cores\":4.25}"));
+    assert!(
+        posts[2].starts_with("`capacity.json` on box-1 was broken, so I put it back"),
+        "{posts:?}"
     );
 }
 
