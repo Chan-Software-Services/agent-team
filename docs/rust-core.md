@@ -239,7 +239,7 @@ The rule is [P4](#principles): every grant is an attested word of Daniel's, and 
 A permission answer from a door's button is a single-use attestation bound to its request, and an action in the banned tier no button approves (H272 Q8).
 
 The principals are Daniel through a door; the user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
-One table in `team-model`, the verbs table, says which verbs of the API each may call.
+One table in `team-model`, the verbs table, gives each verb of the API its name, its route and who may call it (T1149 d2).
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
 On a host with a team account (`sops/own-user.md`), that user is the team account's, which Daniel enters by a login, and `DanielAtCommandLine` is whoever that account's shell is.
 `teamd` issues a token per door from step 4 and per session from step 5c, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does.
@@ -1002,7 +1002,7 @@ A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, the report tool's bodies and its answer (`Body`, `Verdict`), which `team-core` judges and builds, config types, the rule registry, the tables of the engine's checks and the guard's checks, and the one shell-text reader that only informs, the CodeGraph search reminder's, which ADR 0022 allows, and the memory index's rules (the load rule, topic notes, a map's regroup plan and the index check, over a directory's texts, a memory's keys and mark, when it is due, and the plan of a review's changes); no I/O | nothing |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, the verbs' routes, `Attestation`, the error type, the report tool's bodies and its answer (`Body`, `Verdict`), which `team-core` judges and builds, config types, the rule registry, the tables of the engine's checks and the guard's checks, and the one shell-text reader that only informs, the CodeGraph search reminder's, which ADR 0022 allows, and the memory index's rules (the load rule, topic notes, a map's regroup plan and the index check, over a directory's texts, a memory's keys and mark, when it is due, and the plan of a review's changes); no I/O | nothing |
 | `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
 | `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model`; an adapter also the ports |
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`; the adapter also the ports |
@@ -2100,5 +2100,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T1148 Q7 | On Linux the gate's instructions, cut, and a list of tools stay, and its command guard and deny rules go once a drill shows the kernel refusing what each guarded | - | [The gate's agents](#the-gates-agents) |
 | T1148 Q8 | The gate's limits start with the writes on `confine.py`, step 5c brings the rest in Rust, and the text guards stay until step 8a | - | [The gate's agents](#the-gates-agents) |
 | T1149 d1 | A client waits for a verb's answer while `teamd` answers, not for a sum of the engine's steps | - | [ADR 2026-12-28-a-client-waits-while-teamd-answers](adr/2026-12-28-a-client-waits-while-teamd-answers.md) |
+| T1149 d2 | The verbs table gives each verb its name, its route and who may call it | - | [Authority](#authority) |
 
 <!-- /data: decisions -->
