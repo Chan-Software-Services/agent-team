@@ -20,6 +20,8 @@
 #               deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
+#               guide (a builder that makes an edition of the guide: --set edition=,
+#               edition_model= (Fable or Opus) and previous= (the last edition's date, or none)),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
 #               --set role=, brief= its last brief, from= what it resumes after, snapshot= what
 #               became of the uncommitted changes the stow found),
@@ -177,9 +179,9 @@
 # (team-next's, on the findings verdict) logged such a ci, findings adds ", and the failed checks
 # <names> in <that report>", refused as unfilled while the report does not exist;
 # goal the first sentence of the plan's ## Goal section, its first line of text past any HTML
-# comment, a list marker dropped. A derived fact with no source is refused as unfilled, naming its
-# --set, only when the template uses it; GitHub unreadable for head is
-# refused naming --set head=.
+# comment, a list marker dropped, and for guide the guide's own when the plan has none. A derived
+# fact with no source is refused as unfilled, naming its --set, only when the template uses it;
+# GitHub unreadable for head is refused naming --set head=.
 # since is always derived, the caller's --set or --set-file since= added after it as "The
 # coordinator adds: <text>": after fetching origin/<base> into the worktree (and reviewed and head,
 # when it lacks them; a failed fetch of the base is exit 75, nothing written), it gives the latest
@@ -861,6 +863,7 @@ fi
 if deriving goal; then
   # The first sentence of the plan's ## Goal, one sentence per line as the team writes Markdown.
   goal=$(plan_text Goal)
+  [[ -n $goal || $template != guide ]] || goal='a guide to the whole system, in an edition a phone can read'
   if [[ -n $goal ]]; then values[goal]=$goal; else underivable goal "$(tilde "$plan_file") has no ## Goal sentence; --set goal="; fi
 fi
 if deriving head; then

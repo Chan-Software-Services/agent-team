@@ -572,7 +572,6 @@ struct Approvable {
     project: String,
     memory: Memory,
     place: Place,
-    judged: Option<String>,
     task: Option<TaskId>,
 }
 
@@ -616,7 +615,9 @@ fn routed(
                 note.display()
             )));
         }
-        return Ok(Place::Topic(topic.clone()));
+        return Ok(Place::Topic {
+            topic: topic.clone(),
+        });
     }
     if !topics.is_empty() && !route.standalone {
         return Err(refused(format!(
@@ -626,7 +627,7 @@ fn routed(
     }
     let there = filing.text(&memory::index(project)?)?;
     roomy(project, &memory::indexed(there.as_deref(), memory))?;
-    Ok(Place::Index)
+    Ok(Place::Index {})
 }
 
 fn roomy(project: &str, index: &str) -> Result<(), Error> {
@@ -698,11 +699,13 @@ fn approvable(
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
     let filing = Filing { platform, home };
-    let (place, judged) = if route.replace {
-        let judged = replaced(&filing, id, &project, &memory, route)?;
-        (Place::Replace, Some(judged))
+    filing.no_old_copy(id)?;
+    let place = if route.replace {
+        Place::Replace {
+            judged: Some(replaced(&filing, id, &project, &memory, route)?),
+        }
     } else {
-        (routed(&filing, id, &project, &memory, route)?, None)
+        routed(&filing, id, &project, &memory, route)?
     };
     Ok(Approvable {
         id: id.clone(),
@@ -710,7 +713,6 @@ fn approvable(
         project,
         memory,
         place,
-        judged,
         task: replay.queue.from(id).first().cloned(),
     })
 }
@@ -732,7 +734,7 @@ fn approved(
         text: memory::stamp(&bare, approval.day, &approval.by)?,
         ..found.memory.clone()
     };
-    filing.stage(&id, &stamped, &found.place, found.judged.as_deref())?;
+    filing.stage(&id, &stamped, &found.place)?;
     let mut event = Map::new();
     event.insert("ts".to_owned(), json!(approval.at.as_str()));
     event.insert("task".to_owned(), json!(TEAM_TASK));
@@ -746,7 +748,7 @@ fn approved(
         filing.unstage(&id)?;
         return Err(error);
     }
-    let file = match filing.finish(&id, &found.project, &found.place) {
+    let file = match filing.finish(&id, &found.project) {
         Ok(Some(file)) => file,
         Ok(None) => memory::file(&found.project, &found.memory.name)?,
         Err(error) => {
@@ -758,13 +760,13 @@ fn approved(
     let index = memory::index(&found.project)?;
     let mut warnings = Vec::new();
     let listing = match &found.place {
-        Place::Index => Some((index.clone(), memory::index_line(&found.memory))),
-        Place::Topic(topic) => {
+        Place::Index {} => Some((index.clone(), memory::index_line(&found.memory))),
+        Place::Topic { topic } => {
             let note = filing.topic_note_file(&found.project, topic)?;
             let path = memory::directory(&found.project)?.join(note);
             Some((path, memory::topic_line(&found.memory)))
         }
-        Place::Replace => filing.listed_in(&found.project, &found.memory.name)?,
+        Place::Replace { .. } => filing.listed_in(&found.project, &found.memory.name)?,
     };
     match &listing {
         None => warnings.push(unlisted_warning(&file.display().to_string())),
@@ -809,16 +811,27 @@ fn dropped(
         home: &home,
     };
     let mut unfiled = None;
-    let mut waits = false;
+    let mut half_filed = false;
     if filed(proposal) {
         let project = replay.queue.project(id).unwrap_or_default().to_owned();
         let memory = body_of(platform, &home, proposal)?;
-        waits = filing.waits(id, &project, &memory.name)?;
-        if !waits {
-            filing.unstage(id)?;
-            let ledger = writer.held().look(platform)?;
-            if !holds_another(&filing, &ledger, replay, proposal, &project, &memory)? {
-                unfiled = filing.unfile(&project, &memory.name)?;
+        let file = memory::file(&project, &memory.name)?;
+        platform.file_state(&home.join(&file))?;
+        if let Some(error) = filing.turn(Some(id))?.remove(id) {
+            return Err(error);
+        }
+        let held = filing.text(&file)?;
+        match filing.text(&memory::staged(id))? {
+            Some(own) if held.as_ref() != Some(&own) => {
+                half_filed = true;
+                filing.put_right(&project, &own)?;
+            }
+            Some(_) | None => {
+                filing.unstage(id)?;
+                let ledger = writer.held().look(platform)?;
+                if !holds_another(&filing, &ledger, replay, proposal, &project, &memory)? {
+                    unfiled = filing.unfile(&project, &memory.name)?;
+                }
             }
         }
     }
@@ -830,7 +843,7 @@ fn dropped(
             "proposal": id.as_str(), "reason": reason,
         })],
     )?;
-    if waits {
+    if half_filed {
         filing.unstage(id)?;
     }
     Ok(MemoryDropAnswer {
@@ -974,16 +987,25 @@ fn listed(platform: &dyn Platform, home: &Path, replay: &Replay) -> MemoryListAn
 fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec<String>, Error> {
     let filing = Filing { platform, home };
     let mut said = Vec::new();
-    for (id, place) in filing.left()? {
+    let unturned = filing.turn(None)?;
+    for (id, why) in &unturned {
+        said.push(format!(
+            "{id}'s staged copy cannot be turned from its old names, so nothing is filed from it: {why}"
+        ));
+    }
+    for id in filing.staged_proposals()? {
         let proposal = replay.queue.proposals().get(&id);
         match (proposal, replay.queue.project(&id)) {
             (Some(proposal), Some(project)) if filed(proposal) => {
-                match filing.finish(&id, project, &place) {
+                if unturned.contains_key(&id) {
+                    continue;
+                }
+                match filing.finish(&id, project) {
                     Ok(Some(file)) => said.push(format!(
                         "{id} was approved before teamd stopped: filed {}",
                         file.display()
                     )),
-                    Ok(None) => {}
+                    Ok(None) => filing.unstage(&id)?,
                     Err(error) => said.push(format!(
                         "{id} was approved before teamd stopped and is not filed: {error}"
                     )),
