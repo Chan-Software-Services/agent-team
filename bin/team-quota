@@ -474,13 +474,14 @@ quota_usage() {
 # shellcheck disable=SC2016 # jq's variables
 READINGS_JQ=$QUOTA_JQ'
 def utc: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
-def readings: inputs | fromjson? | select(type == "object" and (.at | utc)
+def reading_of: fromjson? | select(type == "object" and (.at | utc)
   and (.windows | type) == "object" and (.models | type) == "array")
 | .windows |= with_entries(select((.value | type) == "object" and (.value.used | is_number)
     and .value.used >= 0 and (.value.resets_at | utc)))
 | .models |= map(select(type == "object" and (.name | type) == "string" and .name != ""
     and (.used | is_number) and .used >= 0 and .used <= 1000 and (.resets_at | utc)))
 | select(.windows != {} or .models != []);
+def readings: inputs | reading_of;
 def questions: ["windows", "model", "usage", "usage_week", "any_week"];
 def meets($question):
   if $question == "windows" then .windows != {}
@@ -503,13 +504,18 @@ def hours($readings): [$readings[] | select(.windows.seven_day != null)
 '
 
 # read_day_files <rank> <answers> <file>...: three lines, whether a question may still look at the
-# next file, the answers with these files'"'"' readings at newest-file rank <rank>, and their hours.
+# next older file, the answers, and the hours of the files' readings. The files are one machine's,
+# oldest first, the newest of them its <rank>th newest day file.
 read_day_files() {
   local rank=$1 answers=$2
   shift 2
-  jq -cRn --argjson answers "$answers" --argjson rank "$rank" --argjson next "$((rank + $#))" "$READINGS_JQ"'
-    [readings] as $readings | ($answers | answer($readings; $rank)) as $now
-    | any($now | to_entries[]; .value == null and looks_at(.key; $next)), $now, hours($readings)' "$@"
+  jq -cRn --argjson answers "$answers" --argjson rank "$rank" --arg names "$(printf '%s\n' "${@##*/}")" "$READINGS_JQ"'
+    ($names | split("\n") | reverse) as $newest_first
+    | [inputs | (input_filename | split("/") | last) as $name | reading_of | {$name, reading: .}] as $read
+    | (reduce range($newest_first | length) as $i ($answers;
+        answer([$read[] | select(.name == $newest_first[$i]) | .reading]; $rank + $i))) as $now
+    | any($now | to_entries[]; .value == null and looks_at(.key; $rank + ($newest_first | length))),
+      $now, hours([$read[].reading])' "$@"
 }
 
 # machine_answers <directory> <date>: {answers, hours} of one machine's day files as one JSON line:

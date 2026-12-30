@@ -1040,10 +1040,11 @@ resets $fable UTC"
 }
 
 @test "status forecasts from the week's start while that is less than a day ago" {
-  local read_at resets
+  local now read_at resets
   # The week began 12 hours ago, so 30 points are those of the 43140 seconds up to the reading, and
   # the 65 left last 93470.
-  read_at=$(($(date +%s) - 60)) resets=$(utc $(($(date +%s) + 156 * 3600)))
+  now=$(date +%s)
+  read_at=$((now - 60)) resets=$(utc $((now + 156 * 3600)))
   day_reading vps "$read_at" 30 "$resets"
   forecast_is "{\"at\":\"$(utc $((read_at + 93470)))\"}"
 }
@@ -1195,6 +1196,20 @@ marker vps 1"
   # In the second day file it is found.
   cp "$third" "$second"
   status_says "vps $line_at" "laptop $at" "usage 77 $at"
+  # The forecast has more than two of a machine's day files read together, and still the model and
+  # usage readings are of its two newest, the newer of them first. A file dated tomorrow makes three
+  # read together at any time of day.
+  local now_at today yesterday older_at newer_at
+  now_at=$(ago 0) older_at=$(ago 40) newer_at=$(ago 35)
+  today=$(day_file laptop "$now_at") yesterday=$(day_file laptop "$(ago 1440)")
+  rm -r "${TEAM_HOME:?}/usage"
+  echo 'not json' >"$(day_file laptop "$(ago -1440)")"
+  usage_reading laptop "$older_at" 96 "$today"
+  usage_reading laptop "$newer_at" 50 "$yesterday"
+  status_says "laptop $older_at" "laptop $older_at" "usage 77 $older_at"
+  rm "$today"
+  reading laptop "$now_at" 61
+  status_says "laptop $now_at" null "line 61 $now_at"
 }
 
 @test "status looks past a usage reading with no week for a week in an older day file" {
