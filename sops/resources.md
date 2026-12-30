@@ -439,7 +439,7 @@ So a large run is passed for two minutes at most, and one that does not fit an i
 The size of a heavy run is not known while its kind has fewer than 5 samples of its own.
 When such a run's estimate is over the idle room and the idle room is at least `test_gib`, the pass estimates it at the idle room instead.
 So it is admitted once no run is live, nobody behind it is admitted once it has waited 120 seconds, its entry records that figure, which later passes and the relief count, and its `team-heavy` says as it starts `team-heavy: the size of a heavy:<kind> run is not known yet, so it starts alone, held at the <figure> free for runs`.
-With less than `test_gib` of idle room it waits, and its line says that its size is not known and how much must be free.
+With less than `test_gib` of idle room it waits, and when its estimate is over `test_gib` its line says that its size is not known and how much must be free.
 A heavy run of a kind with 5 samples or more is never held under its estimate.
 A test run that finds a pass under 5 seconds old with its own reason in it takes that answer, since a pass costs about 0.7 seconds on the laptop.
 

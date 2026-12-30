@@ -1237,7 +1237,8 @@ def capacity_pass($in):
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
            | ($w | waiter_estimate($in.costs; $s)) as $full
-           | ($w.exclusive and $full.unknown and $full.bytes > $idle) as $unknown
+           | ($w.exclusive and $full.unknown and $full.bytes > $idle
+              and $full.bytes > $s.test_gib * 1073741824) as $unknown
            | ($unknown and $idle >= $s.test_gib * 1073741824) as $unsized
            | (if $unsized then $idle | floor else $full.bytes end) as $e
            | ($w | waiter_cores($in.costs; $s)) as $c
