@@ -3573,7 +3573,7 @@ pass_small() {
   assert_equal "$output" \
     "admitted heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1.9 GiB free for runs"
   assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9]]'
-  # While it runs, nothing is admitted beside it.
+  # While it runs and no memory frees, nothing is admitted beside it.
   cost test:small 100 100 100 100 100
   run_waiter bbbbbbbbbbbb test:small 5
   ask 75 bbbbbbbbbbbb
