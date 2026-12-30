@@ -822,7 +822,8 @@ as_coordinator() {
   for file in "$REPO_ROOT/coordinator.settings.json" "$REPO_ROOT/settings/worker.json"; do
     for command in "git push origin lease" "git push -u origin lease" "git push origin HEAD:lease" \
       "git push origin abc123:refs/heads/lease" "git push origin :lease" "git push origin --delete lease" \
-      "git push origin lease --force-with-lease"; do
+      "git push origin lease --force-with-lease" "git --no-pager push origin HEAD:lease" \
+      "/usr/bin/git -P push origin lease"; do
       denied_in "$file" "$command" || { echo "${file##*/} allows: $command" >&2; return 1; }
     done
     for command in "team lease take" "team lease status --json" "git push origin feat/T20-lease-drill" \
