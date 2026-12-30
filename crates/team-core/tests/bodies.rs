@@ -99,7 +99,7 @@ fn proposing(body: &[u8]) -> Batch {
 fn batch(event: &Value, key: &str) -> Batch {
     Batch {
         writer: "teamd".to_owned(),
-        events: vec![event.to_string()],
+        events: vec![ledger::read(&event.to_string(), "teamd").expect("an event")],
         wait: Some(Duration::ZERO),
         key: Some(key.to_owned()),
     }
