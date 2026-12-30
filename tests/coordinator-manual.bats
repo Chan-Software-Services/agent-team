@@ -72,7 +72,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone; it came down when the merge words went, and rose by the guard review's clause (T1093).
-manual_bytes=29190
+manual_bytes=29194
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1211,7 +1211,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
 @test "the manual has a broken setting and a stopped or stale service repaired unasked, and sops/repairs.md holds the rule" {
   local own line repairs=$REPO_ROOT/sops/repairs.md
   own=$(section coordinator 'What you do, and what you leave alone')
-  assert_contains "$own" "- Installs, new settings and other restarts need Daniel's yes;"
+  assert_contains "$own" "- Installs, settings changes and other restarts need Daniel's yes;"
   grep -qxF -- "- A repair needs no ask: \`teamd\` puts a broken machine setting back itself, and you a stopped or stale service, on \`team-timers health\`'s \`heartbeat\` problem too, as \`~/agent-team/sops/repairs.md\` says." <<<"$own"
   grep -qxF -- "- One-off scripts run only by \`team-run-approved\`, on Daniel's approval in Discord of \`team ask --script\`." <<<"$own"
   # The page's lines on the services: what is started, what is not and what goes first.
