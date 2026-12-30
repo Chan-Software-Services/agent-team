@@ -77,10 +77,8 @@
 <section id="ports">
 <details open>
 <summary><h2>Ports, adapters and fakes</h2></summary>
-<p class="lead">Each outside system is reached through a port, with an adapter for each system and a fake for tests.</p>
+<p class="lead">A port is a seam inside the process: a trait that <code>teamd</code> links with its adapters and a fake.</p>
 <p>The decision record gives the reason: the team runs on two operating systems, may run on more than one harness, and talks to Daniel through Discord today and other doors later. <cite>docs/adr/0003-a-port-for-every-outside-system.md:12</cite></p>
-<p>So each outside system is behind a <strong>port</strong>: a trait with <strong>adapters</strong>, one for each system, and a fake for tests, each held to one contract suite, and an adapter maps the port's neutral terms onto its system. <cite>docs/adr/0003-a-port-for-every-outside-system.md:15-16</cite></p>
-<p>The decision is that the core and the model name no operating system, harness, door or host. <cite>docs/adr/0003-a-port-for-every-outside-system.md:16</cite> A text check holds that rule in part, and the core doc names one exception: the core composes an ask's ping and the inbox's lines in Discord's markup. <cite>docs/rust-core.md:1036-1037</cite></p>
 <p>The core doc tells two kinds of <strong>seam</strong> apart: a port is in the process, a trait <code>teamd</code> links with its adapters and a fake, and the API is between processes, with the <code>team</code> command and every door as its clients. <cite>docs/rust-core.md:752-754</cite></p>
 <p>The design's list of ports is Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers. <cite>docs/rust-core.md:759</cite></p>
 <p>The core doc has a port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate, and has a test script the fake; a check of the tree refuses a test's own implementation of the platform, version control or harness port that a list of exceptions does not name. <cite>docs/rust-core.md:760</cite></p>
@@ -114,7 +112,7 @@
 <p>The decision record gives the trouble this answers: a crash between an act and its record left nobody knowing whether it had happened, so a rerun either did it twice or never did it. <cite>docs/adr/0005-effects-are-claimed-and-settled.md:12-13</cite></p>
 <p>By that decision every outside effect but one has a claim before it, recorded in the ledger under an idempotency key, and a settle after it that records what happened; a claim with no settle is reconciled. <cite>docs/adr/0005-effects-are-claimed-and-settled.md:15-16</cite></p>
 <p>In the glossary a <strong>claim</strong> is the event that says an effect is about to be tried, and its <strong>settle</strong> says how it ended. <cite>CONTEXT.md:227-228</cite></p>
-<p>An <strong>act key</strong> names one act, so that a retry of it is known; it is a word's or an answer's, made from the act and recorded on its ledger line. <cite>CONTEXT.md:233-234</cite></p>
+<p>An <strong>act key</strong> names one act, so that a retry of it is known. <cite>CONTEXT.md:233-234</cite></p>
 <p>The core doc has every act that must happen once carry a key on its ledger line, and <code>teamd</code> rebuild its index of keys from those lines at a start, so that a key holds across a restart. <cite>docs/rust-core.md:543</cite></p>
 <p>A <strong>call id</strong> is what the <code>team</code> command makes for one run of a post or an ask, and sends again when it retries that run. <cite>CONTEXT.md:236-237</cite> The core doc adds that a retry of that run gets the first result, and that a command run again is a new call. <cite>docs/rust-core.md:547</cite></p>
 <p>A <strong>recorded fact</strong> is a field an event carries so that no reader infers it; a line from before the field answers "not recorded". <cite>CONTEXT.md:230-231</cite></p>
@@ -174,8 +172,8 @@
 <section id="binaries">
 <details open>
 <summary><h2>The binaries bash runs</h2></summary>
-<p class="lead">The scripts reach the core through three binaries, built from the code checkout when they are missing or stale.</p>
-<p>The binaries bash runs are <code>teamd</code>, <code>team</code> and <code>door-discord</code>, built from the code checkout when missing or stale; the file that builds them is sourced by the scripts' library, so every script that sources the library has it. <cite>bin/lib/teamd.sh:1-4</cite></p>
+<p class="lead">One file builds <code>teamd</code>, <code>team</code> and the Discord door from the code checkout for the scripts.</p>
+<p>One file builds <code>teamd</code>, <code>team</code> and <code>door-discord</code> from the code checkout for the scripts; the scripts' library sources it, so every script that sources the library has it. <cite>bin/lib/teamd.sh:1-4</cite></p>
 <p>The three are built together, so that one build serves all of them. <cite>bin/lib/teamd.sh:8-10</cite></p>
 <p>Before a build the freshness test runs again once the build lock is held, so that two scripts at once build once. <cite>bin/lib/teamd.sh:62-64</cite> A caller that bounds its wait, as a hook does, never runs a build: it waits no longer than its bound for a held lock, and the binary is refused if it is still missing or stale. <cite>bin/lib/teamd.sh:65-69</cite></p>
 <p>A store on the machine keeps builds under a key that is the hash of what they were built from, never a branch, a commit or a time. <cite>bin/lib/teamd.sh:36-41</cite> A build in a primary checkout fills the store, so that no worktree's build reaches another session, and a linked worktree takes from it where a build would start; the primary checkout always builds its own. <cite>bin/lib/teamd.sh:43-48</cite></p>
