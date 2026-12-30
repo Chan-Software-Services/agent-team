@@ -7,7 +7,7 @@ use serde_json::Value;
 use team_core::items;
 use team_model::consult::{self, Checked, Cited, PlanFile, Purpose, Request, is_plan_ask};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::Opened;
+use team_model::event::{ConsultCited, NewEvent, Opened};
 use team_model::ids::{TaskId, Ts};
 use team_model::lease::POSTS;
 use team_platform::files::FileKind;
@@ -91,15 +91,20 @@ pub(crate) async fn check(
     }
 }
 
-pub(crate) fn lines(cited: &[Cited], at: &str) -> Vec<Value> {
+pub(crate) fn lines(cited: &[Cited], at: &Ts) -> Vec<NewEvent> {
     cited
         .iter()
         .map(|cited| {
-            let task = cited.task.clone().unwrap_or_else(TaskId::team);
-            serde_json::json!({
-                "ts": at, "task": task, "event": "consult-cited",
-                "record": cited.record, "recommends": cited.recommends, "by": cited.by,
-            })
+            NewEvent::new(
+                at,
+                &cited.task.clone().unwrap_or_else(TaskId::team),
+                ConsultCited {
+                    record: cited.record.clone(),
+                    recommends: cited.recommends.clone(),
+                    by: cited.by.clone(),
+                    note: None,
+                },
+            )
         })
         .collect()
 }

@@ -13,13 +13,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_core::held::{Held, Text};
 use team_core::ledger::{
-    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
-    cut_torn, fold, last_event, lifecycle_from, task_events, written,
+    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, contracted,
+    cut_torn, fold, last_event, lifecycle_from, task_events,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
 use team_model::contract::CONTRACT;
 use team_model::error::{Class, LedgerReason, Reason};
+use team_model::event::compact;
 use team_model::lease::Anchor;
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
@@ -95,7 +96,7 @@ impl Home {
                 &self.platform,
                 &Request {
                     writer: name.to_owned(),
-                    event: input.to_owned(),
+                    event: ledger::read(input, name)?,
                     wait: None,
                     key: None,
                 },
@@ -115,7 +116,10 @@ impl Home {
     ) -> Result<Vec<Appended>, team_model::error::Error> {
         let batch = Batch {
             writer: writer.to_owned(),
-            events: events.iter().map(|&event| event.to_owned()).collect(),
+            events: events
+                .iter()
+                .map(|event| ledger::read(event, writer))
+                .collect::<Result<_, _>>()?,
             wait: None,
             key: None,
         };
@@ -249,19 +253,6 @@ fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_ref
     assert_eq!(
         refused.to_string(),
         "refusing a ledger event: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
-    );
-}
-
-#[test]
-fn the_compact_form_is_jqs() {
-    let past_u64 = format!("1{}1", "0".repeat(19));
-    let value: Value = serde_json::from_str(&format!(
-        r#"{{"a": "x\u007fy\n\u0001", "b": 1.0, "c": {past_u64}, "d": [1, {{"e": null}}]}}"#
-    ))
-    .expect("JSON");
-    assert_eq!(
-        compact(&value),
-        format!(r#"{{"a":"x\u007fy\n\u0001","b":1.0,"c":{past_u64},"d":[1,{{"e":null}}]}}"#)
     );
 }
 
@@ -742,7 +733,8 @@ fn the_gate_takes_every_real_line_the_contract_takes() {
             continue;
         };
         taken += 1;
-        if written(event, writer).is_err() {
+        let gate = ledger::read_value(event, writer).and_then(|event| contracted(&event, writer));
+        if gate.is_err() {
             refused += 1;
         }
     }
@@ -763,7 +755,7 @@ fn a_lock_held_past_the_wait_is_a_conflict() {
         &home.platform,
         &Request {
             writer: "team-merge".to_owned(),
-            event: QUEUED.to_owned(),
+            event: ledger::read(QUEUED, "team-merge").expect("the event reads"),
             wait: Some(Duration::from_secs(1)),
             key: None,
         },

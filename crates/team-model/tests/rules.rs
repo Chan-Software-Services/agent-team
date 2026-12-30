@@ -74,6 +74,7 @@ fn every_embedded_file_parses_and_names_its_area() {
             "config",
             "doc",
             "effects",
+            "guide",
             "registry",
             "toolkits"
         ]

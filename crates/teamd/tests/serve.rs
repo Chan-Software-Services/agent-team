@@ -40,6 +40,7 @@ use team_model::authority::Principal;
 use team_model::chain;
 use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
+use team_model::event::NewEvent;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::registry::Triage;
@@ -6434,10 +6435,14 @@ async fn recheck_answering_each_read(
                 let Job::AppendAll(batch, _unanswered) = asked else {
                     panic!("the re-check asked for another job: {asked:?}");
                 };
-                appended.extend(batch.events);
+                appended.extend(batch.events.iter().map(|event| value(event).to_string()));
             }
         }
     }
+}
+
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
 }
 
 fn merge_word_line(head: &str) -> String {
@@ -6736,7 +6741,7 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
         let Job::AppendAll(batch, _reply) = asked else {
             panic!("the beat asked for another job: {asked:?}");
         };
-        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        let opened = value(&batch.events[0]);
         assert_eq!(
             (&opened["event"], &opened["item"]),
             (
@@ -6793,7 +6798,7 @@ fn a_lease_read_that_said_elsewhere_before_a_post_was_cut_off_leaves_its_notice_
         let Job::AppendAll(batch, _reply) = asked else {
             panic!("teamd asked for another job: {asked:?}");
         };
-        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        let opened = value(&batch.events[0]);
         assert_eq!(
             (&opened["event"], &opened["item"]),
             (
@@ -7066,7 +7071,7 @@ fn a_cut_off_post_retried_before_teamd_looks_at_it_still_opens_its_notice() {
             let Job::AppendAll(batch, _reply) = asked else {
                 panic!("teamd asked for another job: {asked:?}");
             };
-            let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+            let opened = value(&batch.events[0]);
             assert_eq!(
                 (&opened["event"], &opened["item"]),
                 (
