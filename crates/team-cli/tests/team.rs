@@ -370,6 +370,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
         "--since",
         "2026-12-04T10:15:00Z",
     ],
+    &["findings", "look", "proj"],
     &["consult", "list"],
     &["consult", "show", "0123456789ab"],
     &["memory", "list"],
