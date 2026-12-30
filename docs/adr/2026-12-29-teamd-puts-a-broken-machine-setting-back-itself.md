@@ -14,7 +14,7 @@ Daniel gave a lasting yes to such recoveries, for a state that held before and n
 
 `teamd` reads the files every five minutes, keeps each valid text byte for byte under its hash, and logs which one is good.
 It writes a file only when the file's text is refused by the rule its readers use, and only with bytes whose hash the ledger names as having been in force.
-A valid text that is new, whoever wrote it, stays in force and is asked about, since it may be Daniel's own edit, and the question stands until they answer or the text they last settled is back.
+A valid text that is new, whoever wrote it, stays in force and is asked about, since it may be Daniel's own edit, and the question stands until they answer, the text they last settled is back or a question on a newer text replaces it.
 
 ## Consequences
 
