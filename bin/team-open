@@ -16,9 +16,10 @@
 #   path     a row of bin/lib/lifecycle.json's paths: feature | bug | small | research | retro |
 #            architecture | memory-review | queue-audit | notes-look | topic | optimize (retro marks
 #            a retro task for team-retro; architecture marks an architecture review task for
-#            bin/lib/architecture and memory-review marks a memory review's task for team memory
-#            due; queue-audit marks a queue audit's task for team queue audit and notes-look marks
-#            a look's task for team findings look; these four start in planning;
+#            bin/lib/architecture and
+#            memory-review marks a memory review's task for team memory due;
+#            queue-audit marks a queue audit's task for team queue audit and
+#            notes-look marks a look's task for team findings look; these four start in planning;
 #            topic is a topic session's task, which team-topic open opens, below)
 #   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf |
 #            research
