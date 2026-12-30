@@ -1750,12 +1750,14 @@ skill_step() { # <skill> <n>
 # A run that stopped partway or could not see a project leaves the check due, and a rerun takes
 # no update twice.
 @test "the dependabot skill logs the check only at its end, not with a list unread, and leaves out a PR already taken" {
-  local list room close
+  local list take room close
   list=$(skill_step dependabot 1)
   assert_contains "$list" 'a PR that an open task'"'"'s plan or a queued item of that project already names as `Closes #<n>`'
   assert_contains "$list" 'An item'"'"'s text is `proposals/<body>.md` in the team home, its `body` and `project` as `team queue list --json` gives them.'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF -- '--json'
   assert_contains "$list" 'When a project'"'"'s list cannot be read, take the others and leave step 6'"'"'s `--done` out, so the check stays due.'
+  take=$(skill_step dependabot 3)
+  assert_contains "$take" 'An update that needs more than a small code change becomes a task or a proposal of its own, its plan or its body naming the PR as `Closes #<n>` too.'
   room=$(skill_step dependabot 5)
   assert_contains "$room" '`team queue propose --project <name> --path small --summary <text> --body <file> dependabot-<name>-<YYYY-MM-DD>`'
   assert_contains "$room" '`team queue approve <id> --by coordinator --reason <text>`'
