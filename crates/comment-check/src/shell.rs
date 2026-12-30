@@ -55,13 +55,22 @@ impl Commands {
             cases: Vec::new(),
         }
     }
+
+    fn expects_a_command(&self) -> bool {
+        self.takes_keyword
+            && self.test_from.is_none()
+            && self
+                .cases
+                .last()
+                .is_none_or(|case| case.awaits == Case::Body)
+    }
 }
 
 enum Inside {
     Commands(Commands),
     DoubleQuotes,
     Parameter { quotes: bool },
-    Arithmetic { depth: usize },
+    Arithmetic { depth: usize, is_command: bool },
     Subscript { depth: usize },
     Glob { depth: usize },
     Regex { depth: usize },
@@ -74,6 +83,7 @@ struct Frame {
 
 struct Heredoc {
     word: Vec<u8>,
+    joins_continued_lines: bool,
     strips_tabs: bool,
     opened_at: usize,
 }
@@ -202,10 +212,11 @@ impl<'text> Reader<'text> {
                     return Ok(());
                 }
             }
-            Inside::Arithmetic { depth } => match (byte, *depth) {
+            Inside::Arithmetic { depth, is_command } => match (byte, *depth) {
                 (b'(', _) => *depth += 1,
                 (b')', 0) => {
-                    self.close(2, false);
+                    let ends_at_a_word_start = *is_command;
+                    self.close(2, ends_at_a_word_start);
                     return Ok(());
                 }
                 (b')', _) => *depth -= 1,
@@ -264,7 +275,7 @@ impl<'text> Reader<'text> {
         let next = self.byte(1);
         match (byte, next) {
             (b'\\', Some(b'\n')) => self.at += 2,
-            (b'\\', _) => self.take(2),
+            (b'\\', _) | (b'$', Some(b'$')) => self.take(2),
             (b'\'', _) if !self.quotes_are_literal() => self.single_quotes(1)?,
             (b'$', Some(b'\''))
                 if !self.is_directly_in(|inside| matches!(inside, Inside::DoubleQuotes)) =>
@@ -280,7 +291,11 @@ impl<'text> Reader<'text> {
             }
             (b'$', Some(b'(')) => {
                 if self.byte(2) == Some(b'(') && self.is_arithmetic(self.at + 3) {
-                    self.push(Inside::Arithmetic { depth: 0 }, 3);
+                    let expansion = Inside::Arithmetic {
+                        depth: 0,
+                        is_command: false,
+                    };
+                    self.push(expansion, 3);
                 } else {
                     self.push(Inside::Commands(Commands::new(Opener::Substitution)), 2);
                 }
@@ -427,7 +442,12 @@ impl<'text> Reader<'text> {
             _ => {}
         }
         if self.at_word_start && !(byte == b'\\' && self.byte(1) == Some(b'\n')) {
+            let expects_a_command = self.commands().expects_a_command();
             self.word_starts();
+            if expects_a_command && let Some(length) = self.subscript_opening() {
+                self.push(Inside::Subscript { depth: 0 }, length);
+                return Ok(());
+            }
         }
         if self.at_regex() {
             self.push(Inside::Regex { depth: 0 }, 2);
@@ -440,6 +460,13 @@ impl<'text> Reader<'text> {
             self.take(1);
         }
         Ok(())
+    }
+
+    fn subscript_opening(&self) -> Option<usize> {
+        let rest = self.text.get(self.at..)?;
+        let name = rest.find(|found: char| !(found.is_ascii_alphanumeric() || found == '_'))?;
+        let is_a_name = name > 0 && !rest.starts_with(|first: char| first.is_ascii_digit());
+        (is_a_name && rest.get(name..)?.starts_with('[')).then_some(name + 1)
     }
 
     fn at_regex(&mut self) -> bool {
@@ -494,32 +521,39 @@ impl<'text> Reader<'text> {
         while matches!(self.byte(0), Some(b' ' | b'\t')) {
             self.at += 1;
         }
-        let word = self.heredoc_word()?;
+        let (word, is_quoted) = self.heredoc_word()?;
         self.at_word_start = false;
         self.heredocs.push(Heredoc {
             word,
+            joins_continued_lines: !is_quoted,
             strips_tabs,
             opened_at,
         });
         Ok(())
     }
 
-    fn heredoc_word(&mut self) -> Result<Vec<u8>, String> {
+    fn heredoc_word(&mut self) -> Result<(Vec<u8>, bool), String> {
         let mut word = Vec::new();
+        let mut is_quoted = false;
         let mut quote = None;
         let opened_at = self.at;
         while let Some(byte) = self.byte(0) {
             match (quote, byte) {
                 (Some(open), _) if open == byte => quote = None,
-                (None, b'\'' | b'"') => quote = Some(byte),
+                (None, b'$') if matches!(self.byte(1), Some(b'\'' | b'"')) => {}
+                (None, b'\'' | b'"') => {
+                    quote = Some(byte);
+                    is_quoted = true;
+                }
                 (None, b'\\') => {
                     self.at += 1;
                     word.extend(self.byte(0));
+                    is_quoted = true;
                 }
                 (
                     None,
                     b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>' | b'`',
-                ) => return Ok(word),
+                ) => return Ok((word, is_quoted)),
                 (Some(_) | None, _) => word.push(byte),
             }
             self.at += 1;
@@ -527,7 +561,7 @@ impl<'text> Reader<'text> {
         if quote.is_some() {
             return Err(self.unclosed("the quote of a here-document's word", opened_at));
         }
-        Ok(word)
+        Ok((word, is_quoted))
     }
 
     fn heredoc_bodies(&mut self) -> Result<(), String> {
@@ -536,16 +570,13 @@ impl<'text> Reader<'text> {
                 if self.at >= self.text.len() {
                     return Err(self.unclosed("a here-document", heredoc.opened_at));
                 }
-                let end = self.line_end(self.at);
-                let line = self.text.as_bytes().get(self.at..end).unwrap_or_default();
+                let line = self.body_line(heredoc.joins_continued_lines);
                 let tabs = if heredoc.strips_tabs {
                     line.iter().take_while(|byte| **byte == b'\t').count()
                 } else {
                     0
                 };
-                let closes = line.get(tabs..) == Some(heredoc.word.as_slice());
-                self.at = (end + 1).min(self.text.len());
-                if closes {
+                if line.get(tabs..) == Some(heredoc.word.as_slice()) {
                     break;
                 }
             }
@@ -553,14 +584,38 @@ impl<'text> Reader<'text> {
         Ok(())
     }
 
+    fn body_line(&mut self, joins_continued_lines: bool) -> Vec<u8> {
+        let mut line = Vec::new();
+        loop {
+            let end = self.line_end(self.at);
+            let part = self.text.as_bytes().get(self.at..end).unwrap_or_default();
+            self.at = (end + 1).min(self.text.len());
+            line.extend_from_slice(part);
+            let backslashes = part.iter().rev().take_while(|byte| **byte == b'\\').count();
+            if !joins_continued_lines || backslashes % 2 == 0 || self.at >= self.text.len() {
+                return line;
+            }
+            line.pop();
+        }
+    }
+
     fn open_parenthesis(&mut self) {
         let previous = self.previous().filter(|_| !self.at_word_start);
-        if self.at_word_start && self.byte(1) == Some(b'(') && self.is_arithmetic(self.at + 2) {
-            self.push(Inside::Arithmetic { depth: 0 }, 2);
+        let test_from = self.commands().test_from;
+        if self.at_word_start
+            && test_from.is_none()
+            && self.byte(1) == Some(b'(')
+            && self.is_arithmetic(self.at + 2)
+        {
+            let command = Inside::Arithmetic {
+                depth: 0,
+                is_command: true,
+            };
+            self.push(command, 2);
             return;
         }
-        let test_from = self.commands().test_from;
         let at_word_start = self.at_word_start;
+        let negates = previous == Some(b'!') && self.commands().expects_a_command();
         let opens_a_pattern = self
             .commands()
             .cases
@@ -570,7 +625,7 @@ impl<'text> Reader<'text> {
             self.at += 1;
         } else if previous == Some(b'=') {
             self.push(Inside::Commands(Commands::new(Opener::Array)), 1);
-        } else if matches!(previous, Some(b'@' | b'?' | b'*' | b'+' | b'!')) {
+        } else if !negates && matches!(previous, Some(b'@' | b'?' | b'*' | b'+' | b'!')) {
             self.push(Inside::Glob { depth: 0 }, 1);
         } else {
             let mut commands = Commands::new(Opener::Subshell);
@@ -696,7 +751,7 @@ impl<'text> Reader<'text> {
                 Inside::DoubleQuotes => "a double quote",
                 Inside::Parameter { .. } => "a `${`",
                 Inside::Arithmetic { .. } => "a `((`",
-                Inside::Subscript { .. } => "a `$[`",
+                Inside::Subscript { .. } => "a `[`",
                 Inside::Glob { .. } => "a pattern's `(`",
                 Inside::Regex { .. } => "a `=~`",
             };
@@ -950,6 +1005,33 @@ mod tests {
             ),
             ("echo \"${x:-'a\n# }\" b'}\" # c\n", &["# c"]),
             ("echo !# a\n", &[]),
+            ("((x++))# a\n", &["# a"]),
+            ("for ((;;))# a\ndo break; done\n", &["# a"]),
+            ("echo $((1))# a\n", &[]),
+            ("[[ ((1 == 1 # a\n)) ]] # b\n", &["# a", "# b"]),
+            ("cat <<EOF\nx \\\nEOF\n# d\nEOF\n# a\n", &["# a"]),
+            ("cat <<EOF\nx \\\\\nEOF\n# a\n", &["# a"]),
+            ("cat <<'EOF'\nx \\\nEOF\n# a\n", &["# a"]),
+            ("cat <<\\EOF\nx \\\nEOF\n# a\n", &["# a"]),
+            ("cat <<EOF\nEO\\\nF\n# a\n", &["# a"]),
+            ("cat <<-EOF\n\t\\\n\tEOF\n# a\n", &["# a"]),
+            ("echo $$'\\' # a\n", &["# a"]),
+            ("echo $${ # a\n", &["# a"]),
+            ("echo \"$$(\" $$[ # a\n", &["# a"]),
+            ("cat <<$'EOF'\n# d\nEOF\n# a\n", &["# a"]),
+            ("cat <<$\"EOF\"\n# d\nEOF\n# a\n", &["# a"]),
+            ("cat <<E$'O'F\n# d\nEOF\n# a\n", &["# a"]),
+            ("cat <<$E\n# d\n$E\n# a\n", &["# a"]),
+            ("a[1<<2]=3 # a\n", &["# a"]),
+            ("a[ # d ]=1 # a\n", &["# a"]),
+            ("if _a9[ # d\n]+=1; then :; fi # a\n", &["# a"]),
+            ("echo a[ # a\n", &["# a"]),
+            ("9a[ # a\n", &["# a"]),
+            ("case a[ in *) ;; esac # a\n", &["# a"]),
+            ("if !(# a\ntrue); then :; fi # b\n", &["# a", "# b"]),
+            ("!(# a\ntrue) # b\n", &["# a", "# b"]),
+            ("case x in !(# d)) ;; esac # a\n", &["# a"]),
+            ("echo x!(# d) # a\n", &["# a"]),
         ];
 
         for (script, expected) in cases {
@@ -974,6 +1056,7 @@ mod tests {
             ("[[ -n a\n", "a `[[` on line 1 has no `]]`"),
             ("cat <<EOF\nbody\n", "a here-document on line 1 has no end"),
             (":\necho a )\n", "a `)` on line 2 closes nothing"),
+            (":\na[1 # b\n", "a `[` on line 2 has no end"),
             (
                 "x=${ echo a; } # b\n",
                 "the `${ command; }` on line 1 is a form it does not read",
