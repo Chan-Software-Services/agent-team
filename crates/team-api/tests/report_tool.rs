@@ -36,6 +36,7 @@ fn the_tool_schema_is_one_object_whose_kind_names_every_kind() {
         "pairs",
         "report",
         "guarded",
+        "confirmed",
     ] {
         assert!(text.contains(&format!("\"{field}\"")), "{field} in {text}");
     }
