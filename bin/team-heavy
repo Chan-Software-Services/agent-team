@@ -95,8 +95,9 @@
 #         asks team-capacity relieve to name a run, one per 10 seconds at most, each in
 #         capacity/runs/relief.log. A run that finds itself named stops itself, as stop would, and
 #         exits 75 with "team-heavy: stopped this run to free memory: <why>; run it again, and it
-#         waits for room", writing its cost line only when its peak is above its estimate. No
-#         process signals another run's.
+#         waits for room", writing its cost line only when its peak is above its estimate, and
+#         never for a run of a size not known, held at the room free for runs (team-capacity
+#         admit). No process signals another run's.
 #         Under a run already, the command is part of that run, in its sample, its admission and
 #         its cost line, with none of its own and no entry. Under TEAM_HEAVY_HELD it runs at once,
 #         inside its parent's group and scope: a nested heavy command, tests/run as a local check in
@@ -939,8 +940,10 @@ execute() {
   if ((termed)) && [[ -s $tmp/relieved ]]; then
     say_relieved "$tmp/relieved"
     rc=75
-    # Cut short, so its peak says something only when it is above what was estimated.
-    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '.estimate_bytes != null and $peak > .estimate_bytes' \
+    # Cut short, so its peak says something only when it is above what was estimated. It says
+    # nothing for a run of a size not known: its estimate was only the room there was, so a peak
+    # above it can still teach the kind as smaller than it is.
+    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '(.unsized | not) and .estimate_bytes != null and $peak > .estimate_bytes' \
       "$RUNS_DIR/$RUNS_ID/entry.json" >/dev/null; then
       write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
     fi

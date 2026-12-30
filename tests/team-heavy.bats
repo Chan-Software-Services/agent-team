@@ -1765,6 +1765,20 @@ STOPPED='team-heavy: stopped this run to free memory: the machine is under criti
   assert_equal "$output" free
 }
 
+@test "a heavy run of a size not known that stops itself for critical memory pressure leaves no cost line, though over what it was held at" {
+  # 1.9 GiB free for runs, so a run of no samples is held at that, and its scope reads 2.1 GiB.
+  available 6186598
+  fake_scopes 2254857830 12500000000
+  start_heavy first
+  wait_runs '.runs[0].use == 2254857830'
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED this run is 0.2 GiB over its estimate of 1.9 GiB; run it again, and it waits for room"
+  # The peak of a run cut short is less than its kind needs, and a kind with no line stays unsized.
+  [[ ! -e $COSTS ]]
+}
+
 @test "two live runs under critical memory pressure ask team-capacity for one relief in 10 seconds" {
   # The stub admits nobody, so each test run goes on unasked, and its relief names nobody.
   stub_capacity
