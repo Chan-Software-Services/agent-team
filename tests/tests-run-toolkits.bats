@@ -160,10 +160,10 @@ outward=$'tests/toolkits/alpha.test.mjs\ntests/toolkits/beta.test.mjs'
 }
 
 # TESTS_CHANGED_FILES is the list --changed would give, so a failure it lacks is one --changed would
-# have missed. It is a count and no check: the run prints and exits as without it. Each file fails
-# in a way of its own: a test, the process's end before a test reported, a test with a passing
-# subtest, a suite's after hook. The todo test's failure fails no run. environ prints its
-# environment through a failure, listed so that it gets no line of its own.
+# have missed. It is a count and no check: the run exits as without it. Each file fails in a way of
+# its own: a test, the process's end before a test reported, a test with a passing subtest, a
+# suite's after hook. The todo test's failure fails no run. environ prints its environment through a
+# failure, listed so that it gets no line of its own.
 @test "tests/run toolkits names each failed file that TESTS_CHANGED_FILES does not list, however it failed, and no exit code or test sees it" {
   local copy=$BATS_TEST_TMPDIR/copy list=$BATS_TEST_TMPDIR/changed text name missed
   toolkit_checkout "$copy"

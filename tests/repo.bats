@@ -3526,7 +3526,8 @@ CASES
 # The toolkits job runs the toolkit tests the change can affect on a pull request to dev and on a
 # builder's branch, and every one where a change lands or is released, and by hand when asked. The
 # code follow's file, which needs the real cargo that only this job gives it, runs with every
-# toolkit test and where --changed picks it. Its set-up and its two browser steps run always.
+# toolkit test and where --changed picks it. Its set-up, but for the two steps that save a cache,
+# and its two browser steps run always.
 @test "CI's toolkits job runs the toolkit tests a change can affect on a pull request to dev and on a branch, every one on a trial commit, a pull request to main and by hand with whole, and the code follow with them or when picked" {
   local label event ref whole queue list bats_list base asked picked job step
   # shellcheck disable=SC2034 # the cases name these four lists, read as ${!list} and ${!bats_list}
