@@ -37,16 +37,17 @@
 <summary><h2>Asks and answers</h2></summary>
 <p class="lead">A question for Daniel goes through <code>teamd</code> to the task's thread, and an answer counts once the message they wrote has been checked.</p>
 <p>A <strong>request</strong> is an item that waits on Daniel: a question, an approval, a manual step, a pick or a permission request. <cite>CONTEXT.md:102-103</cite></p>
-<p>An ask goes through <code>teamd</code>. It refuses an ask for a topic, whose questions are its own, and one for a task with no thread to post in. <cite>crates/teamd/src/asks.rs:86-99</cite></p>
+<p>An ask goes through <code>teamd</code>. A task's ask is refused for a topic, whose questions are its own, and for a task with no thread to post in. <cite>crates/teamd/src/asks.rs:86-99</cite></p>
 <p>The question is read from a file, and a blank one is refused. An ask may carry a script, which is hashed, so that the yes Daniel gives is for those bytes. <cite>crates/teamd/src/asks.rs:100-121</cite></p>
 <p><code>teamd</code> makes the ask's line for the ledger, an asked event with the ask's id and its text, and checks it before anything is posted. <cite>crates/teamd/src/asks.rs:128-132</cite> <cite>crates/teamd/src/asks.rs:164</cite></p>
-<p>It scans the question, posts it in the task's thread, and then posts a ping in the coordinator's channel that mentions the owner. <cite>crates/teamd/src/asks.rs:188</cite> <cite>crates/teamd/src/asks.rs:204-209</cite> <cite>crates/teamd/src/asks.rs:253-262</cite></p>
+<p>For a task's ask it scans the question, posts it in the task's thread, and then posts a ping in the coordinator's channel that mentions the owner. <cite>crates/teamd/src/asks.rs:188</cite> <cite>crates/teamd/src/asks.rs:204-209</cite> <cite>crates/teamd/src/asks.rs:253-262</cite></p>
+<p>An ask of the team's own, which is no task's, takes another way: its question is posted in the coordinator's channel, with a mention of the owner. <cite>crates/teamd/src/asks.rs:58-60</cite> <cite>crates/teamd/src/asks.rs:401-411</cite></p>
 <p>A work session that sends a verb it is not allowed is told that this is the coordinator's and to send the coordinator its message. <cite>crates/teamd/src/asks.rs:38-55</cite> <cite>crates/teamd/src/api.rs:692-695</cite></p>
 <p>The command line gives each ask a call id and sends it through the one resend helper, so an ask sent again after a lost answer is the same ask. <cite>crates/team-cli/src/ask.rs:119-121</cite></p>
 <p>An answer names Daniel's message by its Discord id, and anything else is refused as not Daniel's answer. <cite>crates/teamd/src/asks.rs:643-650</cite> The same message is not logged as the answer to one ask twice. <cite>crates/teamd/src/asks.rs:693-697</cite></p>
 <p>A plan approval and a script's yes count only in the task's thread or the coordinator's channel, never in the assistant's. <cite>crates/teamd/src/asks.rs:699-710</cite></p>
 <p>Before it records the answer, <code>teamd</code> has the named message read through the door, as an answer or as a script's yes. <cite>crates/teamd/src/asks.rs:717-732</cite></p>
-<p>In the ledger's readers an ask is settled by an answer that names its id, or by a merge approval that names it. <cite>bin/lib/ledger.jq:355-358</cite></p>
+<p>In the ledger's readers an ask is settled by an answer that names its id, and an ask that carries no script also by the approval of a merge whose pull request's address its text holds. <cite>bin/lib/ledger.jq:355-360</cite></p>
 </details>
 </section>
 <section id="words">
@@ -55,7 +56,7 @@
 <p class="lead">What Daniel wrote is kept as a word that can be checked against its source, and what waits on someone is an item.</p>
 <p>A <strong>word</strong> is a message of Daniel's, as written, with its source; it answers a request or grants an action. <cite>CONTEXT.md:143-144</cite> Its <strong>attestation</strong> is what it carries so that the core can verify it: its target, its validity rule and a reference to its source. <cite>CONTEXT.md:146-147</cite> <cite>crates/team-model/src/authority.rs:173-177</cite></p>
 <p>The rule behind this is that authority is verified and never granted by the team to itself: only Daniel's attested words grant, and every other mechanism can only narrow what a grant allows, by refusing it or sending it up to Daniel. <cite>docs/adr/0004-authority-is-verified-never-granted.md:15-16</cite></p>
-<p>By the design, the door re-reads a word's source when the word is first logged and after a lease take, and <code>teamd</code> checks the words in force again at each of its starts. <cite>docs/rust-core.md:295</cite></p>
+<p>By the design, the door re-reads a word's source when the word is first logged, at every merge for now, and after a lease take, not before every action, and <code>teamd</code> checks the words in force again at each of its starts. <cite>docs/rust-core.md:295</cite></p>
 <p>An edited or deleted source voids the word, since the text is then not the one Daniel sent. A door that cannot be reached defers a logged word, which is neither voided nor passed unchecked, until a later check confirms or voids it. <cite>docs/rust-core.md:297</cite> <cite>crates/teamd/src/words.rs:540-548</cite></p>
 <p>A withdrawal and a hold only narrow, so they are not words: they are logged at once and no door reads them back, and a door that is down never delays stopping work. <cite>docs/rust-core.md:299</cite></p>
 <p>An <strong>item</strong> is something that waits on someone. It is of one of five kinds with one lifecycle: a request, an attention item, a notice, a hand-off or a to-do. <cite>CONTEXT.md:99-100</cite></p>
@@ -108,7 +109,7 @@
 <p class="lead">A weekly task reads the whole queue and gives each item a verdict, and the acting is left to the coordinator and Daniel.</p>
 <p>The <strong>queue audit</strong> is the weekly task that reads every item of the queue in full and gives each a verdict with its evidence. It changes nothing: the coordinator applies its fixes, and Daniel answers its choices. <cite>CONTEXT.md:134-136</cite></p>
 <p>It is a task of a path of its own, in which a planner does the reading. <cite>plugins/coordinator-skills/skills/queue-audit/SKILL.md:8</cite></p>
-<p>While an audit is open, no other is due. <cite>crates/team-cli/src/queue_audit.rs:35-45</cite></p>
+<p>While an audit is neither closed nor waiting on Daniel, no other is due. <cite>crates/team-cli/src/queue_audit.rs:30-45</cite></p>
 <p>The planner's brief has it take the list of items from <code>team queue audit --list</code> as its manifest, one row for every item on it, and read the list by shards, a fork for each. <cite>templates/briefs/queue-audit.md:17-27</cite></p>
 <p>A verdict says whose the row is to act on: a row found fine or left unread is nobody's, one found done or moot is Daniel's, and the rest are the coordinator's or Daniel's. <cite>crates/team-core/src/queue/rows.rs:95-101</cite></p>
 <p>A row that was read must give evidence that names another item of the list or holds a reference: a record id, a commit, a pull request, a time, a line of a file or a URL. A row with neither is faulted. <cite>crates/team-core/src/queue/rows.rs:619-622</cite> <cite>crates/team-core/src/queue/rows/evidence.rs:53-60</cite></p>
@@ -140,7 +141,7 @@
 <p>The model holds the reading of that answer: a function takes the message and the entries listed and gives a reading of it, or refuses it as unread. <cite>crates/team-model/src/preference.rs:263-272</cite></p>
 <p>The core folds each preference event of the ledger into the entries by its state, and gives the entries that stand set. <cite>crates/team-core/src/preferences.rs:86-100</cite> <cite>crates/team-core/src/preferences.rs:139-146</cite></p>
 <p>From those <code>teamd</code> writes the file of preferences in the team home, replacing it whole, and the file's first line says a hand edit is overwritten. <cite>crates/teamd/src/preferences.rs:564-566</cite> <cite>crates/team-model/src/preference.rs:623-625</cite></p>
-<p>Listing the preferences reads that file with no <code>teamd</code>. <cite>crates/team-cli/src/preference.rs:24-26</cite></p>
+<p>The plain list of the preferences reads that file with no <code>teamd</code>, while the list of the proposed ones and the list as JSON ask <code>teamd</code> in its place. <cite>crates/team-cli/src/preference.rs:24-26</cite></p>
 <p>A <strong>ruling</strong> is a decision the team takes on Daniel's behalf, logged with what it is, why, what it costs if wrong and a level, and listed for Daniel in the post on the task's merge, the close post and the digest unless it is trivial. <cite>CONTEXT.md:56-57</cite></p>
 <p>Closing a task prints its rulings, and a line that tells the coordinator to name them in the outcome post. <cite>bin/team-close:116-121</cite></p>
 <p>The digest lists the period's rulings that are not trivial, the major ones first. <cite>bin/team-digest:46-49</cite></p>
@@ -181,7 +182,7 @@
 <p>Every task has a thread, and a worker is not launched for a task without it. <cite>bin/team-thread:5</cite></p>
 <p>Opening and archiving a thread go through <code>teamd</code>, which has the door do it and logs what it opens. <cite>bin/team-thread:6-8</cite></p>
 <p>The team archives its own threads once their work is done, under one rule: a thread is archived only when the inbox names nothing of it and its last message is at least a day old. An archived thread stays readable, and a new message opens it again. <cite>bin/lib/threads.sh:7-11</cite></p>
-<p>For the doctor's channel lines, a library reads the bot's access to one Discord channel as Discord works it out: it reads the channel, the bot, its member in the channel's server and the server's roles, and its result says that the bot holds each named permission, lacks some, that the channel is no text channel, or that Discord refused or did not answer. <cite>bin/lib/channel-access.sh:1-2</cite> <cite>bin/lib/channel-access.sh:9-19</cite></p>
+<p>For the doctor's channel lines, a library reads the bot's access to one Discord channel as Discord works it out: it reads the channel, the bot, its member in the channel's server and the server's roles, and its result says that the bot holds each named permission, lacks some, that the channel is no text channel, that Discord refused or did not answer, or that Discord named no server for the channel or no bot id. <cite>bin/lib/channel-access.sh:1-2</cite> <cite>bin/lib/channel-access.sh:9-19</cite></p>
 <p>It reads permissions and ids, and prints no secret. <cite>bin/lib/channel-access.sh:30</cite></p>
 </details>
 </section>
@@ -191,7 +192,7 @@
 <p class="lead">A post to Daniel goes through <code>teamd</code>, which checks who sends it, scans it, and hands it to the door as a job.</p>
 <p>A post names its place: a task's thread, the coordinator's or the assistant's channel, or a task's interview. <cite>bin/team:10-12</cite></p>
 <p><code>teamd</code> sorts a post by its sender: it works out whether a worker sends it and to which interview, and a worker posts no release line. <cite>crates/teamd/src/posts.rs:61-70</cite></p>
-<p>A send is refused on a machine that does not hold the lease, and its text and attachments are copied aside first. <cite>crates/teamd/src/posts.rs:166-169</cite></p>
+<p>A send is refused on a machine that does not hold the lease, and after that its text and attachments are copied aside, before its later checks. <cite>crates/teamd/src/posts.rs:166-172</cite></p>
 <p>A worker's post passes the post checks, and then the text and the attachments' names of a send pass the content scan. <cite>crates/teamd/src/posts.rs:170-183</cite></p>
 <p><code>teamd</code> claims the post as an effect under a key before the door gets the job, and a post already sent under that key is answered with the messages it made. <cite>crates/teamd/src/posts.rs:184-195</cite></p>
 <p>The coordinator and the assistant can also reply through the Discord plugin itself, and a hook scans the text and files of such a reply or edit with the content scanner's checks and blocks what fails. <cite>bin/hooks/reply-scan:2-5</cite></p>
@@ -219,7 +220,7 @@
 <p>The Discord door is a program that takes those jobs from its event stream and does each on Discord. <cite>crates/door-discord/src/main.rs:19-23</cite> It has a branch for each kind of job and sends back a result for it. <cite>crates/door-discord/src/jobs.rs:89-111</cite></p>
 <p>A job that still waits when a door connects is sent to it then. <cite>crates/teamd/src/doors.rs:114-122</cite></p>
 <p>The caller in <code>teamd</code> waits for the answer up to a deadline, a little longer when the door has already taken the job, and then gets an error. <cite>crates/teamd/src/doors.rs:203-215</cite></p>
-<p>A job that comes to the door a second time is not done again: the door sends the answer it kept. <cite>crates/door-discord/src/serve.rs:172-192</cite></p>
+<p>A job that comes a second time to a running door is not done again while the door still keeps its answer: the door sends the answer it kept. <cite>crates/door-discord/src/serve.rs:172-192</cite> It keeps the answers in memory from its start, and drops the oldest past a bound. <cite>crates/door-discord/src/serve.rs:76-84</cite> <cite>crates/door-discord/src/serve.rs:109</cite></p>
 <figure>
 <svg viewBox="0 0 340 250" width="340" height="250" role="img" aria-label="teamd sends a door job to the Discord door on the door's event stream, the door does it on Discord, and the door answers teamd on its own route.">
 <rect x="100" y="8" width="140" height="30" rx="4"/>
