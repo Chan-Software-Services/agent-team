@@ -14,13 +14,13 @@ def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
    rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, test_gib: 1.5,
    gate_gib: 2.2, min_cores: 1, min_gib: 2, load_per_core: 1.5, quota_reserve: 95, test_cores: 1,
-   heavy_cores: 3, cores_overbook: 2};
+   heavy_cores: 3, cores_overbook: 2, lead_memory_gib: 2};
 def capacity_kinds:
   {full_share: "share", minor_share: "share", reserve_gib: "amount", reserve_cores: "amount", auto_full_free: "fraction",
    auto_none_below: "fraction", rise_minutes: "amount", session_gib: "positive", heavy_gib: "positive",
    test_gib: "positive", gate_gib: "positive", min_cores: "positive", min_gib: "positive",
    load_per_core: "positive", quota_reserve: "percent", test_cores: "positive",
-   heavy_cores: "positive", cores_overbook: "positive"};
+   heavy_cores: "positive", cores_overbook: "positive", lead_memory_gib: "amount"};
 
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it.
