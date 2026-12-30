@@ -163,7 +163,9 @@
 #          reading without it reads as 0. team-level alone uses it, for the slice's limit.
 #          memory.lead is the coordinator's side's use: the process trees of the sessions named
 #          coordinator and assistant (what a team session or an admitted run holds left out) plus
-#          the footprint of teamd's unit, agent-team-teamd.service. The
+#          the footprint of teamd's unit, agent-team-teamd.service, and
+#          memory.lead_outside the part of it that memory.team does not hold, which an
+#          admission adds to the team's use. The
 #          CPU is read against the snapshot
 #          ~/.local/state/agent-team/capacity/procs.tsv (each process's pid and cumulative CPU
 #          seconds, replaced by each reading) when it is 60 seconds to 15 minutes old, else not,
@@ -465,11 +467,13 @@
 #          held before it, hold, an admitted entry holding its own cores, else its kind's; with no
 #          run live and none admitted or held before it they always fit, so a run larger than the
 #          limit runs alone. Its memory fits within its room, the lower of the free room (the
-#          machine's available memory now, less reserve_gib (nothing with memory_gib set), what the reserved items of stacks,
-#          gates and admissions are over their use, and what each admitted entry holds over its use)
+#          machine's available memory now, less reserve_gib (nothing with memory_gib set), what the
+#          reserved items of stacks, gates and admissions, and with memory_gib set the
+#          coordinator's side, are over their use, and what each admitted entry holds over its use)
 #          and the share room (the level's share of the newest reading's total, or with memory_gib
-#          set the memory budget, less the team's
-#          memory and swap outside its runs, those same claims, and what admitted entries hold). An
+#          set the memory budget, less the team's memory and swap outside its runs, what the
+#          coordinator's side holds outside the team's (memory.lead_outside), those same claims,
+#          and what admitted entries hold). An
 #          admitted entry holds the larger of its estimate and its peak, a test run its peak once
 #          admitted 10 minutes, and never less than its use. An exclusive waiter is admitted only at
 #          its own asking: one that fits is held, its estimate and cores off what is free, and it
@@ -485,8 +489,10 @@
 #          pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
 #          free for runs before it" on stdout; a waiter left waiting hears one of:
 #            "no room for <kind>: it needs <estimate>, and <room> is free for runs now: <available>
-#            available, <reserve> GiB kept free (left out with memory_gib set), <claims> promised to stacks, the gate and new
-#            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
+#            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
+#            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees"
+#            (with memory_gib set nothing is kept free and none is said, and the claims are
+#            promised to "stacks, the gate, new sessions and the coordinator's side"),
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
@@ -612,14 +618,15 @@
 #   base_cores       above 0, no default: the CPU budget, in cores; with none the CPU rules are
 #                    full_share's and reserve_cores'
 #   ceiling_cores    above 0, default 0.75 of the machine's cores: the most cores the team may
-#                    use
-#   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
+#                    use; checked, and not yet applied to the CPU quota
+#   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend;
+#                    checked, and not yet counted
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
 #                    reserve_gib's
-#   session_share    above 0 and at most 1, default 0.7
-#   containers_share above 0 and at most 1, default 0.5
-#   session_cores    above 0, default 1
-#   steal_share      above 0 and at most 1, default 0.25
+#   session_share    above 0 and at most 1, default 0.7; checked, and not yet read
+#   containers_share above 0 and at most 1, default 0.5; checked, and not yet read
+#   session_cores    above 0, default 1; checked, and not yet read
+#   steal_share      above 0 and at most 1, default 0.25; checked, and not yet read
 #   reserve_gib      0 or more, default 4: memory kept free beyond the other programs' use
 #   reserve_cores    0 or more, default 1: cores kept free beyond their use
 #   auto_full_free   0 to 1, default 0.5: auto picks full while the others leave this much free
@@ -1278,12 +1285,6 @@ check() {
   fi
 }
 
-# The level's problems for the doctor, and its words into LEVEL_SAYS: capacity.json and
-# level.jsonl must be well formed (each a FAIL naming its problem), and on Linux, with the user
-# manager answering (<manager> 1) and the slice installed, the limits team-level last applied
-# (~/.local/state/agent-team/level/applied.json) must be the recorded level's and the slice's CPU
-# quota theirs (each a WARN, fixed by team-level apply). The words are those team-level status
-# --json --stored says, made here as team-level makes them (level_state).
 # WARNs for what capacity.json leaves unset or still names of the old rules, from GIVEN.
 figure_problems() {
   local reason fix
@@ -1308,6 +1309,12 @@ figure_problems() {
     | .[] | @tsv' <<<"$GIVEN")
 }
 
+# The level's problems for the doctor, and its words into LEVEL_SAYS: capacity.json and
+# level.jsonl must be well formed (each a FAIL naming its problem), and on Linux, with the user
+# manager answering (<manager> 1) and the slice installed, the limits team-level last applied
+# (~/.local/state/agent-team/level/applied.json) must be the recorded level's and the slice's CPU
+# quota theirs (each a WARN, fixed by team-level apply). The words are those team-level status
+# --json --stored says, made here as team-level makes them (level_state).
 level_problems() {
   local manager=$1 out state applied quota want cpus cpu unread
   LEVEL_SAYS=''

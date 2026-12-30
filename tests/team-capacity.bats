@@ -3494,27 +3494,29 @@ cores_cost() {
 @test "admit --entry: with memory_gib that budget bounds a run, whatever other programs use, and it waits when the memory is not there now" {
   mkdir -p "$HOME/.config/agent-team"
   local file=$HOME/.config/agent-team/capacity.json
-  echo '{"base_cores": 7.2, "memory_gib": 16}' >"$file"
+  echo '{"base_cores": 7.2, "memory_gib": 16, "reserve_gib": 20}' >"$file"
+  # reserve_gib is not read: nothing is kept free beyond memory_gib. The coordinator's side holds 2
+  # of its 16 GiB.
   # By the reading other programs use 28 of the 32 GiB; 24 GiB are available as the run asks.
   team_reading 28
   level full
   cost test:big 10240 10240 10240 10240 10240
   run_waiter aaaaaaaaaaaa test:big 5
   ask 0 aaaaaaaaaaaa
-  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 16.0 GiB free for runs before it"
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 14.0 GiB free for runs before it"
 
   # With that run gone, another asks with 8 GiB available, then with a budget under its estimate.
   rm -r "${STATE_DIR:?}"/runs/aaaaaaaaaaaa "${STATE_DIR:?}/runs/pass"
   run_waiter bbbbbbbbbbbb test:big 5
   printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 8388608 kB\n' >"$TEAM_MEMINFO"
   ask 75 bbbbbbbbbbbb
-  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 8.0 GiB is free for runs now: 8.0 GiB available, 0.0 GiB promised to stacks, the gate and new sessions, 0.0 GiB held for 0 live run(s); room comes when a run ends or memory frees"
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 6.0 GiB is free for runs now: 8.0 GiB available, 2.0 GiB promised to stacks, the gate, new sessions and the coordinator's side, 0.0 GiB held for 0 live run(s); room comes when a run ends or memory frees"
 
   printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 25165824 kB\n' >"$TEAM_MEMINFO"
   echo '{"base_cores": 7.2, "memory_gib": 10}' >"$file"
   rm "$STATE_DIR/runs/pass"
   ask 75 bbbbbbbbbbbb
-  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 10.0 GiB is free for runs now, bound by the team's memory budget: 10.0 GiB of full left; room comes when a run ends or memory frees"
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 8.0 GiB is free for runs now, bound by the team's memory budget: 8.0 GiB of full left; room comes when a run ends or memory frees"
 }
 
 @test "admit --entry: the level's share bounds a run while memory is free" {
@@ -3638,12 +3640,13 @@ cores_cost() {
     "$REPO_ROOT/bin/team-capacity" status --json | jq '[.reserved.items[] | select(.kind == "room") | .bytes / 1048576] | add // 0'
   }
   figure() { printf '{"memory_gib": %s}\n' "$1" >"$HOME/.config/agent-team/capacity.json"; }
-  # With no heavy cost line the largest heavy run is heavy_gib's 5 GiB, over a test run's 1.5.
-  figure 5.9
+  # With no heavy cost line the largest heavy run is heavy_gib's 5 GiB, over a test run's 1.5. The
+  # coordinator's side holds 2 GiB of each budget beside it.
+  figure 7.9
   assert_equal "$(kept_mib)" 5120
   run_bin -75 team-capacity admit --dry-run --kind session:builder --task T8
-  assert_regex "$output" 'no room for session:builder at full \(90%\): 5\.5 GiB of 5\.9 GiB reserved, a builder needs 0\.5 GiB'
-  figure 6
+  assert_regex "$output" 'no room for session:builder at full \(90%\): 7\.5 GiB of 7\.9 GiB reserved, a builder needs 0\.5 GiB'
+  figure 8
   run_bin -0 team-capacity admit --dry-run --kind session:builder --task T8
   # A live heavy run that holds that much is the room: nothing more is kept beside it, so the same
   # session fits the same budget, where the room on top of the run would refuse it.
@@ -5457,4 +5460,44 @@ LAST="the machine is under critical memory pressure and it was the last admitted
   # Under 2 GiB, and unread (a stored reading with no figure), it still holds 2 GiB.
   team_reading 0
   assert_equal "$(coordinator_side)" '["coordinator","coordinator",null,2]'
+}
+
+@test "admit --entry: what the coordinator's side holds comes off the memory left for runs, teamd and a tree outside the team's paths too" {
+  sample_machine
+  proc 300 99 3072 10 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300"
+  cgroup_memory agent-team-teamd.service 100 0
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 31457280 kB\n' >"$TEAM_MEMINFO"
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  cost test:big 20480 20480 20480 20480 20480
+  run_waiter aaaaaaaaaaaa test:big 5
+  # The budget left for runs, in tenths of a GiB, by a new reading and a new pass.
+  left() {
+    # A sample within a minute of the last takes no new reading.
+    age_by 61
+    run_bin -0 team-capacity sample
+    rm -f "${STATE_DIR:?}/runs/pass"
+    ask 75 aaaaaaaaaaaa
+    [[ $stderr =~ budget:\ ([0-9]+)\.([0-9])\ GiB ]] || return 1
+    echo "${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+  }
+  local before more_teamd outside
+  before=$(left)
+  cgroup_memory agent-team-teamd.service 1124 0
+  more_teamd=$(left)
+  assert_equal $((before - more_teamd)) 10
+  proc 400 99 1024 10 /srv/elsewhere
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+  outside=$(left)
+  assert_equal $((more_teamd - outside)) 10
+}
+
+@test "plan: with memory_gib a team at level none with nothing to stop or stow is within budget, its coordinator's side not held against a budget of nothing" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  team_reading 8
+  level none
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at none (0%): 0.0 GiB reserved of 0.0 GiB: nothing to stop or stow."
 }

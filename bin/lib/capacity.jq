@@ -265,7 +265,9 @@ def capacity_units($in):
 # of the live team session whose process tree holds its pid, or null. A session's runs are the bytes
 # of those runs that are its own and not exclusive, its test runs, 0 with none. memory.lead is the
 # coordinator's side's use: the process trees of the sessions named coordinator and assistant (what
-# a team session or an admitted run holds left to their own items), plus teamd's unit. The gate runs a
+# a team session or an admitted run holds left to their own items), plus teamd's unit, and
+# memory.lead_outside is the part of it that memory.team does not hold: teamd's unit, and any of
+# those processes that are not the team's. The gate runs a
 # pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
 # daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
 # set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
@@ -316,8 +318,11 @@ def capacity_reading($in):
   # or an admitted run holds left to their own items, and teamd's unit.
   | ([$in.sessions // [] | .[] | select(.name | IN("coordinator", "assistant")) | .pid | tostring
       | limit(4096; recurse($kids[.] // [] | .[] | select($run_pids[.] or $holder[.] | not)))]
-     | unique | [.[] | $by_pid[.] // empty | proc_kib] | add // 0 | gib_bytes) as $lead_trees
-  | ($lead_trees + (unit("agent-team-teamd.service") | unit_footprint // 0)) as $lead
+     | unique | [.[] | $by_pid[.] // empty]) as $lead_procs
+  | (def bytes: [.[] | proc_kib] | add // 0 | gib_bytes;
+     (unit("agent-team-teamd.service") | unit_footprint // 0) as $teamd
+     | {lead: (($lead_procs | bytes) + $teamd),
+        lead_outside: (($lead_procs | map(select(.team | not)) | bytes) + $teamd)}) as $lead
   | [$in.runs[]
      | {id, kind, task, exclusive, state, pid, memory: (if .state == "admitted" then .use else 0 end),
         session: (first(limit(4096; .pid | tostring | recurse($parent[.] // empty)) | $holder[.] // empty) // null)}]
@@ -366,7 +371,7 @@ def capacity_reading($in):
     as $tasks
   | (first($in.gate_units[] | unit(.) | select(.WorkingSet != null)) // {}) as $daemon
   | [$procs[] | select(.gate)] as $gate_procs
-  | ($base | .memory.lead = $lead)
+  | ($base | .memory += $lead)
     + {cpu: $cpu,
        team_cpu_nsec: $team_nsec,
        systemd: (if $in.os == "linux" then $in.units != null else null end),
@@ -1315,7 +1320,10 @@ def capacity_pass($in):
       | ($status.reserved.items | live_runs) as $live
       | ([$live[] | .bytes] | add // 0) as $holds
       | ([$live[] | .bytes - .use_bytes] | add // 0) as $growth
-      | ([$r.memory.team + ($r.memory.team_swap // 0) - ([$r.runs[]? | .memory // 0] | add // 0), 0] | max) as $team
+      # The coordinator's claim is what of its item its use does not fill, so the part of that use
+      # outside memory.team is added here.
+      | (([$r.memory.team + ($r.memory.team_swap // 0) - ([$r.runs[]? | .memory // 0] | add // 0), 0] | max)
+         + (if $s.memory_gib != null then $r.memory.lead_outside // 0 else 0 end)) as $team
       # memory_gib is the whole budget: nothing is kept free beyond it, and no share is taken.
       | (if $s.memory_gib != null then 0 else $s.reserve_gib * 1073741824 end) as $reserve
       | (if $s.memory_gib != null then $room.budget_bytes else $room.share * $r.memory.total end) as $level_bytes
@@ -1363,7 +1371,7 @@ def capacity_pass($in):
                    "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
                      + (if $shared < $free
                         then ", bound by \(if $s.memory_gib != null then "the team's memory budget" else "the level's share" end): \([$shared, 0] | max | gib) of \($room.level)\($room.share | percent_note) left"
-                        else ": \($in.avail | gib) available, \(if $s.memory_gib != null then "" else "\($s.reserve_gib) GiB kept free, " end)\($claims | gib) promised to stacks, the gate and new sessions, \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)
+                        else ": \($in.avail | gib) available, \(if $s.memory_gib != null then "" else "\($s.reserve_gib) GiB kept free, " end)\($claims | gib) promised to stacks, the gate\(if $s.memory_gib != null then ", new sessions and the coordinator's side" else " and new sessions" end), \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)
                      + "; room comes when a run ends or memory frees"
                  else
                    "no room for \($w.kind): it needs \($c | cores_short), and \([$spare, 0] | max | one_decimal) of \($limit | one_decimal) are free for runs now: \($status.cores.overbook) x \($status.cores.base | one_decimal) cores, \(.cores - (.aside.cores // 0) | one_decimal) held by \(.runs) live run\(if .runs == 1 then "" else "s" end)\(if .aside == null then "" else ", \(.aside.cores | one_decimal) set aside for \(.aside.name), which is next" end); room comes when a run ends"
@@ -1457,7 +1465,8 @@ def capacity_plan($in):
   | [$in.sessions // [] | .[] | select(.status == "busy") | .cwd // empty | strings] as $busy
   # The tasks stowed at or after <reading> with no live session, whose sessions, stacks and
   # admissions the reading and admitted.json still hold until the next reading: left out, so a
-  # stowed task is never named again, nor its stale use stowed for in another's place.
+  # stowed task is never named again, nor its stale use stowed for in another's place. At level
+  # none the coordinator's side is left out too: no stop or stow frees it.
   | def gone($reading):
       [$in.tasks[] | select(.stowed_since != null and $reading != null
           and (.stowed_since | fromdateiso8601) >= ($reading.at | fromdateiso8601)) | .task]
@@ -1469,7 +1478,8 @@ def capacity_plan($in):
                     else $reading | .tasks = [.tasks // [] | .[] | select(.task | IN($g[]) | not)]
                       | .stacks = [.stacks // [] | .[] | select((.task // "") | IN($g[]) | not)] end),
           readings: $in.readings, costs: $in.costs, settings: $s, runs: $in.runs,
-          admitted: [$in.admitted[] | select((.task // "") | IN($g[]) | not)], now: $in.now});
+          admitted: [$in.admitted[] | select((.task // "") | IN($g[]) | not)], now: $in.now})
+      | if $current.level == "none" then drop(.part == "coordinator") else . end;
   largest_run($in.costs; $s) as $largest
   | items($r) as $items
   | budget($r) as $budget

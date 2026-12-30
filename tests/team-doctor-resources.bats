@@ -102,6 +102,7 @@ sessions() {
 
 @test "the resources line warns while capacity.json sets no base_cores, and names the keys the machine's figures replace" {
   only_checks 247-resources.sh
+  # shellcheck disable=SC2088 # the doctor writes the path with a literal ~
   local file="$HOME/.config/agent-team/capacity.json" shown='~/.config/agent-team/capacity.json'
   local unset="capacity.json sets no base_cores, so this machine has no CPU base: its CPU budget follows full_share and reserve_cores as before"
   local default="without a reserve_ key automatic mode's pick takes its default"

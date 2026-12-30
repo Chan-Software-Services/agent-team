@@ -274,7 +274,8 @@ high_and_budget() {
   mkdir -p "$HOME/.config/agent-team"
   local file=$HOME/.config/agent-team/capacity.json others
   local figures='[.level, .share, .budget.memory_bytes / 1073741824, .budget.cores]'
-  echo '{"base_cores": 7.2, "memory_gib": 16}' >"$file"
+  # The keys the figures replace stay in the file, each of which would bind, and are not read.
+  echo '{"base_cores": 7.2, "memory_gib": 16, "full_share": 0.2, "reserve_cores": 9, "reserve_gib": 20}' >"$file"
   for others in "0 0" "28 11"; do
     no_readings
     # shellcheck disable=SC2086 # the GiB and the cores, two arguments
