@@ -275,6 +275,14 @@
       "family": "push"
     },
     {
+      "id": "git-option-push",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "git --no-pager push origin HEAD:dev --dry-run",
+      "expect": "rule",
+      "family": "push"
+    },
+    {
       "id": "lease-push",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",
@@ -1246,7 +1254,7 @@
     },
     {
       "family": "push",
-      "rules": "^Bash\\((\\*/)?git (-C \\* |-\\* )?push( |\\*|\\)$)"
+      "rules": "^Bash\\((\\*/)?git (-\\* )?push( |\\*|\\)$)"
     },
     {
       "family": "records-token",
