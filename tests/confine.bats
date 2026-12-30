@@ -2066,7 +2066,7 @@ marked_call() {
   lead_box
   local id
   call_file toolu_1 file "$WT/README.md"
-  # Each names a file that is there and would give the write.
+  # Each id with a slash, and toolu.1, names a call file that is there and would give the write.
   cp "$SDIR/calls/toolu_1.json" "$SDIR/toolu_1.json"
   cp "$SDIR/calls/toolu_1.json" "$SDIR/calls/toolu.1.json"
   : >"$SDIR/calls/toolu.1.lock"
