@@ -57,6 +57,7 @@ pub struct Seen {
     pub changed: Vec<Changed>,
     pub tasks: Vec<OpenTask>,
     pub reviewed: Option<QueueReviewed>,
+    pub dependabot_checked: Option<String>,
     pub audits: Vec<Audit>,
 }
 
@@ -149,6 +150,7 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
             ts: reviewed.ts.clone(),
             handoff: reviewed.handoff.clone(),
         }),
+        dependabot_checked: replay.queue.dependabot_checked().map(str::to_owned),
         audits: queue::audits(replay),
     })
 }
@@ -266,11 +268,13 @@ fn answer(seen: &Seen, now: SystemTime) -> QueueAnswer {
         changed: _,
         tasks,
         reviewed,
+        dependabot_checked,
         audits,
     } = seen;
     let health = health(view, now);
     QueueAnswer {
         reviewed: reviewed.clone(),
+        dependabot_checked: dependabot_checked.clone(),
         audits: audits
             .iter()
             .map(|audit| QueueAudit {

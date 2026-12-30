@@ -850,6 +850,7 @@ mod tests {
             text: String::new(),
             tasks: Vec::new(),
             reviewed: None,
+            dependabot_checked: None,
             findings: Vec::new(),
             roots: Vec::new(),
             audits: Vec::new(),

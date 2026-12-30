@@ -276,6 +276,29 @@ fn the_ready_ones_are_ranked_and_the_waiting_opened_unranked_and_taken_ones_show
 }
 
 #[test]
+fn the_latest_dependabot_check_is_kept_with_its_time_and_a_queue_review_leaves_it() {
+    let mut ledger = Ledger::new();
+    assert_eq!(ledger.replay.queue.dependabot_checked(), None);
+    ledger.event(
+        "team",
+        "dependabot-checked",
+        "2026-11-01T10:00:00Z",
+        &json!({}),
+    );
+    ledger.event(
+        "team",
+        "dependabot-checked",
+        "2026-11-08T10:00:00Z",
+        &json!({}),
+    );
+    ledger.event("team", "queue-reviewed", "2026-11-09T10:00:00Z", &json!({}));
+    assert_eq!(
+        ledger.replay.queue.dependabot_checked(),
+        Some("2026-11-08T10:00:00Z")
+    );
+}
+
+#[test]
 fn the_latest_queue_review_is_kept_with_its_time_and_hand_off() {
     let mut ledger = Ledger::new();
     assert_eq!(ledger.replay.queue.reviewed(), None);

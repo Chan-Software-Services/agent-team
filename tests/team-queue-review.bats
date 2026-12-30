@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
-# team queue review: the record of the last queue review, a queue-reviewed ledger event that
-# team queue review --done appends, and the due line it gives team queue list --json (the
+# team queue review: the record of the last queue review, a queue-reviewed ledger event that team
+# queue review --done appends, and the due line it gives team queue list --json (the
 # queue-review-due finding) and team queue review: due once the weekly quota reset has passed with
-# no review since it, else 7 days after the last review when no quota reading can be had; and the
-# age of a proposal's waits line, which team queue list shows beside each wait.
+# no review since it, else 7 days after the last review when no quota reading can be had; the age of
+# a proposal's waits line, which team queue list shows beside each wait; and the weekly Dependabot
+# check's finding, due by the same rule, as team-sweep passes it on until team queue dependabot
+# --done logs a dependabot-checked event.
 
 load helpers/common
 
@@ -316,4 +318,26 @@ review_text() {
   done
   assert_contains "$(cat "$TEAM_HOME/tasks/queue.md")" "$line"
   [[ $(cat "$TEAM_HOME/tasks/queue.md") != *"days)"* ]]
+}
+
+@test "a passed reset puts dependabot-due in team-sweep's report until team queue dependabot --done" {
+  stub_reply claude '[]'
+  quota_reset_ago 10
+  # The sweep asks for the list only while the ledger holds a proposal.
+  waits_proposal 1 a-item
+  run_bin -1 --separate-stderr team-sweep --json
+  local found
+  found=$(jq -c '.. | objects | select(.kind? == "dependabot-due")' <<<"$output")
+  assert_contains "$(jq -r .text <<<"$found")" "dependabot check due since "
+  assert_contains "$(jq -r .text <<<"$found")" "run the dependabot skill"
+  assert_equal "$(jq -r .next <<<"$found")" "run the dependabot skill"
+  run_bin -0 team queue dependabot --done
+  assert_contains "$output" "dependabot check logged at "
+  run_bin -1 --separate-stderr team-sweep --json
+  # The review is still due, so the sweep still reports, without the check.
+  assert_equal "$(jq -c '[.. | objects | .kind? | select(. == "queue-review-due" or . == "dependabot-due")]' <<<"$output")" \
+    '["queue-review-due"]'
+  run_bin -0 --separate-stderr team queue dependabot
+  assert_contains "$output" "dependabot check not due: last check "
+  assert_equal "$(jq -r 'select(.event == "dependabot-checked") | .task' "$TEAM_HOME/ledger.jsonl")" team
 }

@@ -340,6 +340,24 @@ fn the_answer_carries_the_latest_queue_review_with_its_hand_off_and_none_before(
 }
 
 #[test]
+fn the_answer_carries_the_latest_dependabot_check_and_none_before() {
+    let before = Home::new();
+    before.ledger(&[opened("T2")]);
+    assert_eq!(before.serve().queue().dependabot_checked, None);
+    let home = Home::new();
+    let checked = |ts: &str| json!({"ts": ts, "task": "team", "event": "dependabot-checked"});
+    home.ledger(&[
+        opened("T2"),
+        checked("2026-12-01T10:00:00Z"),
+        checked("2026-12-08T11:30:00Z"),
+    ]);
+    assert_eq!(
+        home.serve().queue().dependabot_checked.as_deref(),
+        Some("2026-12-08T11:30:00Z")
+    );
+}
+
+#[test]
 fn the_answer_carries_the_audits_and_when_each_item_last_moved() {
     let before = Home::new();
     before.ledger(&[opened("T2")]);

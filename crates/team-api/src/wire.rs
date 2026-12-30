@@ -1179,6 +1179,8 @@ pub struct QueueAnswer {
     pub tasks: Vec<QueueTask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<QueueReviewed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dependabot_checked: Option<String>,
     #[serde(default)]
     pub findings: Vec<QueueFinding>,
     #[serde(default)]

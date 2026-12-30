@@ -330,6 +330,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["memory", "ticket", "--summary", "a summary", "M1"],
     &["queue", "review", "--json"],
     &["queue", "audit"],
+    &["queue", "dependabot"],
     &["status"],
     &["sessions"],
     &["report", "show", "T1", "20261204T101500Z-0a1b2c"],
@@ -381,6 +382,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["queue", "take", "T1", "Q1"],
     &["queue", "check"],
     &["queue", "review", "--done"],
+    &["queue", "dependabot", "--done"],
     &["uptime"],
     &["inbox"],
     &["inbox", "--lines"],
@@ -2150,4 +2152,38 @@ fn queue_review_done_logs_a_queue_reviewed_line_naming_its_handoff_after_the_com
     assert_eq!(events[1]["task"], "team");
     assert_eq!(events[1]["event"], "queue-reviewed");
     assert_eq!(events[1]["handoff"], "H3");
+}
+
+#[test]
+fn queue_dependabot_done_logs_a_dependabot_checked_line_of_the_common_fields_alone() {
+    let fixture = fixture();
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, |call| {
+        if call.path != "/v1/ledger/append" {
+            return Reply::status(404);
+        }
+        Reply::json(
+            200,
+            r#"{"push":false,"inbox":false,"task":"team","kind":"dependabot-checked","warnings":[],"already":false}"#
+                .to_owned(),
+        )
+    })
+    .expect("the fake serves");
+    let seen = fake.detach();
+
+    let output = team(&fixture, &["queue", "dependabot", "--done"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let calls = seen.except_hello();
+    assert_eq!(calls.len(), 1);
+    let body: Value = serde_json::from_str(&calls[0].body).expect("an append");
+    assert_eq!(body["writer"], "team");
+    let event = body["event"].as_object().expect("an event");
+    assert_eq!(event.keys().collect::<Vec<_>>(), ["ts", "task", "event"]);
+    assert_eq!(body["event"]["task"], "team");
+    assert_eq!(body["event"]["event"], "dependabot-checked");
+    let ts = body["event"]["ts"].as_str().expect("a time");
+    assert_eq!(
+        text(&output.stdout),
+        format!("dependabot check logged at {ts}\n")
+    );
 }

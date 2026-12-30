@@ -4726,6 +4726,12 @@
             }
           ]
         },
+        "dependabot_checked": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "findings": {
           "type": "array",
           "items": {
