@@ -6,7 +6,9 @@
 # in one plain case and directly in every other. The line is one argument and is never evaluated
 # here. The first form runs "$TEAM_TEST_SHELL" -c <line>; the second, taken when the word before
 # the last is --, runs <program> <argument>... <line>. Several words in neither shape are one line,
-# joined by spaces.
+# joined by spaces. With TEAM_TEST_SHELL unset or empty the first form's shell is
+# CLAUDE_CODE_SHELL, which team-worker sets to the same bash: claude plugin eval starts its MCP
+# stand-ins through the prefix with CLAUDE_CODE_SHELL and no TEAM_ variable.
 #
 # A call is routed when TEAM_RUN_ENTRY is unset, team-heavy is executable in the directory above
 # this one, the line names no command that asks for itself (team-heavy, team-checks, tests/run, as
@@ -41,7 +43,7 @@
 #
 # It stops no call by a failure of its own: a line it cannot read runs directly.
 # The exit status is the command's (team-heavy's when routed); 2 with no argument; 127, naming
-# it, with TEAM_TEST_SHELL unset where it is needed.
+# them, with TEAM_TEST_SHELL and CLAUDE_CODE_SHELL both unset where a shell is needed.
 
 # The commands that ask for themselves, so a line that names one is never wrapped.
 self_admitting='team-heavy team-checks tests/run'
@@ -80,11 +82,12 @@ else
     ;;
   *) line=$* ;;
   esac
-  if [ -z "${TEAM_TEST_SHELL:-}" ]; then
-    echo 'test-router: TEAM_TEST_SHELL is not set, the shell that runs the line' >&2
+  shell=${TEAM_TEST_SHELL:-${CLAUDE_CODE_SHELL:-}}
+  if [ -z "$shell" ]; then
+    echo 'test-router: neither TEAM_TEST_SHELL nor CLAUDE_CODE_SHELL is set, the shell that runs the line' >&2
     exit 127
   fi
-  set -- "$TEAM_TEST_SHELL" -c "$line"
+  set -- "$shell" -c "$line"
 fi
 found=''
 # A call that is already part of a run has its room.
