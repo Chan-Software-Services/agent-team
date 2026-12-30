@@ -229,7 +229,7 @@ removed memory/agent-team/drain-at-the-claim.md"
     before=$(cd "$dir" && tail -n +1 -- *.md)
     run_bin -1 --separate-stderr team memory drop "$FACT_ID" --reason "it was wrong"
     assert_equal "$output" ""
-    assert_contains "$stderr" "memory/agent-team/drain-at-the-claim.md is a memory of Daniel's word, which is retired only through a memory review's ask"
+    assert_contains "$stderr" "memory/agent-team/drain-at-the-claim.md is a memory of Daniel's word, which a memory review's ask retires"
     assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"
     assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
   done
@@ -362,7 +362,7 @@ two	other
   for dry in '' --dry-run; do
     run_bin -1 --separate-stderr team memory regroup agent-team --map "$map" ${dry:+"$dry"}
     assert_equal "$output" ""
-    assert_contains "$stderr" "memory/agent-team/said.md is a memory of Daniel's word, which is retired only through a memory review's ask: give its row a topic or index"
+    assert_contains "$stderr" "memory/agent-team/said.md is a memory of Daniel's word, which a memory review's ask retires: give its row a topic or index"
     assert_contains "$stderr" "memory/agent-team/put.md is a memory of Daniel's word"
     [[ $stderr != *plain* ]]
     assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"

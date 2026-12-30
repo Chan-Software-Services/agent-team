@@ -1061,7 +1061,7 @@ pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
                 .is_some_and(|text| revise::is_daniels(text))
             {
                 problems.push(format!(
-                    "memory/{project}/{file} is a memory of Daniel's word, which is retired only through a memory review's ask: give its row a topic or index"
+                    "memory/{project}/{file} is a memory of Daniel's word, which a memory review's ask retires: give its row a topic or index"
                 ));
             }
             continue;
