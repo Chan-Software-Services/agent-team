@@ -64,7 +64,7 @@
 <section id="denied">
 <details open>
 <summary><h2>When a session is denied</h2></summary>
-<p class="lead">A call refused for its form, or with no reason given, may be made once more in another form, and the worker reports that it did.</p>
+<p class="lead">A call refused for its form may be made once more in another form, and the worker reports that it did.</p>
 <p>A <strong>standing way</strong> is the same act, refused in one form, taken in a form the guards read structurally, or, after a refusal that gives no reason, made once more without what it does not need. Daniel approved each in advance in the denials procedure, and a worker takes it once and reports it. <cite>CONTEXT.md:177-179</cite></p>
 <p>A standing way lifts no guard: the second call meets the deny rules and the hooks that hold the tool it uses. It answers a refusal of a call's form, never of its act. <cite>sops/denials.md:4-6</cite></p>
 <p>A builder, a planner or a reviewer uses the procedure; the ops role and topic sessions never do. <cite>sops/denials.md:3</cite> It applies when a permission rule, auto mode's safety check, or a refusal of <code>command-guard</code>, <code>scratch-only-edits</code> or <code>session-records-guard</code> refused a Bash call and named no allowed way, and only to the first refusal of that act. Auto mode's words must fault only the call's form, and a refusal by the kernel is never covered, since it means a write outside the write set. <cite>sops/denials.md:13-18</cite></p>
@@ -124,7 +124,7 @@
 <p>A topic, a planner and a reviewer session run write-confined whatever their project's key says. A builder's shell commands run where the kernel refuses a delete or a rename outside the session's roots when its project's registry entry turns that on, and so do those of each builder of the load check's own task, T0. <cite>bin/team-worker:202-209</cite></p>
 <p>An ops session, which has no shell, has no confinement of this kind, and the roles' hooks, which are in exec form, run without the prefix. <cite>bin/team-worker:226-228</cite></p>
 <p>The remove-only form does not hold a command that overwrites or truncates a file, since that domain handles no write right. <cite>bin/lib/confine.py:31-34</cite></p>
-<p>Neither form holds a broker outside the domain. <cite>bin/lib/confine.py:31</cite> Of the write domain the file says that such a broker writes the host for the session wherever it is asked, and that rows of <code>command-guard</code> refuse it in the domain's place. <cite>bin/lib/confine.py:102-104</cite></p>
+<p>Of the write domain the file says that such a broker writes the host for the session wherever it is asked, and that rows of <code>command-guard</code> refuse it in the domain's place. <cite>bin/lib/confine.py:102-104</cite></p>
 <p>macOS has no Landlock. There a session's command runs unconfined until a switch file is made, which is done once the drill has passed on that Mac. <cite>bin/lib/confine.py:118-122</cite></p>
 <p>Where the kernel has no Landlock the command runs unconfined and says so, and any other failure to set up the domain never runs the command. <cite>bin/lib/confine.py:172-178</cite></p>
 <p>One attempt of the load check proves that the shell of a write-confined session is refused writes outside its write set by the kernel, whatever program asks. <cite>bin/team-load-check:301-304</cite></p>
@@ -182,7 +182,6 @@
 <p><code>content-scan.sh</code> holds the scanner's checks, which its two fronts source: the posting scripts' scanner and the hook on Discord replies. The doctor's line reads the values files through the same readers, so the two never disagree on a file. <cite>bin/lib/content-scan.sh:1-5</cite></p>
 <p>A front's refusal appends a denied event to the ledger when its task is one the ledger shows open. <cite>bin/lib/content-scan.sh:33-40</cite></p>
 <p><code>data-check</code> is one more scan: it refuses what a change adds that a repository never takes, naming each path and the kind of data and never a value, for the code repository's CI and for the pre-commit hook of the records repository. <cite>bin/lib/data-check:2-4</cite></p>
-<p>For code it refuses an e-mail address outside the fixture domains, an image and a path under a <code>node_modules</code> directory. For records it refuses an e-mail address at a public provider, other than the one git is set to write as its author's, and an image. <cite>bin/lib/data-check:7-11</cite></p>
 </details>
 </section>
 <section id="rows">
@@ -220,7 +219,7 @@
 <section id="secrets">
 <details open>
 <summary><h2>Secrets</h2></summary>
-<p class="lead">A secret is put in place for a session to use, and on a host with no 1Password app only what Daniel approves crosses over.</p>
+<p class="lead">On a host with no 1Password app only what Daniel approves crosses over.</p>
 <p><code>team-secrets</code> puts a machine's secret files in place from 1Password, and says which are missing, without printing, logging or reading a value. <cite>bin/team-secrets:2-3</cite></p>
 <p>A record in the team home lists every secret file the team needs and never a value: each entry holds a reference to the secret in 1Password. <cite>bin/team-secrets:5-8</cite></p>
 <p>Restoring and saving run only at a terminal, so they refuse in an agent's Bash tool before any call of 1Password, and they need Daniel's approval. <cite>bin/team-secrets:51-55</cite></p>
