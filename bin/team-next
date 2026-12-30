@@ -116,12 +116,12 @@
 # having an earlier phase and no ticket of this one done, while a PR of its repo is open. A phase
 # has not merged with no merged of the project, or when its latest names the phase in its
 # phases_left and one of the project's tickets in it has no ticket-done that counts: one logged
-# before that merged, or a later one whose commit (its head, else the last of its commits) git shows
-# in the merged head or in origin's base as last fetched; a built ticket's counts neither way. It
-# then says "ticket NN is built and not on <branch>: <why>; once it has merged, team-next T<n>
-# --fill asks for it" ("tickets NN, MM are built ... asks for them"), and the ready tickets are
-# launched as below. Once the branch takes them, it asks the lowest-numbered one's builder, "send to
-# T<n>-builder-NN (<id>):
+# before that merged by a ticket not built then, or, for a ticket not built now, its latest one
+# after it, when git shows that one's commit (its head, else the last of its commits) in the merged
+# head or in origin's base as last fetched. While it takes none, the fill says "ticket NN is built
+# and not on <branch>: <why>; once it has merged, team-next T<n> --fill asks for it" ("tickets NN,
+# MM are built ... asks for them"), and the ready tickets are launched as below. Once the branch
+# takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>):
 # T<n> your ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your
 # checks again on the merged head and report ticket-done NN again with that head last in its
 # commits", first relaunching it, as a running ticket's (below), when it was stowed or crashed, or a
@@ -2013,10 +2013,8 @@ merge_holds() {
 # phase_busy <project> <phase> <the tickets as JSON>: why the task branch in <project> takes no
 # ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of the
 # project has not merged there, nor, the project having an earlier phase and no ticket of this one
-# done, while a PR of its repo is open. A phase has not merged with no merged of the project, or
-# when its latest names the phase in its phases_left and one of the project's tickets in it, a built
-# one always, has no ticket-done logged before that merged and none after it whose commit the merge
-# or the base holds (merge_holds, asked for such a late ticket alone). phases_left alone does not
+# done, while a PR of its repo is open. The header says when a phase has not merged; merge_holds is
+# asked only of a ticket logged done after that merge and not built now. phases_left alone does not
 # show it: it counts every project's tickets, and it leaves out a phase whose tickets were all done
 # by then, whose PR is still to merge.
 phase_busy() {

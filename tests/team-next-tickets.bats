@@ -253,8 +253,7 @@ two_phases() {
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
 }
 
-# late_ticket: two_phases with ticket 03 in phase 1 too, its commit (late) on the task branch and
-# its last box one that could be ticked only on the merged code.
+# late_ticket: two_phases with ticket 03 in phase 1 too, its commit (late) on the task branch.
 late_ticket() {
   two_phases
   ticket 03-third "Blocked by: 01" "Phase: 1"
