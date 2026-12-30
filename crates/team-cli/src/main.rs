@@ -8,6 +8,7 @@ mod day;
 mod fetch;
 mod findings;
 mod guard;
+mod guide;
 mod hook;
 mod inbox;
 mod lease;
@@ -466,6 +467,12 @@ enum Group {
         )]
         words: Vec<OsString>,
     },
+    #[command(
+        subcommand,
+        about = "Check or start an edition of the guide, docs/guide/",
+        after_long_help = guide::HELP
+    )]
+    Guide(guide::Command),
     #[command(
         about = "Read the model config, models.toml in the team home: which model and effort each session category launches on.",
         after_long_help = models::HELP
@@ -1114,6 +1121,7 @@ struct Env {
     project: project::Settings,
     models: models::Settings,
     check: check::Settings,
+    guide: guide::Settings,
 }
 
 struct Out<'a> {
@@ -1558,6 +1566,7 @@ fn run(
             out,
         )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
+        Group::Guide(asked) => Ok(guide::run(&env.guide, || shared_platform(os), &asked, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
     }
@@ -1625,6 +1634,7 @@ fn main() -> ExitCode {
         project: project::Settings::from_process(),
         models: models::Settings::from_process(),
         check: check::Settings::from_process(),
+        guide: guide::Settings::from_process(),
     };
     ExitCode::from(invoke(
         &arguments,
@@ -1661,6 +1671,7 @@ mod tests {
             project: project::Settings::default(),
             models: models::Settings::default(),
             check: check::Settings::default(),
+            guide: guide::Settings::default(),
         };
         let result = run(
             command,
@@ -1786,6 +1797,9 @@ mod tests {
                 &["team", "project"],
                 &["team", "screens"],
                 &["team", "check"],
+                &["team", "guide"],
+                &["team", "guide", "check"],
+                &["team", "guide", "new"],
                 &["team", "models"],
                 &["team", "zone"],
                 &["team", "day"],
@@ -2073,6 +2087,7 @@ mod tests {
             project: project::Settings::default(),
             models: models::Settings::default(),
             check: check::Settings::default(),
+            guide: guide::Settings::default(),
         };
         let mut stderr = Vec::new();
         let code = invoke(

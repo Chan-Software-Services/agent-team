@@ -354,7 +354,7 @@ fn help_documents_the_test_commands_key() {
     assert_eq!(code, Some(0));
     let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        words.contains("test_commands optional: the words that start the project's test commands, one string each (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one through team-heavy test, which starts it once the machine has memory for it"),
+        words.contains("test_commands optional: the words that start the project's test commands, one string each (\"cargo nextest\", \"pytest\"); a worker's shell sends a call that starts with one through team-heavy test, which starts it once the machine has room for it"),
         "{out}"
     );
     let default = DEFAULT_TEST_COMMANDS

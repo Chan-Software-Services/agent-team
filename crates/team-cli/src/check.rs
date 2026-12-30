@@ -74,9 +74,13 @@ fn asked(words: &[String]) -> Option<Asked> {
     (!(asked.write && asked.rule.is_some())).then_some(asked)
 }
 
-pub(crate) fn default_root() -> Option<PathBuf> {
+pub fn default_root() -> Option<PathBuf> {
     let lib = crate::ask::lib();
     Some(lib.parent()?.parent()?.to_path_buf())
+}
+
+pub(crate) fn irregular(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|found| !found.is_file())
 }
 
 struct Checkout {
@@ -91,6 +95,14 @@ impl Tree for Checkout {
 
     fn text(&self, path: &str) -> Option<String> {
         std::fs::read_to_string(self.root.join(path)).ok()
+    }
+
+    fn bytes(&self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.root.join(path)).ok()
+    }
+
+    fn irregular(&self, path: &str) -> bool {
+        irregular(&self.root.join(path))
     }
 
     fn has_symbol(&self, path: &str, symbol: &str) -> bool {
@@ -151,7 +163,7 @@ fn bats_test(line: &str, name: &str) -> bool {
     })
 }
 
-fn say(out: &mut Out<'_>, text: &str) -> Result<(), Error> {
+pub(crate) fn say(out: &mut Out<'_>, text: &str) -> Result<(), Error> {
     writeln!(out.stdout, "{text}").map_err(|error| {
         Error::from(PlatformReason::PathUnavailable {
             action: team_model::error::FileAction::Append,

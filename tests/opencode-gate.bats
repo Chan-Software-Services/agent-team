@@ -48,9 +48,17 @@ fake_guard() {
   local code=$BATS_TEST_TMPDIR/code
   mkdir -p "$code/bin/lib" "$code/bin/hooks"
   cp -R "$GUARD_DIR" "$code/bin/lib/"
+  cp "$REPO_ROOT/bin/lib/gate-claude-settings.json" "$code/bin/lib/"
   { echo '#!/usr/bin/env bash'; echo "cat >'$BATS_TEST_TMPDIR/input.json'; env >'$BATS_TEST_TMPDIR/env.txt'"; echo "$1"; } >"$code/bin/hooks/command-guard"
   chmod +x "$code/bin/hooks/command-guard"
   FAKE_PLUGIN=$code/bin/lib/opencode-guard
+}
+
+# Give the command-guard hook in fake_guard's copy of the gate settings the timeout <json>:
+# guard_time <json>
+guard_time() {
+  jq --argjson time "$1" '(.hooks.PreToolUse[].hooks[] | select(.command | contains("command-guard")) | .timeout) = $time' \
+    "$REPO_ROOT/bin/lib/gate-claude-settings.json" >"$BATS_TEST_TMPDIR/code/bin/lib/gate-claude-settings.json"
 }
 
 @test "it runs opencode with the gate-only config, the command-guard plugin directory and without Claude Code's, the worktree's own config or the updater, every argument passed as it came" {
@@ -195,10 +203,57 @@ EOF
   assert_equal "$output" "refused: Blocked by command-guard: it could not read the shell call's command (input.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
 }
 
-@test "the plugin refuses a command-guard that runs past 10 seconds, with its checks line" {
-  fake_guard 'exec sleep 30'
+@test "the plugin refuses a command-guard that runs past the settings' time, with its checks line" {
+  local refused="refused: Blocked by command-guard: it was ended by SIGTERM; a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
+  # The second guard runs 2 seconds, as long as the one that passes at 5 seconds in the next test,
+  # so no limit of the plugin's own, whatever its length, gives both outcomes.
+  local body
+  for body in 'exec sleep 30' 'exec sleep 2'; do
+    fake_guard "$body"
+    guard_time 1
+    run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
+    assert_equal "$output" "$refused"
+  done
+}
+
+@test "the plugin passes a shell call whose command-guard ends inside the settings' time" {
+  fake_guard 'sleep 2; exit 0'
+  guard_time 5
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
-  assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGTERM; a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
+  assert_equal "$output" passed
+}
+
+@test "the plugin refuses a shell call, running no command-guard, when the gate's settings give it no time" {
+  local start="refused: Blocked by command-guard: its time could not be read from gate-claude-settings.json ("
+  local end="); a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
+  local settings=$BATS_TEST_TMPDIR/code/bin/lib/gate-claude-settings.json
+  fake_guard 'exit 0'
+  local call=(node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}')
+  rm "$settings"
+  run -0 "${call[@]}"
+  assert_equal "$output" "${start}ENOENT: no such file or directory, open '$settings'$end"
+  echo 'not json' >"$settings"
+  run -0 "${call[@]}"
+  [[ $output == "$start"*"is not valid JSON$end" ]]
+  # A settings file whose one hook runs something else.
+  echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"another-hook","timeout":60}]}]}}' >"$settings"
+  run -0 "${call[@]}"
+  assert_equal "$output" "${start}it has no PreToolUse hook whose command names command-guard$end"
+  local time
+  for time in '"60"' 0; do
+    guard_time "$time"
+    run -0 "${call[@]}"
+    assert_equal "$output" "${start}its command-guard hook's timeout is $time, no positive number$end"
+  done
+  [[ ! -e $BATS_TEST_TMPDIR/input.json ]]
+}
+
+# The plugin finds its time by these names, so a rename in the gate's settings turns this red
+# rather than leave the gate refusing every shell call.
+@test "the gate's settings have the command-guard hook the plugin reads, with a number for its time" {
+  run -0 jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | contains("command-guard")) | .timeout | type]' \
+    "$REPO_ROOT/bin/lib/gate-claude-settings.json"
+  assert_equal "$output" '["number"]'
 }
 
 @test "the plugin refuses a Code Mode execute call, and passes each tool its list allows" {
