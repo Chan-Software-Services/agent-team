@@ -1137,7 +1137,7 @@ if [[ $confine == writes ]]; then
 fi
 # A planner's, builder's or reviewer's session of a project that lists test commands, T0's aside,
 # has a shell whose every call passes the router (bin/lib/test-router), which makes a test run wait
-# for memory: a confined session through its program's one-argument form, an unconfined one through
+# for room: a confined session through its program's one-argument form, an unconfined one through
 # the prefix itself (see the header).
 # project_shells says whether this launch is such a role's, for the stack's labels below too.
 project_shells=''
