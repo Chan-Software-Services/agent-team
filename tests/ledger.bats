@@ -620,8 +620,8 @@ rerun_of() {
   assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | gates_of false '[.holds, .reasons]')" '[true,[]]'
 }
 
-# The three events of a review of <head> by a reviewer of proj launched on the brief <brief>, as
-# team-next logs them, its done and review naming the report <report>:
+# The three events of a review of <head> by a reviewer of proj launched on the brief <brief>: its
+# launch, its done and its review, the last two naming the report <report>:
 # reviewed_on <brief> <report> <head> <verdict> <guarded> [<blocking>] [<checks>]
 reviewed_on() {
   jq -cn --arg brief "$1" --arg report "$2" --arg head "$3" --arg verdict "$4" --argjson guarded "$5" \
