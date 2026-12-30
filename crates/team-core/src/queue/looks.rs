@@ -36,7 +36,6 @@ pub(crate) fn on_look_path(replay: &Replay, task: &TaskId) -> bool {
     facts(replay, task.as_str()).is_some_and(|(_, state)| state.path.as_str() == Some(LOOK_PATH))
 }
 
-#[must_use]
 fn pending(replay: &Replay, project: &str) -> Vec<Listed> {
     replay
         .findings
@@ -55,6 +54,7 @@ fn merged_since(replay: &Replay, found: &Listed) -> bool {
     met(replay, "", &merged_after)
 }
 
+#[must_use]
 pub fn look(replay: &Replay, project: &str) -> Look {
     let reviews: Vec<Ts> = pending(replay, project)
         .into_iter()

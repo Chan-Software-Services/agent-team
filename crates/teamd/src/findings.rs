@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsLookNumbers, FindingsLookQuery,
-    FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest, QueueLook,
+    FindingListed, FindingsFate, FindingsListAnswer, FindingsLookAnswer, FindingsLookNumbers,
+    FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer,
+    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
@@ -37,7 +37,10 @@ pub enum Change {
         pattern: Option<String>,
     },
     List,
-    Look(String),
+    Look {
+        project: String,
+        list: bool,
+    },
     Numbers {
         project: String,
         since: Ts,
@@ -54,7 +57,10 @@ pub enum Changed {
     },
     Triaged(String),
     Listed(Vec<FindingListed>),
-    Looked(Box<Look>),
+    Looked {
+        look: Box<Look>,
+        list: Option<String>,
+    },
     Numbered {
         until: Ts,
         numbers: Box<Numbers>,
@@ -99,7 +105,7 @@ pub async fn record(
         }),
         Changed::Triaged(_)
         | Changed::Listed(_)
-        | Changed::Looked(_)
+        | Changed::Looked { .. }
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -127,7 +133,7 @@ pub async fn triage(
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
         Changed::Recorded { .. }
         | Changed::Listed(_)
-        | Changed::Looked(_)
+        | Changed::Looked { .. }
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -139,12 +145,15 @@ pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Numbered { .. }
-        | Changed::Looked(_)
+        | Changed::Looked { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
 
-pub async fn look(shared: Arc<Shared>, query: FindingsLookQuery) -> Result<QueueLook, Error> {
+pub async fn look(
+    shared: Arc<Shared>,
+    query: FindingsLookQuery,
+) -> Result<FindingsLookAnswer, Error> {
     let registry = posts::registry(&shared).await?.map_err(refused)?;
     let project = registry
         .project(&query.project)
@@ -155,8 +164,15 @@ pub async fn look(shared: Arc<Shared>, query: FindingsLookQuery) -> Result<Queue
             return Err(refused(no_look(&query.project, project)));
         }
     }
-    match run(&shared, Change::Look(query.project.clone())).await? {
-        Changed::Looked(look) => Ok(crate::queue::look_of(&query.project, &look)),
+    let asked = Change::Look {
+        project: query.project.clone(),
+        list: query.list,
+    };
+    match run(&shared, asked).await? {
+        Changed::Looked { look, list } => Ok(FindingsLookAnswer {
+            look: crate::queue::look_of(&query.project, &look),
+            list,
+        }),
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
@@ -195,7 +211,7 @@ pub async fn numbers(
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
-        | Changed::Looked(_)
+        | Changed::Looked { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
@@ -251,7 +267,7 @@ pub async fn beat(shared: Arc<Shared>) {
             Changed::Recorded { .. }
             | Changed::Triaged(_)
             | Changed::Listed(_)
-            | Changed::Looked(_)
+            | Changed::Looked { .. }
             | Changed::Numbered { .. },
         ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
@@ -330,10 +346,15 @@ pub fn changed(
             }))
         }
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
-        Change::Look(project) => Ok(Changed::Looked(Box::new(queue::look(
-            writer.replay(),
-            &project,
-        )))),
+        Change::Look { project, list } => {
+            let list = list.then(|| {
+                queue::list(writer.replay(), &project, &at, &|hash| {
+                    body_text(platform, writer, hash)
+                })
+            });
+            let look = Box::new(queue::look(writer.replay(), &project));
+            Ok(Changed::Looked { look, list })
+        }
         Change::Numbers {
             project,
             since,
@@ -383,6 +404,13 @@ fn expired(event: &Value) -> String {
     }
 }
 
+fn body_text(platform: &dyn Platform, writer: &Writer, hash: &BodyHash) -> Option<String> {
+    bodies::read(platform, writer.home(), hash)
+        .ok()
+        .flatten()
+        .map(|body| String::from_utf8_lossy(&body).into_owned())
+}
+
 fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
     let replay = writer.replay();
     let proposals = replay.queue.proposals();
@@ -397,12 +425,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 .and_then(|proposal| {
                     texts
                         .entry(proposal.body.clone())
-                        .or_insert_with(|| {
-                            bodies::read(platform, writer.home(), &proposal.body)
-                                .ok()
-                                .flatten()
-                                .map(|body| String::from_utf8_lossy(&body).into_owned())
-                        })
+                        .or_insert_with(|| body_text(platform, writer, &proposal.body))
                         .as_deref()
                 })
                 .and_then(|body| findings::noted(body, &found.review, found.number));

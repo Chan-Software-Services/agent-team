@@ -429,7 +429,7 @@
         "$ref": "#/$defs/FindingsLookQuery"
       },
       "answer": {
-        "$ref": "#/$defs/QueueLook"
+        "$ref": "#/$defs/FindingsLookAnswer"
       }
     },
     "memory_collect": {
@@ -5886,10 +5886,30 @@
       "properties": {
         "project": {
           "type": "string"
+        },
+        "list": {
+          "type": "boolean"
         }
       },
       "required": [
         "project"
+      ]
+    },
+    "FindingsLookAnswer": {
+      "type": "object",
+      "properties": {
+        "look": {
+          "$ref": "#/$defs/QueueLook"
+        },
+        "list": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "look"
       ]
     },
     "MemoryCollectRequest": {

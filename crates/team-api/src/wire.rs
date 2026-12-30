@@ -1362,22 +1362,39 @@ pub struct FindingsListAnswer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsLookQuery {
     pub project: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub list: bool,
 }
 
 impl FindingsLookQuery {
     #[must_use]
     pub fn to_query(&self) -> String {
-        format!("?project={}", self.project)
+        let list = if self.list { "&list=true" } else { "" };
+        format!("?project={}{list}", self.project)
     }
 
     pub fn parse(query: Option<&str>) -> Result<FindingsLookQuery, String> {
-        match query.unwrap_or("").split_once('=') {
+        let refused = || "findings look takes a project= and list=true and no more".to_owned();
+        let asked = query.unwrap_or("");
+        let (asked, list) = match asked.strip_suffix("&list=true") {
+            Some(rest) => (rest, true),
+            None => (asked, false),
+        };
+        match asked.split_once('=') {
             Some(("project", name)) if valid_name(name) => Ok(FindingsLookQuery {
                 project: name.to_owned(),
+                list,
             }),
-            Some(_) | None => Err("findings look takes a project= and no more".to_owned()),
+            Some(_) | None => Err(refused()),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookAnswer {
+    pub look: QueueLook,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

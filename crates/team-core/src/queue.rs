@@ -682,7 +682,6 @@ impl Condition {
     }
 }
 
-#[must_use]
 fn awaited_task(after: &str) -> Option<String> {
     match Condition::of(after) {
         Condition::Merged(task) | Condition::Phase(task, _) => Some(task),
@@ -694,6 +693,7 @@ fn awaited_task(after: &str) -> Option<String> {
     }
 }
 
+#[must_use]
 pub fn after_form(text: &str) -> Option<String> {
     (Condition::of(text) == Condition::Malformed).then(|| {
         format!(

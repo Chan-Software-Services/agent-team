@@ -362,10 +362,7 @@ fn a_patterns_tasks_are_counted_once_within_28_days_and_from_its_last_search() {
     ledger.approve("proj-search-slow-t21", "2026-11-22T10:00:00Z");
     assert_eq!(
         counted(&ledger),
-        (
-            "T1,T2,T4".to_owned(),
-            "proj-search-slow-t21 standing".to_owned()
-        )
+        ("-".to_owned(), "proj-search-slow-t21 standing".to_owned())
     );
     ledger.drop_proposal("proj-search-slow-t21", "2026-11-22T11:00:00Z");
     assert_eq!(
@@ -394,7 +391,10 @@ fn a_patterns_tasks_are_counted_once_within_28_days_and_from_its_last_search() {
         ledger.approve(search, "2026-11-22T12:00:00Z");
         ledger.opened(task, "proj", "feature", "2026-11-22T13:00:00Z");
         ledger.take(search, task, "2026-11-22T13:00:00Z");
-        assert_eq!(counted(&ledger).1, format!("{search} standing {task}"));
+        assert_eq!(
+            counted(&ledger),
+            ("-".to_owned(), format!("{search} standing {task}"))
+        );
         if end == "merged" {
             ledger.merged(task, at);
         } else {
@@ -442,7 +442,7 @@ const LIST: &str = "# notes look list 2026-11-30T12:00:00Z
 # not merged yet: none
 # still open: T4
 # pattern\tdouble\tT8,T9\t-\tT9/2026-11-20T10:00:00Z/1\ttwice
-# pattern\tlate\tT7,T8,T9\tproj-search-late-t5 standing\tT9/2026-11-20T10:00:00Z/2\tlate
+# pattern\tlate\t-\tproj-search-late-t5 standing\tT9/2026-11-20T10:00:00Z/2\tlate
 # kept\tT6/2026-11-20T10:00:00Z/1\tproj-fix\t2\tkept
 # columns\tfinding\tshard\tscope\tdesign\tbody\ttext
 T1/2026-11-20T10:00:00Z/1\t1\tchange\t-\tproposals/a.md\tone
@@ -691,6 +691,18 @@ fn each_fault_of_a_cause_is_one_problem_line() {
 }
 
 #[test]
+fn a_row_with_a_fault_still_stands_for_its_note() {
+    let rows = [
+        patch(FIRST, "one", "-", "-").replace("bin/a:1 does it", " "),
+        dropped(SECOND, "repeat", &format!("{FIRST} says it")),
+        dropped(THIRD, "gone", "bin/a:2"),
+        dropped(FOURTH, "gone", "bin/a:2"),
+    ]
+    .concat();
+    assert_eq!(problems(LIST, &rows, CAUSE), ["rows.tsv:1: no reason"]);
+}
+
+#[test]
 fn a_cause_of_size_s_holds_ten_notes_and_no_more() {
     let findings: Vec<String> = (1..=11).map(|task| format!("T{task}/{REVIEW}/1")).collect();
     let mut list = LIST
@@ -793,7 +805,7 @@ fn a_search_that_stands_or_has_too_few_tasks_is_not_due() {
 #[test]
 fn of_the_due_patterns_with_a_patch_on_the_list_the_most_tasks_go_first() {
     let list = LIST.replace(
-        "# pattern\tlate\tT7,T8,T9\tproj-search-late-t5 standing",
+        "# pattern\tlate\t-\tproj-search-late-t5 standing",
         "# pattern\tlate\tT7,T8,T9\t-",
     );
     let both = [

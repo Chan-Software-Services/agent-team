@@ -1,5 +1,10 @@
+use std::path::Path;
+
 use jiff::Timestamp;
+use team_api::client::ClientError;
 use team_api::wire::QueueLook;
+use team_core::queue;
+use team_model::error::ItemReason;
 
 use crate::queue_audit::{opened, running};
 use crate::queue_list::Finding;
@@ -84,6 +89,43 @@ pub fn finding(reading: Option<Timestamp>, look: &QueueLook, now: Timestamp) -> 
         name: None,
         next: NEXT.to_owned(),
         text: format!("notes look due for {project} since {since}: {waiting} notes wait: {NEXT}"),
+    })
+}
+
+pub fn check(project: &str, directory: &Path) -> Result<(String, u8), ClientError> {
+    let read = |name: &str| {
+        let path = directory.join(name);
+        std::fs::read(&path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|error| {
+                ClientError::local(ItemReason::FindingsRefused(format!(
+                    "cannot read {}: {error}",
+                    path.display()
+                )))
+            })
+    };
+    let has_body = |cause: &str| {
+        directory
+            .join("causes")
+            .join(format!("{cause}.md"))
+            .is_file()
+    };
+    let checked = queue::check(
+        project,
+        &read("list.tsv")?,
+        &read("rows.tsv")?,
+        &read("causes.tsv")?,
+        &has_body,
+    );
+    Ok(match checked {
+        Ok(summary) => (summary, 0),
+        Err(problems) => (
+            problems
+                .iter()
+                .map(|problem| format!("{problem}\n"))
+                .collect(),
+            1,
+        ),
     })
 }
 

@@ -21,23 +21,23 @@ use crate::wire::{
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
-    ErrorEnvelope, FindingsListAnswer, FindingsLookQuery, FindingsNumbersAnswer,
-    FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer,
-    FindingsTriageRequest, FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery,
-    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer,
-    MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
-    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
-    OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
+    ErrorEnvelope, FindingsListAnswer, FindingsLookAnswer, FindingsLookQuery,
+    FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello, InboxAnswer,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
+    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
+    MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
     PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueLook,
-    QueueProposeRequest, QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob,
-    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
-    canonical_home, socket_path,
+    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
+    socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -441,7 +441,10 @@ impl Client {
         )
     }
 
-    pub fn findings_look(&self, query: &FindingsLookQuery) -> Result<QueueLook, ClientError> {
+    pub fn findings_look(
+        &self,
+        query: &FindingsLookQuery,
+    ) -> Result<FindingsLookAnswer, ClientError> {
         self.call_at(&Target::FindingsLook, &query.to_query(), None, QUEUE_WAIT)
     }
 

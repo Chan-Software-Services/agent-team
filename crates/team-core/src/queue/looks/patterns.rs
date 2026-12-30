@@ -89,7 +89,8 @@ pub(super) fn counts(review: &Ts, at: &Ts, search: &Search) -> bool {
     let (Some(reviewed), Some(now)) = (time(review), time(at)) else {
         return false;
     };
-    now.as_second().saturating_sub(reviewed.as_second()) <= COUNTED_DAYS * 86_400
+    !search.stands()
+        && now.as_second().saturating_sub(reviewed.as_second()) <= COUNTED_DAYS * 86_400
         && search
             .ended()
             .and_then(time)

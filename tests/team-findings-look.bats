@@ -2,7 +2,8 @@
 # team findings look: whether a notes look, a task of the path notes-look, is due for a project that
 # sets notes_look, from the held review notes, the looks the ledger holds and the weekly quota
 # reset, and the notes-look-due finding it gives team queue list --json, which team-sweep passes on
-# as the list gives it. crates/team-cli/src/notes_look.rs holds the due rule's cases.
+# as the list gives it. crates/team-cli/src/notes_look.rs holds the due rule's cases. Its --list and
+# --check are run here once, and crates/team-core/tests/notes_look.rs holds their cases.
 
 load helpers/common
 
@@ -92,6 +93,12 @@ look_held() {
   look_event "$2" "$reviewed" finding-recorded "$(jq -cn --arg finding "$2/$reviewed/1" --arg proposal "$proposal" \
     '{finding: $finding, proposal: $proposal, note: "change", design: false}')"
   look_closed "$2" "$reviewed"
+}
+
+# Stop the test's teamd and have no command start another: no_teamd
+no_teamd() {
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
 }
 
 # The findings of the list's answer that are a look's: due
@@ -188,13 +195,48 @@ due() {
   assert_contains "$output" 'notes-look-due'
   run_bin -0 team findings look --help=full
   assert_contains "$output" 'notes look open: T<n>, opened <ts>'
-  assert_contains "$output" 'Exits 0, 1 for a project'
-  assert_contains "$output" '75 when teamd does not answer'
+  assert_contains "$output" 'Exits 0; 1, without --check, for a project'
+  assert_contains "$output" '75, without --check, when teamd does not answer'
+  assert_contains "$output" '--check reads DIR alone, with no teamd'
+  assert_contains "$output" 'finding, fate, cause, pattern, ground and reason'
+}
+
+@test "team findings look --list prints the notes a look reads, and --check reads its files with no teamd" {
+  look_held proj T1 12
+  run_bin -0 --separate-stderr team findings look proj --list
+  local files=$BATS_TEST_TMPDIR/notes-look finding
+  mkdir -p "$files/causes"
+  printf '%s\n' "$output" >"$files/list.tsv"
+  assert_contains "$output" '# project proj'
+  assert_contains "$output" '# notes 1, shards 1'
+  finding=$(grep -v '^#' "$files/list.tsv" | cut -f1)
+  [[ $finding == T1/*/1 ]]
+  printf '%s\tpatch\tdoc-line\t-\t-\tit still stands\n' "$finding" >"$files/rows.tsv"
+  printf 'doc-line\tS\tsmall\t3\t-\tfix the line\n' >"$files/causes.tsv"
+  printf 'Fix the line.\n' >"$files/causes/doc-line.md"
+
+  # A builder, which may keep no finding, reads the list, checks the files and counts.
+  refuses_workers "keeps no findings" "$REPO_ROOT/bin/team" findings triage "$finding" drop
+  local call
+  for call in 'look proj' 'look proj --list' "look proj --check $files" 'numbers proj --since 2026-10-01T00:00:00Z'; do
+    # shellcheck disable=SC2086 # the words of one call
+    AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T7 run -0 as_launch c0000007 "$REPO_ROOT/bin/team" findings $call
+  done
+
+  no_teamd
+  run_bin -0 --separate-stderr team findings look proj --check "$files"
+  assert_equal "$output" "1 notes: 1 into 1 causes, 0 dropped
+dropped: 0 gone, 0 no effect now, 0 repeats, 0 harmless wording
+0 faults a user would hit that no reviewer had marked
+search: none"
+  : >"$files/rows.tsv"
+  run_bin -1 --separate-stderr team findings look proj --check "$files"
+  assert_contains "$output" "$finding: on the list, with no row"
+  assert_contains "$output" "causes.tsv:1: no note's cause is doc-line"
 }
 
 @test "team findings look exits 75 when teamd does not answer" {
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
-  teamd_test_stop
+  no_teamd
   run_bin -75 --separate-stderr team findings look proj
   assert_equal "$output" ''
 }

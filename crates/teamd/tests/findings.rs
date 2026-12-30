@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
-    FindingsFate, FindingsListAnswer, FindingsNumbersQuery, FindingsRecordRequest,
-    FindingsTriageRequest,
+    FindingsFate, FindingsListAnswer, FindingsLookQuery, FindingsNumbersQuery,
+    FindingsRecordRequest, FindingsTriageRequest,
 };
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::bodies::STORE;
@@ -305,6 +305,44 @@ fn a_notes_look_projects_review_stores_two_bodies_and_lists_the_users_mark() {
 }
 
 #[test]
+fn the_look_answers_a_list_to_read_only_when_it_is_asked_for_one() {
+    let marked = json!({"ts": AT, "task": "T7", "event": "review", "verdict": "pass",
+        "head": HEAD, "change": [3, 5]});
+    let closed = json!({"ts": AT, "task": "T7", "event": "closed", "worktree": "/w/T7"});
+    let home = Home::new(&[opened("T7", "looked"), marked, closed]).held();
+    common::write_registry(&home.records(), &[("looked", "notes_look = true\n")]);
+    let served = home.serve();
+    served
+        .client
+        .findings_record(&recording("T7", "looked"))
+        .expect("recorded");
+    let asked = |list| {
+        served
+            .client
+            .findings_look(&FindingsLookQuery {
+                project: "looked".to_owned(),
+                list,
+            })
+            .expect("the answer")
+    };
+
+    assert_eq!(asked(false).list, None);
+    let answer = asked(true);
+    assert_eq!(answer.look.project, "looked");
+    assert_eq!(answer.look.waiting, 2);
+    let list = answer.list.expect("the list");
+    assert!(list.starts_with("# notes look list "), "{list}");
+    assert!(
+        list.contains("\n# project looked\n") && list.contains("\n# notes 2, shards 1\n"),
+        "{list}"
+    );
+    assert!(
+        list.contains(&format!("T7/{AT}/3\t")) && list.contains("note: the first."),
+        "{list}"
+    );
+}
+
+#[test]
 fn triage_gives_a_finding_its_fate_once_and_the_list_shows_it() {
     let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]).held();
     let served = home.serve();
@@ -521,7 +559,7 @@ fn expire(local: &Local, writer: &mut Writer, clock: &FakeClock) -> Vec<String> 
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
-        | Changed::Looked(_)
+        | Changed::Looked { .. }
         | Changed::Numbered { .. } => {
             panic!("another answer")
         }

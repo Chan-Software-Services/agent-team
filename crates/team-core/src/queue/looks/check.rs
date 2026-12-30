@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use team_model::event::FindingFate;
 use team_model::ids::{FindingId, TaskId, Ts, slug};
 
 use super::super::awaited_task;
@@ -12,8 +13,6 @@ use super::patterns::{DUE_TASKS, SEARCH_CAUSE, Search, counts};
 pub const SMALL_CAUSE_NOTES: usize = 10;
 
 const NONE: &str = "-";
-const PATCH: &str = "patch";
-const DROP: &str = "drop";
 const USER: &str = "user";
 const REPEAT: &str = "repeat";
 const GROUNDS: [&str; 4] = ["gone", "no-effect", REPEAT, "harmless"];
@@ -85,6 +84,8 @@ fn named(tasks: &[TaskId], by: &str) -> String {
         .collect::<Vec<_>>()
         .join(by)
 }
+
+impl std::error::Error for LookProblem {}
 
 impl fmt::Display for LookProblem {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -216,21 +217,22 @@ impl Row<'_> {
     }
 }
 
-fn row<'text>(line: usize, text: &'text str) -> Result<Row<'text>, Vec<RowFault>> {
+fn row<'text>(line: usize, text: &'text str) -> (Option<Row<'text>>, Vec<RowFault>) {
     let cells: Vec<&str> = text.split('\t').collect();
     let [finding, fate, cause, pattern, ground, reason] = cells.as_slice() else {
-        return Err(vec![RowFault::Shape]);
+        return (None, vec![RowFault::Shape]);
     };
-    let finding =
-        FindingId::new(*finding).map_err(|_| vec![RowFault::Finding((*finding).to_owned())])?;
+    let Ok(finding) = FindingId::new(*finding) else {
+        return (None, vec![RowFault::Finding((*finding).to_owned())]);
+    };
     let mut faults = Vec::new();
-    let patch = match *fate {
-        PATCH => Some(true),
-        DROP => Some(false),
-        _ => {
-            faults.push(RowFault::Fate((*fate).to_owned()));
-            None
-        }
+    let patch = if *fate == FindingFate::Patch.as_str() {
+        Some(true)
+    } else if *fate == FindingFate::Drop.as_str() {
+        Some(false)
+    } else {
+        faults.push(RowFault::Fate((*fate).to_owned()));
+        None
     };
     if let Some(patch) = patch {
         let fits = |value: &str| {
@@ -256,19 +258,16 @@ fn row<'text>(line: usize, text: &'text str) -> Result<Row<'text>, Vec<RowFault>
     } else if patch == Some(false) && !holds_reference(reason) {
         faults.push(RowFault::NoReference);
     }
-    if faults.is_empty() {
-        let given = |value: &'text str| (value != NONE).then_some(value);
-        Ok(Row {
-            line,
-            finding,
-            cause: given(cause),
-            pattern: given(pattern),
-            ground,
-            reason,
-        })
-    } else {
-        Err(faults)
-    }
+    let given = |value: &'text str| (value != NONE && patch != Some(false)).then_some(value);
+    let row = Row {
+        line,
+        finding,
+        cause: given(cause),
+        pattern: given(pattern),
+        ground,
+        reason,
+    };
+    (Some(row), faults)
 }
 
 struct Rows<'text> {
@@ -297,10 +296,9 @@ fn rows<'text>(list: &Read, text: &'text str) -> Rows<'text> {
                 continue;
             }
         }
-        match row(line, text) {
-            Ok(row) => rows.push(row),
-            Err(faults) => faults.into_iter().for_each(fault),
-        }
+        let (row, faults) = row(line, text);
+        rows.extend(row);
+        faults.into_iter().for_each(fault);
     }
     problems.extend(
         list.findings
@@ -440,7 +438,7 @@ fn causes(
     problems.extend(
         rows.iter()
             .filter_map(|row| Some((row.line, row.cause?)))
-            .filter(|(_, cause)| !known.contains(cause))
+            .filter(|(_, cause)| slug(cause) && !known.contains(cause))
             .map(|(line, cause)| LookProblem::Row {
                 line,
                 fault: RowFault::NoCause(cause.to_owned()),
@@ -481,7 +479,7 @@ fn competing<'text>(list: &Read, rows: &[Row<'text>]) -> Vec<Due<'text>> {
             );
             tasks.sort_by_key(|task| (task.as_str().len(), task.clone()));
             tasks.dedup();
-            (tasks.len() >= DUE_TASKS && !search.stands()).then_some(Due { pattern, tasks })
+            (tasks.len() >= DUE_TASKS).then_some(Due { pattern, tasks })
         })
         .collect();
     due.sort_by_key(|due| std::cmp::Reverse(due.tasks.len()));

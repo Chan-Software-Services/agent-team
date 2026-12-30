@@ -151,7 +151,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
-    - `src/notes_look.rs`: the notes look's due rule: `team findings look`'s line and the look's finding in `team queue list`.
+    - `src/notes_look.rs`: the notes look's due rule, `team findings look`'s line and the look's finding in `team queue list`, and `--check`'s reading of a look's files.
     - `src/preference.rs`: `team preference`: `list`, which reads the team home's `preferences.md` with no `teamd` unless `--proposed` or `--json` asks it, and `propose` and `settle` as the API's `preference_*` verbs.
     - `src/project.rs`: `team project`, the registry read and checked.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
@@ -176,6 +176,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/audits.rs`: the queue audits: the newest whose planner reported `done` and which is closed or waits on Daniel, and each open one, with its stage and worktree.
     - `src/queue/looks.rs`: what the queue says of a project's notes look: its last and open looks and the waiting notes that can be read.
+    - `src/queue/looks/check.rs`: the check of a look's rows and causes and its counts.
+    - `src/queue/looks/list.rs`: the list a notes look reads: its comment lines, its rows and their shards.
+    - `src/queue/looks/patterns.rs`: the tasks that count towards a pattern's search, and the search that ends one count.
     - `src/queue/rows.rs`: an audit's list and rows: the verdicts, the shards, the check of the rows and its counts.
     - `src/queue/rows/evidence.rs`: the references an evidence text holds, by their form: a task, a hand-off, a PR, a commit, a line of a file, a URL, a UTC time or an item.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.

@@ -73,8 +73,8 @@ pub enum Command {
         json: bool,
     },
     #[command(
-        about = "Say whether a project's weekly notes look is due",
-        after_long_help = "Reads teamd's findings_look answer for the project, which sets notes_look and not design_watch, and the reset of the weekly quota from team-quota status --json.\nA note waits while it is pending in a review-notes proposal of the project that is still proposed, once its task has merged later than its review or has closed.\nPrints one line, the first that holds:\n\"notes look open: T<n>, opened <ts>\", while a task of the path notes-look is open in the project and does not wait on Daniel;\n\"notes look due since <since>: <n> notes wait (last look T<m>, opened <ts>)\", or \"(no look yet)\", when a waiting note's review and the last look's opening are both older than the last weekly reset, or with no reading of the reset when 7 days have passed since the later of the two, the oldest waiting note's review standing for the first;\n\"notes look not due: no note waits\";\n\"notes look not due: <n> notes wait, the oldest from <ts>; the next look after the reset at <next>\", or \"the next from <next> (no quota reading)\".\nThe last look is the one opened last that is still open or whose planner reported done.\nWrites nothing.\nExits 0, 1 for a project the registry does not hold, one that does not set notes_look or one that sets design_watch beside it, naming it, 2 a malformed command line, 75 when teamd does not answer."
+        about = "Say whether a project's weekly notes look is due, list what it reads or check its files",
+        after_long_help = "Without an option, reads teamd's findings_look answer for the project, which sets notes_look and not design_watch, and the reset of the weekly quota from team-quota status --json.\nA note waits while it is pending in a review-notes proposal of the project that is still proposed, once its task has merged later than its review or has closed.\nPrints one line, the first that holds:\n\"notes look open: T<n>, opened <ts>\", while a task of the path notes-look is open in the project and does not wait on Daniel;\n\"notes look due since <since>: <n> notes wait (last look T<m>, opened <ts>)\", or \"(no look yet)\", when a waiting note's review and the last look's opening are both older than the last weekly reset, or with no reading of the reset when 7 days have passed since the later of the two, the oldest waiting note's review standing for the first;\n\"notes look not due: no note waits\";\n\"notes look not due: <n> notes wait, the oldest from <ts>; the next look after the reset at <next>\", or \"the next from <next> (no quota reading)\".\nThe last look is the one opened last that is still open or whose planner reported done.\n\n--list prints what a look reads, from teamd's answer alone: comment lines, then one tab-separated row for each waiting note, ordered by task, review time and note number.\nThe comment lines are \"# notes look list <ts>\"; \"# project <name>\"; \"# first look T<n>, opened <ts>\" and \"# earlier look ...\", the one opened last, each none before there is one; \"# notes <n>, shards <k>\"; \"# expired unread since then: <findings>\", since the earlier look, or within 14 days with none; \"# not merged yet: <findings>\", notes a later look reads; and \"# still open: <tasks>\", the listed notes' tasks that have not ended.\nThen a tab-separated \"# pattern\" line for each known pattern: its slug; the tasks that count towards a search now, or -; its last search, \"<proposal> standing\" or \"<proposal> ended <ts>\", each with its task when it has one, or -; its newest finding; and that note's first line.\nThen a tab-separated \"# kept\" line for each note of the project kept for a task, patch or design, whose proposal still stands in the queue or is being built: the finding, its proposal, the proposal's priority and the note's first line.\n\"# columns\" names the columns of a row: finding, shard (from 1, at most 25 notes each), scope (change or before), design (yes or -), body (the proposal's body, proposals/<hash>.md in the team home, or - with no proposal) and text (the note's first line, or - when the body cannot be read).\nA pattern's tasks are the distinct tasks whose notes carry it, reviewed within the last 28 days and after its last search ended. None count while a search stands, and 3 make a search due.\n\n--check reads DIR alone, with no teamd and no registry: list.tsv, the list as --list printed it; rows.tsv, one line for each note of the list; causes.tsv, one line for each cause; and causes/<cause>.md, its body: what the cause is, what must hold once it is fixed and how a builder shows it. A line of rows.tsv or causes.tsv that is blank or starts with # is skipped.\nrows.tsv is finding, fate, cause, pattern, ground and reason, tab-separated. The fate is patch or drop. The cause is a slug for a patch, of lower-case letters, digits and hyphens, and - for a drop. The pattern is the slug of the kind of code or test problem a patch is about, or -, and - for a drop. The reason says why.\nThe ground of a patch is user for a fault a user would hit that no reviewer had marked, which takes no pattern and no search's cause, and else -. The ground of a drop is gone (the fault is gone or already fixed), no-effect (a change would have no effect now), repeat (another note says it) or harmless (wording that misleads nobody), and its reason names something a reader can open: a task or hand-off id, a commit, a pull request, a time, a file and line or a URL. A repeat's reason names first the finding that stays, a patch of these rows or one on a # kept line. A user fault is dropped on repeat alone, and only when the finding that stays is a user patch of these rows or a # kept one at priority 2, which --check does not check: it cannot tell which drop is such a fault.\ncauses.tsv is cause, size, path, priority, after and summary, tab-separated. The size is S, for at most 10 notes, or M, and M for a search. The path is bug for a cause with a user fault, else feature for M or a search, else small. The priority is 2 with a user fault, else 3. The after is -, \"T<n> merged\" or \"T<n> phase <k> merged\", on a task of # still open. The summary is one line. The cause rest gathers notes that share nothing.\nA pattern is due when the tasks on its # pattern line and those of these rows come to 3 by the rule above. Only a pattern with a row here competes. The one with the most tasks, then the first by slug, must have its rows in the cause search-<pattern>.\nPrints \"<n> notes: <p> into <c> causes, <d> dropped\", \"dropped: <a> gone, <b> no effect now, <r> repeats, <h> harmless wording\", \"<u> faults a user would hit that no reviewer had marked\", \"search: <pattern> (<tasks>)\" or \"search: none\", and \"also due: <patterns>\" for the other due ones; or one line for each problem found.\n\nWrites nothing.\nExits 0; 1, without --check, for a project the registry does not hold, one that does not set notes_look or one that sets design_watch beside it, naming it; 1 with --check for a problem found or a file it cannot read; 2 a malformed command line; 75, without --check, when teamd does not answer."
     )]
     Look {
         #[arg(
@@ -82,6 +82,18 @@ pub enum Command {
             help = "A project of the registry that sets notes_look"
         )]
         project: String,
+        #[arg(
+            long,
+            help = "Print every waiting note with the known patterns, for a look to read"
+        )]
+        list: bool,
+        #[arg(
+            long,
+            value_name = "DIR",
+            conflicts_with = "list",
+            help = "Check a look's files in DIR: list.tsv, rows.tsv, causes.tsv and causes/"
+        )]
+        check: Option<PathBuf>,
     },
 }
 
@@ -89,7 +101,7 @@ pub enum Command {
 pub enum Fate {
     #[command(
         about = "Keep it as a patch, in a proposal",
-        after_long_help = "Sends the findings_triage verb to teamd."
+        after_long_help = "Sends the findings_triage verb to teamd.\n--pattern names the kind of code or test problem the patch is about, a slug of lower-case letters, digits and hyphens that starts with a letter or a digit; any other value is refused."
     )]
     Patch {
         #[arg(value_name = "PROPOSAL", value_parser = proposal, help = "The proposal that carries it")]
@@ -128,7 +140,8 @@ fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
     Client::connect(&platform.runtime_dir(), &platform.team_home()?)
 }
 
-pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientError> {
+pub fn run(platform: &dyn Platform, command: Command) -> Result<(String, u8), ClientError> {
+    let done = |text| (text, 0);
     match command {
         Command::Record {
             task,
@@ -146,11 +159,13 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 home: std::env::var("HOME").ok().filter(|home| !home.is_empty()),
             };
             let answer = client(platform)?.findings_record(&request)?;
-            Ok(answer
-                .lines
-                .iter()
-                .map(|line| format!("{line}\n"))
-                .collect())
+            Ok(done(
+                answer
+                    .lines
+                    .iter()
+                    .map(|line| format!("{line}\n"))
+                    .collect(),
+            ))
         }
         Command::Triage { finding, fate } => {
             let (fate, proposal, pattern) = match fate {
@@ -164,10 +179,10 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 proposal: proposal.map(|proposal| proposal.to_string()),
                 pattern,
             };
-            Ok(format!(
+            Ok(done(format!(
                 "{}\n",
                 client(platform)?.findings_triage(&request)?.line
-            ))
+            )))
         }
         Command::Numbers {
             project,
@@ -183,18 +198,29 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
             };
             let answer = client(platform)?.findings_numbers(&query)?;
             if json {
-                return printed(&answer);
+                return printed(&answer).map(done);
             }
-            Ok(numbers(&answer))
+            Ok(done(numbers(&answer)))
         }
-        Command::Look { project } => {
+        Command::Look {
+            project,
+            list,
+            check,
+        } => {
             named(&project)?;
-            let look = client(platform)?.findings_look(&FindingsLookQuery { project })?;
-            let reading = queue_review::reading(platform, &bin());
-            Ok(format!(
-                "{}\n",
-                notes_look::line(reading, &look, jiff::Timestamp::now())
-            ))
+            if let Some(directory) = check {
+                return notes_look::check(&project, &directory);
+            }
+            let query = FindingsLookQuery { project, list };
+            let answer = client(platform)?.findings_look(&query)?;
+            Ok(done(match answer.list {
+                Some(list) => list,
+                None => {
+                    let reading = queue_review::reading(platform, &bin());
+                    let now = jiff::Timestamp::now();
+                    format!("{}\n", notes_look::line(reading, &answer.look, now))
+                }
+            }))
         }
         Command::List { pending, json } => {
             let mut answer = client(platform)?.findings_list()?;
@@ -202,9 +228,9 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                 answer.findings.retain(|found| found.state == "pending");
             }
             if json {
-                return printed(&answer);
+                return printed(&answer).map(done);
             }
-            Ok(shown(&answer, pending))
+            Ok(done(shown(&answer, pending)))
         }
     }
 }

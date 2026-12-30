@@ -1465,8 +1465,8 @@ fn run(
         }
         Group::Findings(command) => {
             let platform = platform(os)?;
-            let text = findings::run(platform.as_ref(), command)?;
-            write_out(out, &text)
+            let (text, code) = findings::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Consult(command) => {
             let platform = platform(os)?;

@@ -13,7 +13,7 @@ use crate::wire::{
     ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
-    EventsQuery, FindingsListAnswer, FindingsLookQuery, FindingsNumbersAnswer,
+    EventsQuery, FindingsListAnswer, FindingsLookAnswer, FindingsLookQuery, FindingsNumbersAnswer,
     FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer,
     FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
     LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
@@ -25,7 +25,7 @@ use crate::wire::{
     OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest,
     PreferenceListAnswer, PreferenceProposeAnswer, PreferenceProposeRequest,
     PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest, QueueAnswer,
-    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueLook, QueueProposeRequest,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
     ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
     UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
@@ -252,7 +252,7 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         ),
         Verb::FindingsLook => (
             Some(generator.subschema_for::<FindingsLookQuery>().to_value()),
-            Some(generator.subschema_for::<QueueLook>().to_value()),
+            Some(generator.subschema_for::<FindingsLookAnswer>().to_value()),
         ),
         Verb::ConsultRecord => (
             Some(generator.subschema_for::<ConsultRecordRequest>().to_value()),

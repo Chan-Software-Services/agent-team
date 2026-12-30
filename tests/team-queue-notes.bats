@@ -298,9 +298,9 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   run_bin -2 team findings triage "T7/$at/5" design proj-t7-review-notes --pattern lost-wake
   assert_equal "$(records_state)" "$state"
   run_bin -0 team findings list
-  assert_line --index 0 "T7/$at/3 kept as patch (change) in proj-t7-review-notes, pattern lost-wake: **note**, scope \`change\`: \`bin/a:1\`, the first line of three."
+  assert_equal "${lines[0]}" "T7/$at/3 kept as patch (change) in proj-t7-review-notes, pattern lost-wake: **note**, scope \`change\`: \`bin/a:1\`, the first line of three."
   run_bin -0 team findings list --json
-  assert_equal "$(jq -r 'map(.pattern // "-") | join(" ")' <<<"$output")" "lost-wake -"
+  assert_equal "$(jq -r '.findings | map(.pattern // "-") | join(" ")' <<<"$output")" "lost-wake -"
 }
 
 @test "record refuses a review the ledger does not hold, an unknown project and a task never opened, writing nothing" {
