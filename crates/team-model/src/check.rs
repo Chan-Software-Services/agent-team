@@ -14,6 +14,14 @@ pub trait Tree {
     fn files(&self) -> Vec<String>;
     fn text(&self, path: &str) -> Option<String>;
     fn has_symbol(&self, path: &str, symbol: &str) -> bool;
+
+    fn bytes(&self, path: &str) -> Option<Vec<u8>> {
+        self.text(path).map(String::into_bytes)
+    }
+
+    fn irregular(&self, _path: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,6 +285,7 @@ pub fn problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
     problems.extend(doc::problems(rules, tree));
     problems.extend(tables::problems(rules, tree));
     problems.extend(toolkits::problems(rules, tree));
+    problems.extend(crate::guide::kept_problems(rules, tree));
     problems
 }
 

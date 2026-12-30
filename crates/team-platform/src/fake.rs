@@ -1,10 +1,13 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::mem;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -171,6 +174,34 @@ impl FakeService {
     }
 }
 
+#[derive(Debug)]
+struct Hold {
+    path: PathBuf,
+    arrived: Sender<()>,
+    released: Receiver<()>,
+}
+
+#[derive(Debug)]
+pub struct HeldReplace {
+    arrived: Receiver<()>,
+    reached: Cell<bool>,
+    release: Sender<()>,
+}
+
+impl HeldReplace {
+    #[must_use]
+    pub fn reached(&self, limit: Duration) -> bool {
+        if !self.reached.get() {
+            self.reached.set(self.arrived.recv_timeout(limit).is_ok());
+        }
+        self.reached.get()
+    }
+
+    pub fn release(self) {
+        drop(self.release);
+    }
+}
+
 #[derive(Debug, Default)]
 struct Tables {
     services: BTreeMap<String, FakeService>,
@@ -190,6 +221,9 @@ struct Tables {
     waits_fail: bool,
     failing_read: Option<PathBuf>,
     failing_append: Option<PathBuf>,
+    failing_remove: Option<PathBuf>,
+    held_replace: Option<Hold>,
+    children_environment: Option<Vec<(OsString, OsString)>>,
     keep_running_on_stop: bool,
     drain_stops: bool,
     draining: BTreeMap<String, bool>,
@@ -293,6 +327,10 @@ impl FakePlatform {
         self.tables().scripted.insert(program.to_path_buf(), code);
     }
 
+    pub fn give_children(&self, environment: Vec<(OsString, OsString)>) {
+        self.tables().children_environment = Some(environment);
+    }
+
     pub fn set_peer(&self, peer: Option<Peer>) {
         self.tables().peer = peer;
     }
@@ -339,6 +377,22 @@ impl FakePlatform {
 
     pub fn fail_next_read(&self, path: &Path) {
         self.tables().failing_read = Some(path.to_path_buf());
+    }
+
+    #[must_use]
+    pub fn hold_next_replace(&self, path: &Path) -> HeldReplace {
+        let (arrived, arrival) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        self.tables().held_replace = Some(Hold {
+            path: path.to_path_buf(),
+            arrived,
+            released,
+        });
+        HeldReplace {
+            arrived: arrival,
+            reached: Cell::new(false),
+            release,
+        }
     }
 
     pub fn fail_next_append(&self, path: &Path) {
@@ -404,6 +458,10 @@ impl FakePlatform {
 
     pub fn set_capabilities(&self, capabilities: Capabilities) {
         self.tables().capabilities = Some(capabilities);
+    }
+
+    pub fn fail_next_remove(&self, path: &Path) {
+        self.tables().failing_remove = Some(path.to_path_buf());
     }
 
     pub fn socket_pair(&self) -> io::Result<(UnixStream, UnixStream)> {
@@ -600,6 +658,14 @@ impl Platform for FakePlatform {
             bytes: bytes.to_vec(),
         });
         self.inside(path)?;
+        let held = self
+            .tables()
+            .held_replace
+            .take_if(|held| held.path.as_path() == path);
+        if let Some(held) = held {
+            let _ = held.arrived.send(());
+            let _ = held.released.recv();
+        }
         replace(path, bytes, None)
     }
 
@@ -643,6 +709,14 @@ impl Platform for FakePlatform {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
+        let failing = self
+            .tables()
+            .failing_remove
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this removal");
+            return Err(unavailable(FileAction::Remove, path, &error));
+        }
         files::remove(path)
     }
 
@@ -886,7 +960,13 @@ impl Platform for FakePlatform {
                 tables.next_pid += 1;
                 Child::exited(pid, ExitStatus::from_raw(code << 8))
             }
-            None => process::spawn_alone(spec)?,
+            None => {
+                let given = self.tables().children_environment.clone();
+                match given {
+                    Some(environment) => process::spawn_alone_seeing(spec, &environment)?,
+                    None => process::spawn_alone(spec)?,
+                }
+            }
         };
         self.tables().processes.push((child.id(), spec.clone()));
         Ok(child)

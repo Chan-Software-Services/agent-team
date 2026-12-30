@@ -17,7 +17,7 @@ This SOP says what the file holds, how a launch reads it, what each launch logs,
   ```
   The last three lines are examples; the file ships as `tests/fixtures/models.toml`, its header comment and the one `default` line, Opus at `high`, today's choice for every session.
 - A key is a category, then optionally ` project=<registry name>` and then ` path=<path>`, in that order, with single spaces between.
-  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `memory-review`, `topic` or `optimize`.
+  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `memory-review`, `queue-audit`, `topic` or `optimize`.
   A project is a name `team project --list` gives.
 - The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team models --check` refuses as "quote the key".
 - A value's fields are each optional, and a line names at least one:
@@ -40,8 +40,9 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `planner.feature`, `planner.research`, `planner.interview`, `planner.walk` | the templates `planner-feature`, `planner-research`, `planner-interview`, `planner-walk` |
 | `planner.retro` | the template `retro` |
 | `planner.architecture` | the template `architecture` |
+| `planner.queue-audit` | the template `queue-audit` |
 | `planner.load-check` | a planner of T0, the load check |
-| `builder` | a builder whose brief has no template |
+| `builder` | the template `guide`, and a builder whose brief has no template |
 | `builder.ticket`, `builder.deliver`, `builder.fix`, `builder.round`, `builder.merge-base` | the templates `builder-ticket`, `builder-deliver`, `builder-fix`, `builder-round`, `builder-merge-base` |
 | `builder.load-check` | a builder of T0 |
 | `reviewer` | a reviewer whose brief has no template |

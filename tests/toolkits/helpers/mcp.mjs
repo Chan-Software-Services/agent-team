@@ -31,9 +31,19 @@ import { fileURLToPath } from "node:url";
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const stubDir = dirname(fileURLToPath(import.meta.url));
 
-// Every directory a test makes lives under one root per test file, removed when it exits.
+// Every directory a test makes lives under one root per test file, removed when it exits and on
+// TERM, INT and HUP, which would end node without its exit event, before the same signal ends it.
+// What a KILL leaves, the janitor's sweep removes (bin/lib/tmp-leftovers).
 const tempRoot = mkdtempSync(join(tmpdir(), "toolkit-test-"));
-process.on("exit", () => rmSync(tempRoot, { recursive: true, force: true }));
+// Retried, since a child the same signal ends may still be writing here.
+const removeTempRoot = () => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 });
+process.on("exit", removeTempRoot);
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.once(signal, () => {
+    removeTempRoot();
+    process.kill(process.pid, signal);
+  });
+}
 export const tempDir = (prefix) => mkdtempSync(join(tempRoot, `${prefix}-`));
 const emptySystemRoot = tempDir("system");
 

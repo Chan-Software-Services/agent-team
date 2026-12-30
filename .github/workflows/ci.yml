@@ -49,7 +49,7 @@
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, or from 1 for a picked list (plan --files), whose largest ends within 30 minutes by
 # seconds at the speed of the median runner of the run that wrote them (tests/shards update), so
-# a runner 1.67 times as slow as that reaches the shard job's 50 minutes; a shard still over at 8 is
+# a runner 3.00 times as slow as that reaches the shard job's 90 minutes; a shard still over at 8 is
 # a warning annotation. future-clock's count is planned the same way over its touched files alone
 # (tests/shards plan --files), from 1.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
@@ -57,9 +57,10 @@
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
 # itself retries a transient failure (curl --retry), as do tools.lock's commands for a release tool,
 # by which the rust job installs comment-check, and for the download tools.
-# Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
-# long before GitHub's 6-hour default; each that runs tests/run bats has one above its file limit
-# (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.
+# Each job has a time limit (timeout-minutes), about twice its longest recent run (5 or 10
+# minutes for a job of seconds), so a hang ends long before GitHub's 6-hour default; each that runs
+# tests/run bats has one above its file limit (TESTS_FILE_MINUTES), so tests/run names a hung file
+# before the job is stopped.
 # Every job of this workflow runs on Linux, so no required check waits on GitHub's macOS runners;
 # the one macOS job a PR or a trial commit runs, rust-macos in rust-macos.yml, which runs on Linux
 # instead for a change known to reach no Rust path, is required by nothing. The
@@ -114,7 +115,7 @@ jobs:
   # names none (the header's first lines).
   shellcheck:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -264,7 +265,7 @@ jobs:
   # tests/repo.bats to check.
   test-shards:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
     needs: shard-plan
     strategy:
       fail-fast: false
@@ -336,7 +337,7 @@ jobs:
   # each the touched files tests/shards gives it, and its limit is the shards'.
   future-clock:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
     needs: shard-plan
     strategy:
       fail-fast: false
@@ -420,9 +421,9 @@ jobs:
   # (tests/ci-base) it runs the toolkit tests the change can affect: every one when a toolkit
   # path changed, and all but the inward ones for any other change (tests/run toolkits --changed).
   # With none it runs every one. Its set-up steps run on every event, but for the two that save a
-  # cache, which skip a trial commit. Its limit, twice its
-  # longest healthy run (35.0 minutes on 2026-12-26, every step passed, then cancelled at the limit
-  # of that day), also holds a run whose first two fetches of the browsers' system libraries ran out
+  # cache, which skip a trial commit. Its limit, set at twice
+  # a healthy run of 35.0 minutes on 2026-12-26 (every step passed, then cancelled at the limit of
+  # that day), also holds a run whose first two fetches of the browsers' system libraries ran out
   # their limits (tests/playwright-deps).
   toolkits:
     runs-on: ubuntu-24.04
@@ -811,6 +812,9 @@ jobs:
   # node_modules/ path in its files; and what it takes away: no script the base's hooks run.
   # On a merge queue's trial commit, what it changes in the commit the queue built it on.
   # By hand, what the ref changes since origin/dev.
+  # On a pull request the two scans' range starts at its base.sha, which can lag the base the merge
+  # commit was built on: that range ends at the PR's head, so an older start only widens what they
+  # read.
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

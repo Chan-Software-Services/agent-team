@@ -17,6 +17,17 @@ teardown() {
   teamd_test_stop
 }
 
+# brought_then_launched <the task branch's tip before the fill>: the fill brought it for phase 2 to
+# origin's main, then launched the phase's first ticket.
+brought_then_launched() {
+  local tip
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  assert_equal "$(head -n 1 <<<"$output")" \
+    "brought phase 2's task branch to origin/main: feat/T7-toil ${1:0:8}..${tip:0:8} in $wt"
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  assert_equal "$(task_tip)" "$tip"
+}
+
 # --fill: a phase's ready tickets launched up to its cap, each in a ticket worktree of its own
 # (team-open --task T7 --ticket NN) at a cap above 1, in the task worktree at cap 1.
 
@@ -156,7 +167,7 @@ launched T7-builder-02 c0000001
 worktree $HOME/slots/proj/3 for ticket 03
 brief $TEAM_HOME/tasks/T7/brief-build-03.md"
   assert_contains "$stderr" "team-worker: no room for session:builder"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03; run team-next T7 --fill to try again"
   assert_equal "$(fill_launches | jq -r .ticket)" "02"
   [[ -d $HOME/slots/proj/3/.scratch/task ]]
 
@@ -253,6 +264,111 @@ two_phases() {
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
 }
 
+# late_ticket: two_phases with ticket 03 in phase 1 too, its commit (late) on the task branch.
+late_ticket() {
+  two_phases
+  ticket 03-third "Blocked by: 01" "Phase: 1"
+  late=$(commit three.txt "feat: ticket 03")
+}
+
+# merged_then_done <merged head> <ticket 03's commits as JSON>: phase 1's merge of that head, then
+# 03 marked done, after it.
+merged_then_done() {
+  event merged "$(jq -cn --arg url "$url" --arg h "$1" '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge",
+    project: "proj", phases_left: [1, 2]}')"
+  event ticket-done "$(jq -cn --argjson c "$2" '{ticket: "03", commits: $c, ts: "2026-11-01T10:02:00Z"}')"
+}
+
+# into_main <commit>: origin's main takes it with a merge commit.
+into_main() {
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #9 from owner/feat/T7-toil" "$1"
+  git -C "${primary:?}" push -q origin main
+}
+
+# late_held: the refusal of phase 2 over ticket 03, done after the merge with work nothing shows in
+# it.
+late_held() {
+  echo "phase 2 waits: phase 1 has not merged whole in proj: ticket 03 was marked done at 2026-11-01T10:02:00Z, after the merge at 2026-11-01T10:00:00Z, and git shows its commit neither in that merge nor in origin/main as last fetched, so the phase holds the branch until a PR with that work merges, or ticket-done 03 is logged again with a commit the merge holds; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+}
+
+@test "cap 1's --fill counts a ticket marked done after its phase's merge as merged when the merge holds its commit" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" "[\"$late\"]"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
+}
+
+@test "cap 1's --fill counts a late ticket whose commit only the merged head holds, as after a squash merge" {
+  local late base
+  late_ticket
+  git -C "${primary:?}" merge -q --squash "$late"
+  git -C "${primary:?}" commit -q -m "feat: phase 1 (#9)"
+  git -C "${primary:?}" push -q origin main
+  base=$(git -C "${primary:?}" rev-parse HEAD)
+  merged_then_done "$late" "[\"$late\"]"
+  refused "phase 2 starts after a merged part, but feat/T7-toil at ${late:0:8} holds commits origin/main at ${base:0:8} does not, so it is not brought to origin/main and no ticket of phase 2 is launched: have a builder merge origin/main into feat/T7-toil in $wt (a merge commit, never a rebase), then run team-next T7 --fill again" \
+    T7 --fill
+  # The task branch takes the squash, as that refusal says.
+  git -C "${wt:?}" merge -q --no-edit main
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill counts a late ticket whose commit only origin's base holds" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$sha" "[\"$late\"]"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
+}
+
+@test "cap 1's --fill tells a late ticket's commit by its head before its commits" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" '[]'
+  event ticket-done "$(jq -cn --arg h "$late" \
+    '{ticket: "03", commits: ["0123456"], head: $h, ts: "2026-11-01T10:02:00Z"}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
+}
+
+@test "cap 1's --fill holds a later phase over a late ticket with a commit made after the merge, until that merges" {
+  local late after
+  late_ticket
+  into_main "$late"
+  after=$(commit four.txt "fix: ticket 03, after the merge")
+  # The last of its commits is the one that counts.
+  merged_then_done "$late" "[\"$late\", \"$after\"]"
+  refused "$(late_held)" T7 --fill
+  into_main "$after"
+  event merged "$(jq -cn --arg url "$url" --arg h "$after" '{pr: 10, url: $url, merge: "m2", head: $h, by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$after"
+}
+
+@test "cap 1's --fill holds a later phase over a late ticket with no commit git can tell by" {
+  local late commits
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" '[]'
+  refused "$(late_held)" T7 --fill
+  # Marked done again, with a commit the repository does not hold, then with a name that is no sha,
+  # then with an empty one.
+  for commits in '["0123456"]' '["main"]' '[""]'; do
+    event ticket-done "$(jq -cn --argjson c "$commits" '{ticket: "03", commits: $c, ts: "2026-11-01T10:02:00Z"}')"
+    refused "$(late_held)" T7 --fill
+  done
+  # Logged again with a commit the merge holds, as the refusal says, it counts.
+  event ticket-done "$(jq -cn --arg c "$late" '{ticket: "03", commits: [$c], ts: "2026-11-01T10:02:00Z"}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
+}
+
 @test "cap 1's --fill starts no later phase beside an open PR of an earlier one, but adds a ticket to the open PR's own phase" {
   two_phases
   # Phase 2 was built beside phase 1, whose PR merged once 02 was done, so its merge left only
@@ -301,8 +417,11 @@ two_phases() {
   event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
     project: "proj", phases_left: [1, 2]}')"
   event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  local old
+  old=$(task_tip)
+  into_main "$old"
   run_bin -0 --separate-stderr team-next T7 --fill
-  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+  brought_then_launched "$old"
 }
 
 @test "cap 1's --fill checks the task worktree of the ticket it would launch, past a project whose built ticket keeps its tickets back" {
@@ -658,7 +777,10 @@ relaunch_ready() {
   ticket 03-third "Blocked by: 01" "Touches: three.txt"
   ticket 04-fourth "Blocked by: 01" "Touches: four.txt"
   run_bin -0 team-next T7 --fill
-  rm "$STUB_FIXTURES/launches-live" "$STUB_FIXTURES/agents"
+  # Their admissions go with their sessions: one is released once its launch is a minute old and its
+  # session not listed, so what they reserved would depend on how long the test had taken.
+  rm "$STUB_FIXTURES/launches-live" "$STUB_FIXTURES/agents" \
+    "$HOME/.local/state/agent-team/capacity/admitted.json"
 }
 
 # stowed_here <cause>: T7 stowed on home-pc for <cause>, its task worktree and both ticket
@@ -1097,23 +1219,25 @@ ticket 02 is built and not on feat/T7-toil, so no ticket of phase 1 is launched 
   "$PAUSE_SLEEP" 300 >/dev/null 2>&1 3>&- &
   runs=$!
   listed c0000002 "{\"pid\": $runs}"
-  # The two first launches' reservations still stand: no room for one more builder of 0.5 GiB.
-  capacity_room $((1280 * 1048576))
+  # No room for a builder of 0.5 GiB.
+  capacity_room $((256 * 1048576))
   run_bin --separate-stderr team-next T7 --fill
   kill "$runs"
   assert_equal "$status" 75
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 02, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-02: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 02, 04; run team-next T7 --fill to try again"
 }
 
 @test "T287: a relaunch refused for room stops --fill with exit 75 and its line, and a rerun relaunches the rest" {
   relaunch_ready
   stowed_here level
-  # The two first launches' reservations still stand: room for one more builder of 0.5 GiB, not two.
-  capacity_room $((1792 * 1048576))
+  # Room for one builder of 0.5 GiB and not two. The one launched stays listed, so its admission
+  # stands.
+  capacity_room $((768 * 1048576))
+  touch "$STUB_FIXTURES/launches-live"
   run_bin -75 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md"
   assert_equal "$(sed -n 3p <<<"$output")" "launched T7-builder-02 c0000003"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: no room for resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting for room: 03, 04; run team-next T7 --fill once there is room"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: not launched: resume-build-03: the launch said $(grep '^team-worker: no room' <<<"$stderr"); ready and waiting: 03, 04; run team-next T7 --fill to try again"
   capacity_room $((16 * 1073741824))
   live c0000003 1000
   run_bin -0 --separate-stderr team-next T7 --fill

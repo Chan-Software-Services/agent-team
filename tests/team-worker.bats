@@ -888,8 +888,9 @@ code_worktree() {
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
   # A planner is write-confined, so its env adds its session directory's two programs, the
-  # session tmp and no rustup install to the files' own.
+  # session tmp, no rustup install and the tools' folders to the files' own.
   assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
+    --argjson tools "$(tool_env_of T7)" \
     --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
     disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
@@ -898,7 +899,7 @@ code_worktree() {
     permissions: {deny: ["Bash(git clean*)", "Bash(gh pr merge*)", "Bash(git push*)"], allow: ["Read", "Edit"]},
     hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "\($code)/bin/hooks/w"}]},
         {hooks: [{type: "command", command: "\($code)/bin/hooks/x \($code)"}]}],
-      Stop: [{hooks: [{type: "command", command: "s"}]}]}}')"
+      Stop: [{hooks: [{type: "command", command: "s"}]}]}} | .env += $tools')"
 }
 
 @test "role autoMode lists are concatenated on the worker settings' own, \"\$defaults\" kept once where it first stands" {
@@ -1523,6 +1524,16 @@ logged_choices() {
   check_passes_unchained
 }
 
+@test "a queue audit's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-queue-audit-2026-12-26 "$wt1" '{"path": "queue-audit"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
+  check_passes_unchained
+}
+
 @test "a resume takes the category of the brief it resumes, and with no readable record of it its role's, warned" {
   models '"default" = { model = "opus", effort = "high" }' '"reviewer.rereview" = { model = "haiku", effort = "low" }'
   open_task T7
@@ -1999,6 +2010,27 @@ role_texts() {
   [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
+# The settings <file>'s values for the tools whose caches a session keeps on disk, as JSON.
+tool_env() { jq -c '.env | [.NODE_COMPILE_CACHE, .PWTEST_CACHE_DIR, .PUPPETEER_TMP_DIR]' "$1"; }
+
+@test "every session's settings keep Node's, Playwright's and Puppeteer's caches in its task's folder on disk, mode 700" {
+  open_task T7
+  ops_stub
+  local role tools=$HOME/.cache/agent-team/sessions/T7/tools
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    assert_equal "$(tool_env "$(generated settings "$role")")" \
+      "$(jq -cn --arg tools "$tools" '["\($tools)/node-compile-cache", "\($tools)/playwright-transform", $tools]')"
+    # Puppeteer makes no parent for its profile, so the launch does.
+    assert_equal "$(stat -c '%F %a' "$tools")" "directory 700"
+    rmdir "$tools"
+  done
+}
+
 # What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the
 # rustup switch, and the two variables phase 4 named the roots by, which no launch sets now.
 confinement() {
@@ -2047,6 +2079,8 @@ session_written() {
     assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
     session_written T7 "$role.proj" "$wt1" "${lines[-1]}"
   done
+  # A confined builder may not delete or rename outside its roots, so it is given no folder there.
+  assert_equal "$(tool_env "$(generated settings builder)")" '[null,null,null]'
   # The common git directory the repository's record gives: the primary checkout's .git.
   assert_equal "$(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json")" "$(realpath "$primary/.git")"
   # The program runs a line where the session's roots are, as a session's prefix would.
@@ -2290,13 +2324,17 @@ role_writes() {
 # <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
 # the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
 write_confined() {
-  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env='{}'
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7 env
   dir=$(session_directory T7 "$2")
   assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
   session_written T7 "$2" "$wt1" 4f2a9c1e
+  env=$(jq -cn --arg tmp "$tmp" '{NODE_COMPILE_CACHE: "\($tmp)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tmp)/playwright-transform", PUPPETEER_TMP_DIR: $tmp}')
   [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg cache "$HOME/.cache/agent-team/sessions/T7/$2" --arg home "$HOME" '{XDG_CACHE_HOME: $cache,
     npm_config_cache: "\($cache)/npm", npm_config_store_dir: "\($cache)/pnpm-store", GOMODCACHE: "\($cache)/go-mod",
-    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv", RUSTC_WRAPPER: "",
+    CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv",
+    NODE_COMPILE_CACHE: "\($cache)/node-compile-cache", PWTEST_CACHE_DIR: "\($cache)/playwright-transform",
+    PUPPETEER_TMP_DIR: $cache, RUSTC_WRAPPER: "",
     SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
@@ -4218,6 +4256,28 @@ LINES
   echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
+}
+
+@test "a launch whose admission judged nothing exits 75 with its line, parked for room so the sweep names it again" {
+  open_task T7
+  fake_checkout
+  local says="team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again"
+  shared_make capacity-past-bound <<'SH'
+#!/usr/bin/env bash
+echo 'team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again' >&2
+exit 75
+SH
+  ln -f "$BATS_RUN_TMPDIR/shared/capacity-past-bound" "$code/bin/team-capacity"
+  guard_sandbox
+  run -75 --separate-stderr "$code/bin/team-worker" T7 planner "$wt1" -- go
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(jq -c 'select(.event == "paused") | [.task, .cause, .role, .reason]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '["T7", "room", "planner", $says]')"
+  # The plan's launch list, which level-launch reads, names the refused launch.
+  run_bin -0 team-capacity plan --json
+  assert_equal "$(jq -c '.launch | map([.task, .roles])' <<<"$output")" '[["T7",["planner"]]]'
 }
 
 @test "with the week at its reserve a launch exits 75 and is logged as the usage limit" {

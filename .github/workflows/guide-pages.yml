@@ -1,0 +1,38 @@
+# Serves the guide (docs/guide/, one directory per edition) by GitHub Pages, at
+# https://chan-software-services.github.io/agent-team/, so Daniel reads an edition on their phone. It
+# runs on a push to dev that changes the guide, and by hand on dev. Pages is turned on once, by
+# hand, in the repository's settings (Pages, source "GitHub Actions"); until then the deploy fails.
+# No merge waits on its check: bin/lib/advisory-checks names it. One run at a time, and none is
+# cancelled while it runs. Actions are pinned by commit.
+name: Guide pages
+
+on:
+  push:
+    branches: [dev]
+    paths: [docs/guide/**]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: guide-pages
+  cancel-in-progress: false
+
+jobs:
+  guide-pages:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/guide
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
