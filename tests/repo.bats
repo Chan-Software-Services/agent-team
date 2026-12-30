@@ -3463,10 +3463,10 @@ installs_comment_check() {
 }
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
-# commit only what reaches a Rust path since the base the data job reads its range from, so it
-# reports on every PR and skips that check on any other, and by hand the whole workspace; its
-# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
-# and its comment-check is installed by the lock's own command.
+# commit only what reaches a Rust path since its base (a pull request's merge commit's first parent,
+# or the merge group's base), so it reports on every PR and skips that check on any other, and by
+# hand the whole workspace; its cargo-nextest and cargo-deny are tools.lock's pins, each archive
+# checked by the lock's SHA-256, and its comment-check is installed by the lock's own command.
 @test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
@@ -3807,9 +3807,9 @@ CASES
 }
 
 # A checkout at <dir> with this checkout's bin/ and tests/run, for a pull request that is behind its
-# base: dev's last commit, which no branch holds, changes a Rust path, and the commit before it,
-# tagged pushed, is the base as it was when each branch was pushed. The branch docs changes no Rust
-# path, and code changes one.
+# base: dev's last commit, which neither docs nor code holds, changes a Rust path, and the commit
+# before it, tagged pushed, is the base as it was when each of the two was pushed. The branch docs
+# changes no Rust path, and code changes one.
 lagging_checkout() {
   local dir=$1 branch path
   mkdir -p "$dir/tests" "$dir/crates/own" "$dir/crates/later"
@@ -3892,8 +3892,8 @@ code|crates/own/lib.rs|yes
 CASES
 }
 
-# Only the data job takes a pull request's base.sha: its ranges end at the pull request's head, not
-# at the merge commit a job checks out.
+# Only the data job takes a pull request's base.sha: the ranges it starts there end at the pull
+# request's head, not at the merge commit a job checks out.
 @test "no job diffs a pull request's merge commit from pull_request.base.sha, which lags it: only the data job takes it" {
   local uses
   uses=$(awk '

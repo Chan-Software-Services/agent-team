@@ -684,8 +684,9 @@ jobs:
   # node_modules/ path in its files; and what it takes away: no script the base's hooks run.
   # On a merge queue's trial commit, what it changes in the commit the queue built it on.
   # By hand, what the ref changes since origin/dev.
-  # A pull request's range starts at its base.sha, which can lag the base the merge commit was built
-  # on: the range ends at the PR's head, so an older start only widens what the scans read.
+  # On a pull request the two scans' range starts at its base.sha, which can lag the base the merge
+  # commit was built on: that range ends at the PR's head, so an older start only widens what they
+  # read.
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
