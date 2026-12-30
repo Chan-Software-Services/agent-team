@@ -22,8 +22,7 @@ pub(crate) struct Project {
 
 pub(crate) struct CheckedFile {
     pub(crate) path: String,
-    pub(crate) reader: Reader,
-    pub(crate) counted: Result<Vec<Comment>, String>,
+    pub(crate) counted: Result<(Reader, Vec<Comment>), String>,
 }
 
 impl Project {
@@ -194,7 +193,9 @@ impl Project {
             .checked_files(|_| true)?
             .into_iter()
             .map(|file| {
-                let lines = file.counted.map(|counted| source::lines_spanned(&counted));
+                let lines = file
+                    .counted
+                    .map(|(_, comments)| source::lines_spanned(&comments));
                 (file.path, lines)
             })
             .collect())
@@ -210,7 +211,7 @@ impl Project {
             if !self.config.covers(&path) || !wanted(&path) {
                 continue;
             }
-            let Some((reader, read)) = counted_comments(&path, &self.root.join(&name)) else {
+            let Some(read) = counted_comments(&path, &self.root.join(&name)) else {
                 continue;
             };
             let counted = if name.to_str().is_some() {
@@ -218,11 +219,7 @@ impl Project {
             } else {
                 Err("its name is not UTF-8".to_owned())
             };
-            checked.push(CheckedFile {
-                path,
-                reader,
-                counted,
-            });
+            checked.push(CheckedFile { path, counted });
         }
         Ok(checked)
     }
@@ -260,7 +257,7 @@ impl Project {
     }
 }
 
-fn counted_comments(path: &str, file: &Path) -> Option<(Reader, Result<Vec<Comment>, String>)> {
+fn counted_comments(path: &str, file: &Path) -> Option<Result<(Reader, Vec<Comment>), String>> {
     let by_name = match Language::for_path(path) {
         Some(language) => Some(Reader::Grammar(language)),
         None => match Path::new(path).extension() {
@@ -269,8 +266,7 @@ fn counted_comments(path: &str, file: &Path) -> Option<(Reader, Result<Vec<Comme
             Some(_) => return None,
         },
     };
-    let unreadable =
-        |why: std::io::Error| Some((by_name.unwrap_or(Reader::Shell), Err(why.to_string())));
+    let unreadable = |why: std::io::Error| Some(Err(why.to_string()));
     match file.symlink_metadata() {
         Ok(found) if found.is_file() => {}
         Ok(_) => return None,
@@ -293,8 +289,8 @@ fn counted_comments(path: &str, file: &Path) -> Option<(Reader, Result<Vec<Comme
     };
     match source::read(reader, &text) {
         Ok(Source::Generated) => None,
-        Ok(Source::Written { counted }) => Some((reader, Ok(counted))),
-        Err(why) => Some((reader, Err(why))),
+        Ok(Source::Written { counted }) => Some(Ok((reader, counted))),
+        Err(why) => Some(Err(why)),
     }
 }
 

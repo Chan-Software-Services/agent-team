@@ -81,10 +81,10 @@ pub fn list(directory: &Path, paths: &[String]) -> Result<Listing, Error> {
     };
     for file in project.checked_files(wanted)? {
         match file.counted {
-            Ok(comments) => listing.files.push(ListedFile {
+            Ok((reader, comments)) => listing.files.push(ListedFile {
                 lines: source::lines_spanned(&comments),
                 baseline: baseline.allowed(&file.path),
-                language: file.reader.name(),
+                language: reader.name(),
                 path: file.path,
                 comments,
             }),
