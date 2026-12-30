@@ -232,6 +232,107 @@ fn the_private_things_are_found_by_line_and_a_commit_or_digest_is_none_of_them()
     }
 }
 
+fn index_of(page: &str, nodes: Vec<Node>) -> Edition {
+    Edition {
+        date: "2026-01-05".to_owned(),
+        files: vec![File {
+            name: guide::INDEX.to_owned(),
+            bytes: page.as_bytes().to_vec(),
+            page: Some(Ok(nodes)),
+        }],
+        irregular: Vec::new(),
+    }
+}
+
+fn home_lines_in_plain_text(text: &str) -> BTreeSet<usize> {
+    guide::private(text)
+        .iter()
+        .filter(|hit| hit.thing == guide::Private::HomePath)
+        .map(|hit| hit.line)
+        .collect()
+}
+
+fn home_lines_on_a_page(page: &str) -> BTreeSet<usize> {
+    index_of(page, Vec::new())
+        .check(None)
+        .findings
+        .iter()
+        .filter(|finding| finding.what == "a path under a home directory")
+        .map(|finding| finding.line)
+        .collect()
+}
+
+#[test]
+fn a_directory_named_home_or_users_inside_a_path_is_no_private_thing() {
+    for path in [
+        "crates/teamd/tests/home/",
+        "see crates/teamd/tests/home/mod.rs",
+        "`crates/teamd/tests/home/`",
+        "<cite>crates/teamd/tests/home/mod.rs:1</cite>",
+        "https://github.com/o/r/tree/main/crates/teamd/tests/home/",
+        "./home/x and ../Users/x",
+        "a-dir/home/x, a.d/Users/x, a_1/home/x",
+        "tests//home/x",
+    ] {
+        assert_eq!(home_lines_in_plain_text(path), BTreeSet::new(), "{path}");
+        assert_eq!(home_lines_on_a_page(path), BTreeSet::new(), "{path}");
+    }
+}
+
+#[test]
+fn a_row_of_the_parts_table_for_a_directory_named_home_is_no_private_thing() {
+    let page = "<table id=\"parts\">\n</table>\n";
+    let table = Node::Element(Element {
+        name: "table".to_owned(),
+        attributes: vec![("id".to_owned(), "parts".to_owned())],
+        line: 1,
+        span: 0..page.len() - 1,
+        children: Vec::new(),
+    });
+    let layout = "## Layout\n- `crates/teamd/tests/home/`: the test home\n";
+    let filled = index_of(page, vec![table])
+        .filled_index(layout)
+        .expect("a parts table");
+    assert!(
+        filled.contains("<code>crates/teamd/tests/home/</code>"),
+        "{filled}"
+    );
+    assert_eq!(home_lines_on_a_page(&filled), BTreeSet::new(), "{filled}");
+}
+
+#[test]
+fn an_absolute_path_into_a_home_directory_is_found_however_it_is_written() {
+    for root in ["home", "Users"] {
+        let path = format!("/{root}/someone");
+        for written in [
+            path.clone(),
+            format!("see {path}"),
+            format!("\"{path}\""),
+            format!("'{path}'"),
+            format!("({path})"),
+            format!("[{path}]"),
+            format!("{{{path}}}"),
+            format!("<code>{path}</code>"),
+            format!("`{path}`"),
+            format!("DIR={path}"),
+            format!("host:{path}"),
+            format!("a,{path}"),
+            format!("~{path}"),
+            format!("\u{e9}{path}"),
+            format!("/{path}"),
+            format!("file://{path}"),
+            format!("file:////{root}/someone"),
+            format!("file://localhost{path}"),
+            format!("see https://example.org:8080{path}"),
+        ] {
+            let text = format!("x\n{written}");
+            let second = BTreeSet::from([2]);
+            assert_eq!(home_lines_in_plain_text(&text), second, "{written}");
+            assert_eq!(home_lines_on_a_page(&text), second, "{written}");
+        }
+    }
+}
+
 const OLD_COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEW_COMMIT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 

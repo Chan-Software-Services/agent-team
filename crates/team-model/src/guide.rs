@@ -40,7 +40,9 @@ static EMAIL: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"));
 static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[A-Za-z0-9]+"));
 static DIGITS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[0-9]{17,}"));
-static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"/(?:home|Users)/"));
+static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(r#"(?:\A|[^A-Za-z0-9_./-]|[A-Za-z][A-Za-z0-9+.-]*://[^/\s"'<>]*)/+(?:home|Users)/"#)
+});
 static TASK: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\bT[0-9]+\b"));
 static OTHER_BULLET: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"\A\s*(?:[*+]\s|-`|`[^`]+`(?:, `[^`]+`)*:)"));
@@ -394,7 +396,7 @@ pub fn private(text: &str) -> BTreeSet<Hit> {
         }
     }
     for at in found(&HOME_PATH, text) {
-        hit(at.start(), Private::HomePath);
+        hit(at.end(), Private::HomePath);
     }
     for at in found(&TASK, text).filter(|at| at.as_str() != "T0") {
         hit(at.start(), Private::Task);
