@@ -2824,6 +2824,98 @@ fn a_stow_under_way_holds_an_answers_role_while_a_worker_of_it_runs() {
     assert_eq!(roles(&ledger), json!([]));
 }
 
+fn nothing_left(role: &str, session: &str) -> Value {
+    json!({"cause": "stow", "role": role, "session": session, "reason": "stow: nothing left", "work_left": false})
+}
+
+#[test]
+fn an_answer_with_nothing_left_ends_its_workers_running_work_whatever_put_it_there() {
+    let pr = || json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111"});
+    for role in ["builder", "planner", "reviewer"] {
+        let mut ledger = Ledger::new();
+        ledger.opened("small");
+        ledger.on("launch", json!({"role": role, "session": "w1"}));
+        ledger.on("paused", nothing_left(role, "w1"));
+        assert_eq!(running_workers(&ledger), json!([]), "{role} launched");
+        ledger.on("paused", stow_answer(role, "w1"));
+        assert_eq!(
+            running_workers(&ledger),
+            json!([[role, "w1", null, false, role == "builder"]])
+        );
+        ledger.on("paused", nothing_left(role, "w1"));
+        assert_eq!(running_workers(&ledger), json!([]), "{role} answered");
+        ledger.on("paused", nothing_left(role, "w1"));
+        assert_eq!(running_workers(&ledger), json!([]), "{role} twice");
+    }
+
+    let sent_back = || json!({"verdict": "findings", "head": "1111111", "sent_back": [1]});
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+    ledger.on("pr", pr());
+    for _ in 0..2 {
+        ledger.on("review", sent_back());
+        assert_eq!(
+            running_workers(&ledger),
+            json!([["builder", "b1", null, false, true]])
+        );
+        ledger.on("paused", nothing_left("builder", "b1"));
+        assert_eq!(running_workers(&ledger), json!([]));
+    }
+}
+
+#[test]
+fn an_answer_with_nothing_left_ends_only_its_own_tickets_builder() {
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    for (session, ticket) in [("t3", "03"), ("t4", "04")] {
+        ledger.on(
+            "launch",
+            json!({"role": "builder", "session": session, "ticket": ticket}),
+        );
+    }
+    ledger.on(
+        "stowing",
+        json!({"machine": "m", "cause": "handoff", "roles": ["builder"]}),
+    );
+    ledger.on("paused", nothing_left("builder", "t3"));
+    assert_eq!(
+        running_workers(&ledger),
+        json!([["builder", "t4", "04", false, false]])
+    );
+    assert_eq!(ledger.json()["stow"]["roles"], json!(["builder"]));
+    ledger.on("paused", nothing_left("builder", "t4"));
+    assert_eq!(running_workers(&ledger), json!([]));
+    assert_eq!(ledger.json()["stow"]["roles"], json!([]));
+    ledger.on("stow-failed", json!({"machine": "m", "reason": "no push"}));
+    assert_eq!(ledger.json()["stow"]["roles"], json!([]));
+}
+
+#[test]
+fn only_a_stow_answer_whose_work_left_is_false_says_nothing_is_left() {
+    let with = |key: &str, value: Value| {
+        let mut answer = nothing_left("builder", "b1");
+        answer[key] = value;
+        answer
+    };
+    for (left, answer) in [
+        ("true", with("work_left", json!(true))),
+        ("null", with("work_left", Value::Null)),
+        ("a limit's", with("cause", json!("limit"))),
+        ("a planner's", with("role", json!("planner"))),
+    ] {
+        let mut ledger = Ledger::new();
+        ledger.opened("small");
+        ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+        ledger.on("paused", answer);
+        assert_eq!(
+            running_workers(&ledger),
+            json!([["builder", "b1", null, false, false]]),
+            "{left}"
+        );
+    }
+}
+
 #[test]
 fn a_round_is_over_once_a_merge_leaves_no_open_pr_or_a_planner_is_launched() {
     let pr = |repo: &str| json!({"url": format!("https://github.com/owner/{repo}/pull/5"), "head": "1111111"});

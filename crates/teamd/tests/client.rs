@@ -14,6 +14,7 @@ use serde_json::json;
 use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
+use team_model::upcast::CURRENT_VERSION;
 use tempfile::TempDir;
 
 const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -211,7 +212,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
         (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
-        "{},\"writer\":\"team-run-approved\",\"v\":3,\"prev\":\"{NOTHING}\"}}",
+        "{},\"writer\":\"team-run-approved\",\"v\":{CURRENT_VERSION},\"prev\":\"{NOTHING}\"}}",
         RAN.trim_end_matches('}')
     );
     assert_eq!(home.text(), format!("{line}\n"));

@@ -846,6 +846,7 @@ events! {
         session: Option<String> = "session",
         brief: Option<String> = "brief",
         since: Option<String> = "since",
+        work_left: Option<bool> = "work_left",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",

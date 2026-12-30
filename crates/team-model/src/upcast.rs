@@ -10,7 +10,7 @@ use crate::rename;
 
 type Step = fn(Value) -> Value;
 
-const STEPS: [Step; 3] = [numbers_step, names_step, no_writer_step];
+const STEPS: [Step; 4] = [numbers_step, names_step, no_writer_step, no_work_left_step];
 
 pub const CURRENT_VERSION: u64 = STEPS.len() as u64;
 
@@ -98,6 +98,10 @@ fn no_writer_step(mut line: Value) -> Value {
     if let Value::Object(fields) = &mut line {
         fields.remove("writer");
     }
+    line
+}
+
+fn no_work_left_step(line: Value) -> Value {
     line
 }
 

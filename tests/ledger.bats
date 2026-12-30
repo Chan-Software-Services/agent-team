@@ -39,10 +39,10 @@ after_opened() {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
-  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 3
+  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 4
   append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":3}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread"}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
@@ -897,6 +897,37 @@ roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "03", "commits": ["abc1236"]}')" '[]'
 }
 
+@test "an answer to a STOW whose work_left is false ends its worker's running work whatever put it there, until findings or work left" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  local role
+  for role in builder planner reviewer; do
+    # A launch put it there, then an answer with work left.
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${nothing/builder/$role}")" "$role []"
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${nothing/builder/$role}" "${answer/builder/$role}")" "$role [\"$role\"]"
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${answer/builder/$role}" "${nothing/builder/$role}")" "$role []"
+  done
+  # A round put it there, and findings sent back after the answer bring the builder back.
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$nothing")" '[]'
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$nothing" "$sent")" '["builder"]'
+  assert_equal "$(roles_after "$launch" "$nothing" "$sent")" '["builder"]'
+  # An answer whose work_left is true reads as one without it, and another cause's says nothing.
+  assert_equal "$(roles_after "$launch" "$pr" "${nothing/false/true}")" '["builder"]'
+  assert_equal "$(roles_after "$launch" "${nothing/stow/limit}")" '["builder"]'
+}
+
+@test "of two ticket builders, one that answers its STOW with nothing left leaves the role to the other" {
+  local both='{"event": "launch", "role": "builder", "session": "b3", "worktree": "/w/1--03", "ticket": "03"}
+{"event": "launch", "role": "builder", "session": "b4", "worktree": "/w/1--04", "ticket": "04"}
+{"event": "paused", "cause": "stow", "role": "builder", "session": "b3", "reason": "stow: nothing left", "work_left": false}'
+  assert_equal "$(unfinished_roles <<<"$both")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "04", "commits": ["abc1236"]}')" '[]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "paused", "cause": "stow", "role": "builder", "session": "b4", "work_left": false}')" '[]'
+}
+
 # The library's handed_on_launches over a task's events, given one JSON event per line, each as
 # [session, handed_on]: handed_on <role of the new launch, or "" for none>
 handed_on() {
@@ -1413,12 +1444,12 @@ sha256_of() {
   sha256sum | cut -d' ' -f1
 }
 
-@test "a first append to an empty ledger is version 3, naming its writer, its prev the hash of nothing" {
+@test "a first append to an empty ledger is version 4, naming its writer, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":3,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":4,\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {

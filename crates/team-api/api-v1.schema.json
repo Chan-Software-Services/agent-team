@@ -1735,12 +1735,18 @@
       "properties": {
         "why": {
           "type": "string"
+        },
+        "work_left": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
         "why"
       ],
-      "description": "You paused, and why."
+      "description": "You paused, and why; on a STOW (why stowed), work_left false when nothing of yours is left, else leave it out."
     },
     "Failed": {
       "type": "object",

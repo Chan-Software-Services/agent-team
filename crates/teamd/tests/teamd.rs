@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
+use team_model::upcast::CURRENT_VERSION;
 use tempfile::TempDir;
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
@@ -234,10 +235,16 @@ fn fold_prints_one_json_line_per_task() {
 
 #[test]
 fn a_newer_version_line_exits_75_for_every_ledger_command() {
+    let newer = CURRENT_VERSION + 1;
     let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n").expect("written");
-    let words =
-        "line 1 is schema version 4, newer than this team-model's 3: build the current teamd\n";
+    fs::write(
+        home.ledger(),
+        format!("{{\"task\":\"T1\",\"event\":\"x\",\"v\":{newer}}}\n"),
+    )
+    .expect("written");
+    let words = format!(
+        "line 1 is schema version {newer}, newer than this team-model's {CURRENT_VERSION}: build the current teamd\n"
+    );
     for (arguments, stdin) in [
         (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),
@@ -245,7 +252,7 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
     ] {
         assert_eq!(
             said(&home.teamd(arguments, stdin, &[])),
-            (Some(75), String::new(), words.to_owned()),
+            (Some(75), String::new(), words.clone()),
             "{arguments:?}"
         );
     }

@@ -886,9 +886,22 @@ impl Table {
                 }
             }
         }
+        let nothing_left = nothing_left(event).map(|role| {
+            (
+                role,
+                state
+                    .session_ticket(get(event, "session"))
+                    .map_or(Value::Null, Value::from),
+            )
+        });
         let (ended, running) = std::mem::take(&mut state.running)
             .into_iter()
-            .partition(|launch| ends_launch(event, launch));
+            .partition(|launch| {
+                ends_launch(event, launch)
+                    || nothing_left
+                        .as_ref()
+                        .is_some_and(|(role, ticket)| launch.is_worker(role, ticket))
+            });
         state.running = running;
         if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
             state.ended_builder = Some(builder.ended());
@@ -1088,7 +1101,7 @@ impl Table {
             passed: false,
             origin: ParkOrigin::Event { builds },
         });
-        if let Some(role) = stow_answer(event) {
+        if let Some(role) = stow_answer(event).filter(|_| nothing_left(event).is_none()) {
             state.answered_stow(role, &or_null(get(event, "session")));
         }
     }
@@ -1569,6 +1582,10 @@ impl Running {
     fn own_builder(&self) -> bool {
         is(&self.role, "builder") && self.ticket.is_null()
     }
+
+    fn is_worker(&self, role: &str, ticket: &Value) -> bool {
+        is(&self.role, role) && same(&self.ticket, ticket)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1699,15 +1716,19 @@ impl LifecycleState {
         }
     }
 
-    fn answered_stow(&mut self, role: &str, session: &Value) {
-        let ticket = match session {
+    fn session_ticket(&self, session: &Value) -> Option<String> {
+        match session {
             Value::String(session) => self.tickets.get(session).cloned(),
             Value::Null
             | Value::Bool(_)
             | Value::Number(_)
             | Value::Array(_)
             | Value::Object(_) => None,
-        };
+        }
+    }
+
+    fn answered_stow(&mut self, role: &str, session: &Value) {
+        let ticket = self.session_ticket(session);
         let worker = Running {
             role: Value::from(role),
             ticket: ticket.clone().map_or(Value::Null, Value::from),
@@ -1719,7 +1740,7 @@ impl LifecycleState {
         let runs = self
             .running
             .iter()
-            .any(|launch| is(&launch.role, role) && same(&launch.ticket, &worker.ticket));
+            .any(|launch| launch.is_worker(role, &worker.ticket));
         if runs {
             return;
         }
@@ -2038,6 +2059,10 @@ pub fn launch_ticket(ticket: &Value, brief: &Value) -> Option<String> {
             brief_ticket(brief)
         }
     }
+}
+
+fn nothing_left(event: &Value) -> Option<&str> {
+    stow_answer(event).filter(|_| get(event, "work_left") == &Value::Bool(false))
 }
 
 fn ends_launch(event: &Value, launch: &Running) -> bool {

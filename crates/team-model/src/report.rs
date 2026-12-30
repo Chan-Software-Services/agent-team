@@ -123,9 +123,13 @@ pub struct NeedToolkit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(description = "You paused, and why.")]
+#[schemars(
+    description = "You paused, and why; on a STOW (why stowed), work_left false when nothing of yours is left, else leave it out."
+)]
 pub struct Paused {
     pub why: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_left: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

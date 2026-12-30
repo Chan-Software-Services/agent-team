@@ -537,7 +537,7 @@ The level and handoff skills run it in the background after they send STOW, in p
 `team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends every live run of the task in the run table, heavy or test, waiting or running, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
 A worker blocked in a foreground test or gate then returns and reads the STOW already sent; a manual drop runs it right after the STOWs, and an automatic one does not, so a running test or gate finishes.
 
-The steps live in `bin/lib/stow.sh`, which `team-stow` alone sources.
+The steps live in `bin/lib/stow.sh`, which `team-stow` alone runs; `team-resume` takes only its rule for a stow's roles.
 
 ## Shrinking and growing back
 

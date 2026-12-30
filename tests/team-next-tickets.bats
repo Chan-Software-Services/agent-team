@@ -58,6 +58,11 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
+  # One that answers a STOW with nothing left keeps its slot until its ticket is done.
+  event paused '{cause: "stow", role: "builder", session: "c0000001", reason: "stowed", work_left: false}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "nothing to launch: 02 running in session c0000001; 04 running in session c0000003; 05 blocked on 02"
+  assert_equal "$(bg_calls | wc -l)" 3
   check_passes_unchained
 }
 

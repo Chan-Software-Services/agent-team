@@ -328,6 +328,31 @@ EVENTS
     '{"crashed":null,"unstowed":{"roles":["reviewer"]}}'
 }
 
+@test "a builder a review brought back after the stow, its launch refused, is to relaunch in place of the reviewer that finished" {
+  captured
+  # Stowed here with a reviewer and a planner at work; the review then landed with a finding, and
+  # the builder's launch had no room.
+  local event
+  while IFS= read -r event; do
+    jq -c --arg wt "$wt" --arg head "$head" '{ts: "2026-10-23T09:00:00Z", task: "T1"} + .
+      | if .event == "launch" then . + {worktree: $wt, toolkits: [], machine: "home-pc"} else . end
+      | if IN(.event; "pr", "review") then . + {head: $head} else . end' <<<"$event" >>"$TEAM_HOME/ledger.jsonl"
+  done <<'EVENTS'
+{"event": "pr", "url": "https://github.com/owner/home/pull/1"}
+{"event": "launch", "role": "reviewer", "session": "0c0c0c0c"}
+{"event": "launch", "role": "planner", "session": "0d0d0d0d"}
+{"event": "stowed", "machine": "home-pc", "worktrees": [], "roles": ["reviewer", "planner"]}
+{"event": "review", "verdict": "findings", "sent_back": [1]}
+{"event": "paused", "cause": "room", "role": "builder", "reason": "no room"}
+EVENTS
+  restarted
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0] | {here, crashed, unstowed, roles: .stowed.roles}' "$(reported)")" \
+    '{"here":true,"crashed":null,"unstowed":null,"roles":["builder","planner"]}'
+}
+
 @test "T278's D5: after a restart with no handoff, home-pc resumes itself: a task last launched here did not crash" {
   # home-pc lost power with T1's builder at work: no stowed, and the restart ended every session.
   # The builder's work since its last commit is in the live worktree.

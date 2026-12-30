@@ -187,7 +187,7 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (3), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (4), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.";
 
@@ -1263,7 +1263,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own refusal of a launch (cause room, or limit for one refused for the week, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
+            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own refusal of a launch (cause room, or limit for one refused for the week, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact; work_left: on a worker's answer to its STOW (cause stow), false when nothing of its work was left; absent, or on a line below version 4, the worker had work left",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
@@ -1284,12 +1284,18 @@ const KINDS: &[KindSpec] = &[
             ("session", FieldType::String),
             ("brief", FieldType::String),
             ("since", FieldType::String),
+            ("work_left", FieldType::Boolean),
             REPORT_ID_FIELD,
             REPORT_KIND_FIELD,
             REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_WRITERS,
-        field_when: &[],
+        field_writers: &[
+            ("work_left", "teamd"),
+            (REPORT_ID_FIELD.0, "teamd"),
+            (REPORT_KIND_FIELD.0, "teamd"),
+            (REPORT_SESSION_FIELD.0, "teamd"),
+        ],
+        field_when: &[("work_left", &[("cause", &["stow"])])],
         one_of: &[],
     },
     KindSpec {

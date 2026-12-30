@@ -103,8 +103,10 @@
 #                   resume (crashed null and stowed's machine this one), stowed the latest stowed
 #                   event of the task
 #                   ({ts, machine, roles, sessions, note}, roles its unfinished work, a worker that
-#                   answered its STOW with work left after its launch ended included, sessions the
-#                   sessions the handoff stopped) or null,
+#                   answered its STOW with work left after its launch ended included, and as the
+#                   next stow would record it (stow.sh's STOW_ROLES) when a review or an answer
+#                   since that stowed brought a worker back and no launch but an ops one followed,
+#                   sessions the sessions the handoff stopped) or null,
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the
 #                   latest time any of it was saved (its snapshots, its archive's last commit) or
 #                   null, and the roles whose latest launch of a ticket or none since that stowed
@@ -154,6 +156,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(assistant_refusal "runs no team-resume") && die "$why"
 # shellcheck source=bin/lib/code-follow.sh
 source "$TEAM_LIB/code-follow.sh"
+# shellcheck source=bin/lib/stow.sh
+source "$TEAM_LIB/stow.sh"
 
 # Seconds: the most one call to an origin may take, and --wait's interval.
 NET_TIMEOUT=60
@@ -401,16 +405,20 @@ main() {
   local entry task project ticket label reason tasks='[]' failed=0 task_json moved
   local -a open=()
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    mapfile -t open < <(ledger_jq 'ledger_events | by_task | . as $tasks | open_tasks[] | . as $task
+    mapfile -t open < <(ledger_jq "$STOW_ROLES"'def launched_since_stowed: .[latest_stowed + 1:] | any(.event == "launch" and .role != "ops");
+      ledger_events | by_task | . as $tasks | open_tasks[] | . as $task
       | ($tasks[$task] | lifecycle) as $state
       | [$state.asks[] | select(.passed | not) | {id, text, tickets}] as $asks
       | {task: $task,
-         stowed: ($tasks[$task] | map(select(.event == "stowed")) | last
-           | if . then {ts, machine, roles, sessions} + (if .note then {note} else {} end) else null end),
+         stowed: ($tasks[$task] | . as $events | map(select(.event == "stowed")) | last
+           | if . then {ts, machine, roles, sessions} + (if .note then {note} else {} end)
+               | if $events | (launched_since_stowed | not) and unfinished_roles != []
+                 then .roles = ($events | stow_roles)
+                 else . end
+             else null end),
          crashed: ($tasks[$task] | if crashed($machine) then
            {machine: (map(select(.event == "launch")) | last | .machine), roles: unfinished_roles} else null end),
-         unstowed: ($tasks[$task] | if (crashed($machine) | not)
-             and (.[latest_stowed + 1:] | any(.event == "launch" and .role != "ops"))
+         unstowed: ($tasks[$task] | if (crashed($machine) | not) and launched_since_stowed
            then {roles: unfinished_roles} else null end),
          hold: ([$state.parks[] | select(.cause == "daniel-hold")] | last | if . then "held: \(.reason)" else null end),
          asks: $asks,

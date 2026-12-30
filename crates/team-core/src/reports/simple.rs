@@ -4,6 +4,8 @@ use team_model::role::Role;
 
 use super::{Fields, Sender};
 
+const STOW: &str = "stow";
+
 pub(super) type Events = Result<Vec<(&'static str, Fields)>, Vec<String>>;
 
 pub fn question(sender: &Sender, question: &Question) -> Events {
@@ -74,8 +76,18 @@ pub fn need_toolkit(sender: &Sender, need: &NeedToolkit) -> Events {
 pub fn paused(sender: &Sender, paused: &Paused) -> Events {
     let mut check = Check::new("paused");
     let why = check.line("why", &paused.why);
+    let cause = paused_cause(why);
+    if paused.work_left.is_some() && cause != STOW {
+        check.refuse("the paused report's work_left is taken only with a why of stowed".to_owned());
+    }
     check.done()?;
-    park(sender, "paused", why, paused_cause(why))
+    let mut fields = park_fields(sender, why, cause);
+    fields.extend(
+        paused
+            .work_left
+            .map(|left| ("work_left", Value::from(left))),
+    );
+    one("paused", fields)
 }
 
 pub fn failed(failed: &Failed) -> Events {
@@ -101,15 +113,16 @@ pub fn injection(sender: &Sender, injection: &Injection) -> Events {
 }
 
 fn park(sender: &Sender, event: &'static str, reason: &str, cause: &str) -> Events {
-    one(
-        event,
-        [
-            ("reason", text_value(reason)),
-            ("cause", text_value(cause)),
-            ("role", text_value(sender.role.word())),
-            ("session", text_value(&sender.session)),
-        ],
-    )
+    one(event, park_fields(sender, reason, cause))
+}
+
+fn park_fields(sender: &Sender, reason: &str, cause: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        ("reason", text_value(reason)),
+        ("cause", text_value(cause)),
+        ("role", text_value(sender.role.word())),
+        ("session", text_value(&sender.session)),
+    ]
 }
 
 fn paused_cause(why: &str) -> &'static str {
@@ -119,7 +132,7 @@ fn paused_cause(why: &str) -> &'static str {
         .collect::<String>()
         .to_lowercase();
     match word.as_str() {
-        "stowed" => "stow",
+        "stowed" => STOW,
         "held" => "coordinator-hold",
         "offline" => "offline",
         _ => "worker",

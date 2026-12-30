@@ -154,6 +154,12 @@ untouched_state() {
   running_stacks
 }
 
+# The tasks team-capacity's plan lists to resume, each with its roles.
+planned_resumes() {
+  run_bin -0 team-capacity plan --json
+  jq -c '[.resume[] | [.task, .roles]]' <<<"$output"
+}
+
 @test "team-stow T1 T2 stows the two, one line per step and task, and leaves T3 alone" {
   assert_equal "$(running_stacks | paste -sd ' ')" "stackfix-1 stackfix-2 stackfix-3"
 
@@ -391,11 +397,18 @@ reviewed() {
   logged '{"event": "review", "verdict": "'"$1"'", "head": "'"$head1"'", "sent_back": '"${2:-[]}"'}'
 }
 
-# T1's stow as the coordinator runs it, its builder's session <session> answering between the
-# STOW and the stow: stow_answered <session>
+# T1's builder's session <session> answers its STOW with work_left <true or false>, the field teamd
+# alone logs: answer_left <session> <work left>
+answer_left() {
+  logged '{"event": "paused", "cause": "stow", "role": "builder", "session": "'"$1"'", "reason": "stowed",
+    "work_left": '"$2"'}'
+}
+
+# T1's stow as the coordinator runs it, its builder's session <session> answering between the STOW
+# and the stow, with work_left <work left> or no such field: stow_answered <session> [<work left>]
 stow_answered() {
   run_bin -0 --separate-stderr team-stow --begin T1
-  answer T1 builder "$1"
+  if (($# > 1)); then answer_left "$1" "$2"; else answer T1 builder "$1"; fi
   run_bin -0 --separate-stderr team-stow T1
 }
 
@@ -448,6 +461,82 @@ stowed laptop ["builder"]'
   assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
 }
 
+@test "a builder whose PR passed and that says nothing is left is named by no stow, first or second, and the plan resumes nothing" {
+  pr_opened
+  reviewed pass
+  stow_answered a1a1a1a1 false
+  assert_equal "$(planned_resumes)" '[]'
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" 'stowing home-pc []
+stowed home-pc []
+stowing laptop []
+stowed laptop []'
+}
+
+@test "a builder whose PR passed and that says work is left is named, as one that says nothing of it, and the plan resumes it" {
+  pr_opened
+  reviewed pass
+  stow_answered a1a1a1a1 true
+  assert_equal "$(stowed_roles T1)" '["builder"]'
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" "$BUILDER_KEPT"
+}
+
+@test "a builder that fixed the findings sent back to it, passed and says nothing is left is named by no stow" {
+  ended T1 a1a1a1a1
+  reviewed findings "[1]"
+  pr_opened
+  reviewed pass
+  stow_answered a1a1a1a1 false
+  assert_equal "$(planned_resumes)" '[]'
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" 'stowing home-pc []
+stowed home-pc []
+stowing laptop []
+stowed laptop []'
+}
+
+@test "nothing left ends an earlier answer with work left, in the same stow and over a failed one, which keeps no role" {
+  pr_opened
+  reviewed pass
+  # Origin refuses every push.
+  ln -s "$(type -P false)" "$home_origin/hooks/pre-receive"
+  run_bin -0 --separate-stderr team-stow --begin T1
+  answer T1 builder a1a1a1a1
+  run_bin -1 --separate-stderr team-stow T1
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
+
+  run_bin -0 --separate-stderr team-stow --begin T1
+  answer T1 builder a1a1a1a1
+  answer_left a1a1a1a1 false
+  run_bin -1 --separate-stderr team-stow T1
+  assert_equal "$(planned_resumes)" '[]'
+
+  rm "$home_origin/hooks/pre-receive"
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stowed_roles T1)" '[]'
+  assert_equal "$(planned_resumes)" '[]'
+}
+
+@test "an idle builder relaunched after a stow that says nothing is left, with no report since, is named by no stow" {
+  run_bin -0 team-stow T1
+  launch T1 builder d4d4d4d4 "$wt1"
+  stow_answered d4d4d4d4 false
+  assert_equal "$(planned_resumes)" '[]'
+  become_machine laptop
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$(stow_lines T1)" 'stowing home-pc ["builder"]
+stowed home-pc ["builder"]
+stowing home-pc ["builder"]
+stowed home-pc []
+stowing laptop []
+stowed laptop []'
+}
+
 @test "an answer after a stowed that named nobody makes the next stow from this machine name the worker, and once" {
   pr_opened
   reviewed pass
@@ -475,8 +564,7 @@ stowed home-pc ["builder"]'
   run_bin -1 --separate-stderr team-stow T1
   assert_equal "$(stow_lines T1)" 'stowing home-pc []
 stow-failed home-pc'
-  run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
 }
 
 @test "a second stow refused after its stowing leaves a stow-failed that keeps the role, which the plan lists to resume" {
@@ -489,8 +577,7 @@ stow-failed home-pc'
   run_bin -1 --separate-stderr team-stow T1
   assert_equal "$(stow_lines T1 | sed 1,2d)" 'stowing laptop ["builder"]
 stow-failed laptop'
-  run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
 }
 
 @test "--down downs the stacks, --all stows every open task, and an ops session is ended, never carried" {
@@ -855,8 +942,7 @@ T1 stowed"
   assert_equal "$(stow_kinds)" "T1 stowing
 T1 stow-failed: the run stopped: checkpoint: failed; fix what each line above names and run team-stow again"
   assert_contains "$output" "stow-failed: T1: the run stopped: checkpoint: failed"
-  run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '[.resume[] | [.task, .roles]]' <<<"$output")" '[["T1",["builder"]]]'
+  assert_equal "$(planned_resumes)" '[["T1",["builder"]]]'
 }
 
 @test "a stack that will not stop is said, and its task still stows (exit 1)" {
