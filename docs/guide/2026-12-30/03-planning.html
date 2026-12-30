@@ -164,9 +164,9 @@
 <section id="parallel">
 <details open>
 <summary><h2>Tickets built at once</h2></summary>
-<p class="lead">When the approved plan gives a phase a cap above one, its ready tickets are built at once, each in a ticket worktree, and each is brought onto the task branch when it is done.</p>
+<p class="lead">When the approved plan gives a phase a cap above one, its ready tickets are built at once, up to the cap, each in a ticket worktree, and each is brought onto the task branch when it is done.</p>
 <p>A phase's cap is the one the latest plan approval gives it, and one when that approval gives none. <cite>bin/team-next:92-94</cite></p>
-<p>With a cap above one, each ready ticket is launched in number order while fewer than the cap run: <code>team-next</code> opens a ticket worktree, which a rerun reuses, writes the ticket builder's brief and launches the builder. <cite>bin/team-next:146-149</cite></p>
+<p>With a cap above one, each ready ticket is launched in number order while fewer than the cap run, but one with no <code>Touches:</code> line only when none runs, and nothing beside it once it does. For each, <code>team-next</code> opens a ticket worktree, which a rerun reuses, writes the ticket builder's brief and launches the builder. <cite>bin/team-next:146-150</cite></p>
 <p>Before a built ticket is brought in, checks that change nothing must pass: the ticket worktree is on its ticket branch with no uncommitted change, the report's last commit is its head, and that head holds the task branch's tip. Some of them, uncommitted changes in the ticket worktree among them, print the line to send the builder when they fail. <cite>bin/team-next:203-211</cite></p>
 <p>Then the task branch fast-forwards to that head in the task worktree, and the ticket's file and its build notes are copied back from the ticket worktree's task directory. <cite>bin/team-next:211-216</cite></p>
 <p>Then the report's events are logged and the ticket worktree is returned. <cite>bin/team-next:228-233</cite></p>
