@@ -1138,14 +1138,17 @@ def capacity_status_object($in):
      reserved: ($split + {items: $items}), room: capacity_room($s; $in.level; $r; $split.bytes),
      cores: capacity_cores($s; $in.level.level; $samples; $in.costs; $in.runs; $in.cpus; $in.now)};
 
-# The estimate a waiter's run is admitted at ($costs as kind_estimate takes it): its kind's, and
-# while that kind has fewer than 5 samples no more than its seed_kind's.
+# The estimate a waiter's run is admitted at ($costs as capacity_costs gives it), {bytes, unknown}:
+# unknown, its kind's size is not learned yet, as it has fewer than 5 samples of its own; bytes, its
+# kind's estimate, and while unknown no more than its seed_kind's.
 def waiter_estimate($costs; $s):
   (.kind as $kind | .seed_kind as $from
-   | kind_estimate($costs; $s; $kind; null).bytes as $own
-   | if $from != null and (([$costs[] | select(.kind == $kind) | .samples][0] // 0) < 5)
-     then [$own, kind_estimate($costs; $s; $from; null).bytes] | min
-     else $own end);
+   | kind_estimate($costs; $s; $kind; null) as $own
+   | ($own.source != "learned") as $unknown
+   | {unknown: $unknown,
+      bytes: (if $from != null and $unknown
+              then [$own.bytes, kind_estimate($costs; $s; $from; null).bytes] | min
+              else $own.bytes end)});
 
 # The cores a waiter's run is admitted with ($costs as capacity_costs gives it): its kind's, and
 # while that kind has not learned its own no more than its seed_kind's.
@@ -1187,8 +1190,10 @@ def relief($prior; $figure):
 # (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure (the
 # machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
 # admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
-# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes, cores}],
-# every entry this pass admits; and pass the pass file's object, or null.
+# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes, cores,
+# unsized}], every entry this pass admits; and pass the pass file's object, or null.
+# A heavy run of a size not known, its estimate over the room with no run live, is estimated at that
+# room while it is test_gib or more (unsized): else it would never be admitted, so never be sampled.
 def capacity_pass($in):
   $in.status as $status | $status.room as $room | $status.settings as $s | $status.reading as $r
   | $in.id as $id
@@ -1231,7 +1236,11 @@ def capacity_pass($in):
             exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
-           | ($w | waiter_estimate($in.costs; $s)) as $e
+           | ($w | waiter_estimate($in.costs; $s)) as $full
+           | ($w.exclusive and $full.unknown and $full.bytes > $idle
+              and $full.bytes > $s.test_gib * 1073741824) as $unknown
+           | ($unknown and $idle >= $s.test_gib * 1073741824) as $unsized
+           | (if $unsized then $idle | floor else $full.bytes end) as $e
            | ($w | waiter_cores($in.costs; $s)) as $c
            | ($limit - .cores) as $spare
            # A run that is alone always fits by cores, so one larger than the limit runs too.
@@ -1252,15 +1261,20 @@ def capacity_pass($in):
                   then .behind = "\($w.label) (\($w.kind))" else . end)
                | .holds += $e | .growth += $e | .cores += $c
                | if $takes then
-                   .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e, cores: $c,
-                                  says: "admitted \($w.kind): it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it"}]
+                   .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e, cores: $c, unsized: $unsized,
+                                  says: "admitted \($w.kind): \(if $unsized
+                                    then "its size is not known yet, so it starts alone, held at the \($e | gib) free for runs"
+                                    else "it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it" end)"}]
                  else
                    .aside = {bytes: $e, cores: $c, name: "\($w.label) (\($w.kind))"}
                    | .reasons[$w.id] = "\($w.kind) fits, and is admitted at its own asking" end
              else
                # Short of both, a waiter hears of memory.
                .reasons[$w.id] = if $e > $fits then
-                   "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
+                   "no room for \($w.kind): \(
+                       if $unsized then "its size is not known yet, so it starts alone, held at the \($e | gib) free for runs with none live"
+                       elif $unknown then "its size is not known yet, so it starts alone once at least \($s.test_gib * 1073741824 | gib) (test_gib) is free for runs with none live"
+                       else "it needs \($e | gib)" end), and \([$fits, 0] | max | gib) is free for runs now"
                      + (if $shared < $free
                         then ", bound by the level's share: \([$shared, 0] | max | gib) of \($room.level) (\($room.share | percent)) left"
                         else ": \($in.avail | gib) available, \($s.reserve_gib) GiB kept free, \($claims | gib) promised to stacks, the gate and new sessions, \(.growth - (.aside.bytes // 0) | gib) held for \(.runs) live run(s)\(if .aside == null then "" else ", \(.aside.bytes | gib) set aside for \(.aside.name), which is next" end)" end)

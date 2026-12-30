@@ -446,13 +446,17 @@
 #          fits when its memory and its cores both do. Its estimate is its kind's (costs', else
 #          test_gib or heavy_gib), and its cores its kind's (costs', else its seed). One with a
 #          seed_kind takes the lower of that and the seed_kind's: of memory while it has fewer than
-#          5 samples of its own kind, of cores until its kind's are learned. Its cores fit when they
-#          are at most cores.limit less what the admitted entries, and those the walk admitted or
-#          held before it, hold, an admitted entry holding its own cores, else its kind's; with no
-#          run live and none admitted or held before it they always fit, so a run larger than the
-#          limit runs alone. Its memory fits within its room, the lower of the free room (the
-#          machine's available memory now, less reserve_gib, what the reserved items of stacks,
-#          gates and admissions are over their use, and what each admitted entry holds over its use)
+#          5 samples of its own kind, of cores until its kind's are learned. The size of an
+#          exclusive one is not known while its kind has fewer than 5 samples: when its estimate is
+#          over the idle room (below) and the idle room is test_gib or more, it is estimated at the
+#          idle room, so it is admitted once no run is live, and its entry's unsized is true. Its
+#          cores fit when they are at most cores.limit less what the admitted entries, and those the
+#          walk admitted or held before it, hold, an admitted entry holding its own cores, else its
+#          kind's; with no run live and none admitted or held before it they always fit, so a run
+#          larger than the limit runs alone. Its memory fits within its room, the lower of the free
+#          room (the machine's available memory now, less reserve_gib, what the reserved items of
+#          stacks, gates and admissions are over their use, and what each admitted entry holds over
+#          its use)
 #          and the share room (the level's share of the newest reading's total, less the team's
 #          memory and swap outside its runs, those same claims, and what admitted entries hold). An
 #          admitted entry holds the larger of its estimate and its peak, a test run its peak once
@@ -462,16 +466,23 @@
 #          admitted or held in the walk, the next is passed, taking no room. A waiter that does not
 #          fit is passed by those behind it, unless it has waited 120 seconds since asked and its
 #          memory fits the idle room, the room with no run live, where its cores always would: then
-#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores and
-#          admitted written in its entry; nothing is written to admitted.json. The pass writes
-#          capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with the
-#          reason of every waiting entry it did not admit, and an asking that is not exclusive and
-#          finds a pass under 5 seconds old whose reasons hold its id is answered from it, with no
-#          pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
-#          free for runs before it" on stdout; a waiter left waiting hears one of:
+#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores,
+#          unsized and admitted written in its entry; nothing is written to admitted.json. The pass
+#          writes capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with
+#          the reason of every waiting entry it did not admit, and an asking that is not exclusive
+#          and finds a pass under 5 seconds old whose reasons hold its id is answered from it, with
+#          no pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
+#          free for runs before it" on stdout, or with unsized "admitted <kind>: its size is not
+#          known yet, so it starts alone, held at the <estimate> free for runs"; a waiter left
+#          waiting hears one of:
 #            "no room for <kind>: it needs <estimate>, and <room> is free for runs now: <available>
 #            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
 #            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
+#            or, for one whose size is not known and whose estimate is over the idle room and over
+#            test_gib, "it needs <estimate>" reads "its size is not known yet, so it starts alone,
+#            held at the <idle room> free for runs with none live", or under test_gib of idle room
+#            "its size is not known yet, so it starts alone once at least <test_gib> GiB (test_gib)
+#            is free for runs with none live";
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
@@ -1889,22 +1900,23 @@ entry_answer() {
 # The pass for entry_id, under capacity.lock after entry_answer: it admits whom capacity_pass says
 # to and writes entry_id's answer into $work/answer. Its variables are admit_entry's.
 entry_pass() {
-  local avail pressure result says pass id bytes cores
+  local avail pressure result says pass id bytes cores unsized
   read -r _ avail < <(memory_now) || exit 1
   read -r pressure _ < <(memory_pressure)
-  # The result, what to say, the pass to keep or null, then an "<id> <bytes> <cores>" line per
-  # admitted.
+  # The result, what to say, the pass to keep or null, then an "<id> <bytes> <cores> <unsized>" line
+  # per admitted.
   # shellcheck disable=SC2016 # jq's variables
   decide '
     capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
                    pressure: $pressure, now: now})
-    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes) \(.cores)")' \
+    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes) \(.cores) \(.unsized)")' \
     -r --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
   { IFS= read -r result && IFS= read -r says && IFS= read -r pass; } <"$work/decided"
-  while read -r id bytes cores; do
+  while read -r id bytes cores unsized; do
     # shellcheck disable=SC2016 # jq's variables
-    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores | .admitted = $now' \
-      --argjson bytes "$bytes" --argjson cores "$cores" --arg now "$(runs_now)"
+    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores
+        | .unsized = $unsized | .admitted = $now' \
+      --argjson bytes "$bytes" --argjson cores "$cores" --argjson unsized "$unsized" --arg now "$(runs_now)"
   done < <(tail -n +4 "$work/decided")
   if [[ $pass != null ]]; then
     printf '%s\n' "$pass" >"$RUNS_DIR/pass.$$"
