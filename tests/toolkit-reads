@@ -32,9 +32,12 @@
 # anything under node_modules.
 #
 # What it cannot see: a path put together from variables, one that is only climbs (join(here, "..",
-# "..")), a bare name beside the file (new URL("x.json", import.meta.url)), and an inward test that
-# comes to use a file whose apart line says that none does. The merge queue runs every toolkit
-# test, so such a case fails there. tests/toolkit-reads.bats runs the check on the tree.
+# "..")), a bare name beside the file (new URL("x.json", import.meta.url)), an inward test that
+# comes to use a file whose apart line says that none does, and a .proto.json at the root: git has
+# none today, but toolkits/frontend/scripts/proto reads it from the checkout it is started in, which
+# is this one where an inward test starts it with no directory of its own. The merge queue runs
+# every toolkit test, so such a case fails there. tests/toolkit-reads.bats runs the check on the
+# tree.
 
 import os
 import posixpath
