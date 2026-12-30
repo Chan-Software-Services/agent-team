@@ -7,18 +7,21 @@
 # and future-clock did, so a shard job is never a required check itself, nor is shard-plan, the one
 # job the shards wait for: it plans them and builds the programs they run on one runner, so they
 # never wait for the slower of two.
-# On a pull request to dev and on a branch by hand, the shards run only the bats files the change
-# reaches (tests/run bats --changed) and shellcheck checks only the scripts it reaches
-# (tests/run shellcheck --changed), both from the base tests/ci-base names. On a trial commit, on a
-# pull request to main and by hand with the whole input there is no base, and both check everything,
-# so what the picking leaves out still stops at the merge queue. Every job starts on every event:
-# the picking is in its steps, never in an if: of the job, and no input narrows what the shards or
-# shellcheck check.
+# On a pull request to dev and on a branch by hand, each check with a --changed takes the base
+# tests/ci-base names: the shards run only the bats files the change reaches (tests/run bats
+# --changed), shellcheck checks only the scripts it reaches (tests/run shellcheck --changed), the
+# toolkits job runs only the toolkit tests it can affect (tests/run toolkits --changed), and the
+# rust job checks the workspace only for a Rust path (tests/run rust --changed) and the lease's
+# spec only for a lease path (tests/lease-spec --changed). On a trial commit, on a pull request to
+# main and by hand with the whole input there is no base, and each checks everything, so what the
+# picking leaves out still stops at the merge queue; but on a trial commit the rust job picks the
+# workspace's check from the queue's base. Every job starts on every event: the picking is in its
+# steps, never in an if: of the job, and no input narrows what a run checks.
 # With a base, shard-plan makes the shards' list once, prints it and hands it on in the timings
 # artifact, and the shards share the listed files as they do the whole suite. On a trial commit it
 # makes the list --changed would give from the queue's base instead, by which tests/run names, as a
 # warning, each failed bats file that list lacks (TESTS_CHANGED_FILES): what a pull request's run
-# left out.
+# left out. The toolkits job does the same there for its own tests.
 # shard-plan builds the Rust binaries the scripts run once per run (cargo build --release --locked
 # --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
 # the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
@@ -61,17 +64,18 @@
 # instead for a change known to reach no Rust path, is required by nothing. The
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
 # rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
-# sccache for its case that two checkouts share a dependency's compile, and then
-# tests/code-follow-cargo.bats, which builds the workspace with it, and the case of
-# tests/team-worker.bats that opens a page in a real browser. The rust job checks
-# the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
-# a trial commit, skipping it otherwise, though a trial commit still runs the crates' tests
-# (tests/run rust --tests), and whole by hand; on every event it also holds the
+# sccache for its case that two checkouts share a dependency's compile. Then, when every toolkit
+# test runs or the change reaches it, it runs tests/code-follow-cargo.bats, which builds the
+# workspace with that cargo, and, always, the case of tests/team-worker.bats that opens a page in a
+# real browser and the live cases of a worker's browsers and of the compile server. The rust job
+# checks the Cargo workspace (tests/run rust) where it has a base only when a change reaches a Rust
+# path, skipping it otherwise, though a trial commit still runs the crates' tests
+# (tests/run rust --tests), and whole with none; on every event it also holds the
 # comment lines of bin/ and tests/ to the width; then the lease's Quint spec with
-# Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
-# always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
-# systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
-# against it, and fails when no manager answers. The data job refuses what the PR
+# Apalache (tests/lease-spec), only for a lease path where tests/ci-base names a base, and
+# whole on a trial commit and with no base. Before tests/run rust, the rust job starts the runner
+# user's systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service
+# case runs against it, and fails when no manager answers. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
 # never a value; and, on a change bound for dev, a change that leaves a script that the base's
@@ -411,7 +415,10 @@ jobs:
           CLOCK_RESULT: ${{ needs.future-clock.result }}
         run: '[[ $PLAN_RESULT == success && $RESULT == success && $CLOCK_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, twice its
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. With a base
+  # (tests/ci-base) it runs the toolkit tests the change can affect: every one when a toolkit
+  # changed, and all but the inward ones for any other change (tests/run toolkits --changed). With
+  # none it runs every one. Its set-up steps run on every event. Its limit, twice its
   # longest healthy run (35.0 minutes on 2026-12-26, every step passed, then cancelled at the limit
   # of that day), also holds a run whose first two fetches of the browsers' system libraries ran out
   # their limits (tests/playwright-deps).
@@ -425,7 +432,42 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # First, before a step writes a file in the checkout, which --changed would read as the
+      # change's. The code follow's file below needs the real cargo, which only this job gives it,
+      # so it runs with every toolkit test and where the change reaches it. On a trial commit every
+      # test runs and the list only counts what a pull request's would have left out, so that one's
+      # failure is a warning.
+      - name: Pick the toolkit tests the change can affect
+        id: pick
+        env:
+          WHOLE: ${{ inputs.whole }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=$(tests/ci-base)
+          follow=true
+          if [[ -n $base ]]; then
+            tests/run toolkits --changed "$base" --list >"$RUNNER_TEMP/toolkits.txt"
+            tests/run bats --changed "$base" --list >"$RUNNER_TEMP/bats.txt"
+            every=(tests/toolkits/*.test.mjs)
+            picked=$(wc -l <"$RUNNER_TEMP/toolkits.txt")
+            echo "$picked of ${#every[@]} toolkit test files since $base:"
+            cat "$RUNNER_TEMP/toolkits.txt"
+            if ((picked < ${#every[@]})) && ! grep -qxF tests/code-follow-cargo.bats "$RUNNER_TEMP/bats.txt"; then
+              follow=false
+            fi
+          else
+            echo "every toolkit test"
+            if [[ -n $QUEUE_BASE_SHA ]]; then
+              if ! tests/run toolkits --changed "$QUEUE_BASE_SHA" --list >"$RUNNER_TEMP/changed-toolkits.txt"; then
+                echo "::warning::no list of what --changed would run, so no failed toolkit test is held to it"
+                rm "$RUNNER_TEMP/changed-toolkits.txt"
+              fi
+            fi
+          fi
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "follow=$follow" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
@@ -483,14 +525,16 @@ jobs:
           path: ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.debs }}
       # The runner's own jq is 1.7.1, older than any team machine's; the toolkits' hooks and the
-      # ui-check skill run jq filters, so this job installs the jq test-shards does.
+      # ui-check skill run jq filters, so this job installs the jq test-shards does, outside the
+      # checkout, which tests/run toolkits --changed reads.
       - name: Install jq ${{ env.JQ_VERSION }}
         run: |
-          mkdir jq-bin
-          curl --retry 5 --retry-all-errors -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
-          echo "$JQ_SHA256  jq-bin/jq" | sha256sum -c -
-          chmod +x jq-bin/jq
-          echo "$PWD/jq-bin" >>"$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/jq-bin"
+          jq=$RUNNER_TEMP/jq-bin/jq
+          curl --retry 5 --retry-all-errors -fsSLo "$jq" "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+          echo "$JQ_SHA256  $jq" | sha256sum -c -
+          chmod +x "$jq"
+          echo "$RUNNER_TEMP/jq-bin" >>"$GITHUB_PATH"
       - run: jq --version
       # MongoDB 8.0 starts or exits by the kernel's version (tests/toolkits/helpers/mongo.mjs).
       - name: Show the kernel
@@ -526,11 +570,20 @@ jobs:
       # daemon reports it.
       - name: Pull Docker Hub's images through mirror.gcr.io
         run: tests/docker-hub-mirror
-      - run: tests/run toolkits
+      # On a trial commit, each failed file that --changed would have left out gets a warning.
+      - name: Run the toolkit tests
+        env:
+          PICK_BASE: ${{ steps.pick.outputs.base }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+            export TESTS_CHANGED_FILES=$RUNNER_TEMP/changed-toolkits.txt
+          fi
+          tests/run toolkits ${PICK_BASE:+--changed "$PICK_BASE"}
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
       # file skip it.
       - name: Follow the code checkout with the real cargo
+        if: steps.pick.outputs.follow == 'true'
         timeout-minutes: 10
         env:
           AGENT_TEAM_REAL_CARGO: "1"
@@ -580,10 +633,10 @@ jobs:
   # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
   # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
-  # own command. On a pull request and on a merge queue's trial commit it checks only a change that
-  # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
-  # skips those checks, so the required check reports on every PR and a new advisory fails only a PR
-  # that touches Rust; by hand it checks the whole workspace.
+  # own command. Where it has a base, which tests/ci-base names on a pull request to dev and on a
+  # branch by hand, and the queue on its trial commit, it checks only a change that reaches a Rust
+  # path since it, and otherwise skips those checks, so the required check reports on every PR and a
+  # new advisory fails only a PR that touches Rust; with none it checks the whole workspace.
   # A trial commit that reaches no Rust path still runs the crates' tests, and those alone
   # (tests/run rust --tests): a crate's test may read a file through a path built at run time, which
   # no Rust path names, so the merge queue is where a change that breaks such a test on Linux stops.
@@ -600,12 +653,12 @@ jobs:
   # for the steps after, so tests/run rust runs the Linux adapter's live service case against it;
   # a manager that never answers fails the step.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
-  # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
-  # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
-  # Quint and Apalache only then, and on a trial commit and by hand always, whole. Quint is its
-  # release's standalone binary, Apalache its release's archive and the Rust evaluator quint run
-  # uses its release's archive, each checked by its sha256 and unpacked where Quint looks for its
-  # version (QUINT_HOME), so Quint downloads nothing.
+  # on each invariant in a run of its own, as many at once as the runner has CPUs): with a base
+  # from tests/ci-base only when a change reaches a lease path (tests/lease-spec --changed),
+  # installing Java, Quint and Apalache only then, and on a trial commit and with no base always,
+  # whole. Quint is its release's standalone binary, Apalache its release's archive and the Rust
+  # evaluator quint run uses its release's archive, each checked by its sha256 and unpacked where
+  # Quint looks for its version (QUINT_HOME), so Quint downloads nothing.
   # Where the lease's spec runs, it takes most of the job, and its time swings with the runner.
   # No sccache and no cache action: the workspace builds in well under the limit.
   rust:
@@ -656,14 +709,20 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+      # tests/ci-base's, but on a trial commit the queue's, which must be there: empty, it would
+      # read as no base.
       - name: Name the base
-        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WHOLE: ${{ inputs.whole }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
-          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
-          [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+          if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+            base=$QUEUE_BASE_SHA
+            [[ -n $base ]]
+          else
+            base=$(tests/ci-base)
+          fi
+          echo "RUST_BASE=$base" >>"$GITHUB_ENV"
       - name: Hold the comment lines of bin/ and tests/ to the width
         run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
       # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
@@ -699,7 +758,7 @@ jobs:
           echo "::error::no systemd user manager answered for $user within 30 s"
           exit 1
       - name: Check what the change reaches
-        if: github.event_name != 'workflow_dispatch'
+        if: env.RUST_BASE != ''
         run: tests/run rust --changed "$RUST_BASE"
       - name: Test the crates on a trial commit that reaches no Rust path
         if: github.event_name == 'merge_group'
@@ -707,13 +766,11 @@ jobs:
           paths=$(tests/run rust --changed "$RUST_BASE" --list)
           [[ -n $paths ]] || tests/run rust --tests
       - name: Check the whole workspace
-        if: github.event_name == 'workflow_dispatch'
+        if: env.RUST_BASE == ''
         run: tests/run rust
       - name: Name the lease spec's check
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
-          if [[ $EVENT == pull_request ]]; then
+          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/lease-spec --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -742,10 +799,10 @@ jobs:
           echo "QUINT_HOME=$RUNNER_TEMP/quint-home" >>"$GITHUB_ENV"
           echo "$RUNNER_TEMP/quint-bin" >>"$GITHUB_PATH"
       - name: Check the lease's spec
-        if: env.LEASE_SPEC == '1' && github.event_name == 'pull_request'
+        if: env.LEASE_SPEC == '1' && env.RUST_BASE != '' && github.event_name != 'merge_group'
         run: tests/lease-spec --changed "$RUST_BASE"
       - name: Check the lease's whole spec
-        if: env.LEASE_SPEC == '1' && github.event_name != 'pull_request'
+        if: env.LEASE_SPEC == '1' && (env.RUST_BASE == '' || github.event_name == 'merge_group')
         run: tests/lease-spec
 
   # What the PR adds: no secret in its commits, no real email address, no image and no
