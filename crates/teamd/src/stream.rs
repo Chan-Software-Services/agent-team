@@ -1,7 +1,4 @@
 use std::convert::Infallible;
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -10,7 +7,7 @@ use std::time::Duration;
 use hyper::body::{Body, Bytes, Frame};
 use serde_json::Value;
 use team_api::wire::{DoorJob, StreamFrame};
-use team_core::ledger::ledger_path;
+use team_core::held::Text;
 use team_model::authority::Principal;
 use team_model::error::{Error, LedgerReason, TeamdReason};
 use team_model::rename::wire_upcast;
@@ -101,7 +98,8 @@ pub fn open(
             shared: Arc::clone(shared),
             connected,
         }),
-        cursor: Cursor::new(ledger_path(&shared.identity.team_home), after),
+        shared: Arc::clone(shared),
+        after,
         sender,
         snapshot: shared.snapshot.clone(),
         stopping,
@@ -127,7 +125,8 @@ impl Drop for Leaving {
 struct Producer {
     _hold: Hold,
     door: Option<Leaving>,
-    cursor: Cursor,
+    shared: Arc<Shared>,
+    after: u64,
     sender: mpsc::Sender<Bytes>,
     snapshot: watch::Receiver<Arc<crate::api::Snapshot>>,
     stopping: watch::Receiver<bool>,
@@ -163,34 +162,24 @@ impl Producer {
     }
 
     async fn send_lines(&mut self) -> bool {
-        let mut cursor = self.cursor.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            let frames = cursor.read();
-            (cursor, frames)
-        })
-        .await;
-        let (cursor, frames) = match read {
-            Ok(read) => read,
-            Err(error) => {
-                tracing::warn!("the event stream could not read the ledger: {error}");
-                return true;
-            }
-        };
-        self.cursor = cursor;
-        match frames {
-            Ok(frames) => {
+        let after = self.after;
+        let read = self
+            .shared
+            .read_held(move |held, platform| Ok(frames_after(&held.look(platform)?, after)))
+            .await;
+        match read {
+            Ok((last, frames)) => {
+                self.after = last;
                 for frame in frames {
                     if self.sender.send(frame).await.is_err() {
                         return false;
                     }
                 }
             }
-            Err(error) => {
-                tracing::warn!(
-                    "the event stream could not read {}: {error}",
-                    self.cursor.path.display()
-                );
-            }
+            Err(error) => tracing::warn!(
+                "the event stream could not read {}: {error}",
+                self.shared.held.path().display()
+            ),
         }
         true
     }
@@ -216,53 +205,17 @@ fn job_frame(job: DoorJob) -> Option<Bytes> {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Cursor {
-    path: PathBuf,
-    offset: u64,
-    line: u64,
-    after: u64,
-}
-
-impl Cursor {
-    fn new(path: PathBuf, after: u64) -> Cursor {
-        Cursor {
-            path,
-            offset: 0,
-            line: 0,
-            after,
+fn frames_after(ledger: &Text, after: u64) -> (u64, Vec<Bytes>) {
+    let mut last = after;
+    let mut frames = Vec::new();
+    for (number, line) in ledger.after(after) {
+        last = number;
+        if let Ok(value) = serde_json::from_slice::<Value>(line) {
+            frames.push(Bytes::from(StreamFrame::ledger_sse(
+                number,
+                &wire_upcast(&value),
+            )));
         }
     }
-
-    fn read(&mut self) -> io::Result<Vec<Bytes>> {
-        let mut file = match File::open(&self.path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error),
-        };
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        let mut frames = Vec::new();
-        let mut start = 0;
-        while let Some(end) = bytes
-            .get(start..)
-            .and_then(|rest| rest.iter().position(|byte| *byte == b'\n'))
-        {
-            let line = bytes.get(start..start + end).unwrap_or_default();
-            self.line += 1;
-            self.offset += end as u64 + 1;
-            start += end + 1;
-            if self.line <= self.after {
-                continue;
-            }
-            if let Ok(value) = serde_json::from_slice::<Value>(line) {
-                frames.push(Bytes::from(StreamFrame::ledger_sse(
-                    self.line,
-                    &wire_upcast(&value),
-                )));
-            }
-        }
-        Ok(frames)
-    }
+    (last, frames)
 }

@@ -412,6 +412,16 @@
         "$ref": "#/$defs/FindingsListAnswer"
       }
     },
+    "findings_numbers": {
+      "method": "GET",
+      "path": "/v1/findings/numbers",
+      "request": {
+        "$ref": "#/$defs/FindingsNumbersQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsNumbersAnswer"
+      }
+    },
     "memory_collect": {
       "method": "POST",
       "path": "/v1/memory/collect",
@@ -1912,6 +1922,15 @@
           },
           "default": []
         },
+        "user": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
         "guarded": {
           "type": "array",
           "items": {
@@ -1934,6 +1953,13 @@
           },
           "default": []
         },
+        "confirmed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Confirmed"
+          },
+          "default": []
+        },
         "memory": {
           "type": [
             "string",
@@ -1947,7 +1973,7 @@
         "findings",
         "guarded"
       ],
-      "description": "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists."
+      "description": "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists. confirmed holds each path of the brief's Files outside the approved scope that the approved change needs, with the reason in one line."
     },
     "ReviewWord": {
       "type": "string",
@@ -1955,6 +1981,23 @@
         "pass",
         "findings"
       ]
+    },
+    "Confirmed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "description": "A changed path outside the approved scope that the approved change needs, and why, in one line."
     },
     "Gate": {
       "type": "object",
@@ -4722,6 +4765,13 @@
             "$ref": "#/$defs/QueueRoot"
           },
           "default": []
+        },
+        "audits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAudit"
+          },
+          "default": []
         }
       },
       "required": [
@@ -4766,6 +4816,12 @@
         "proposed": {
           "type": "string",
           "default": ""
+        },
+        "moved": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "priority": {
           "type": "number"
@@ -5107,6 +5163,35 @@
         "proposals"
       ]
     },
+    "QueueAudit": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "opened",
+        "stage",
+        "done"
+      ]
+    },
     "QueueProposeRequest": {
       "type": "object",
       "properties": {
@@ -5388,11 +5473,11 @@
     "FindingsRecordAnswer": {
       "type": "object",
       "properties": {
-        "proposal": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "lines": {
           "type": "array",
@@ -5402,6 +5487,7 @@
         }
       },
       "required": [
+        "proposals",
         "lines"
       ]
     },
@@ -5485,6 +5571,9 @@
         "design": {
           "type": "boolean"
         },
+        "user": {
+          "type": "boolean"
+        },
         "recorded_in": {
           "type": "string"
         },
@@ -5539,7 +5628,160 @@
         "state",
         "note",
         "design",
+        "user",
         "recorded_in"
+      ]
+    },
+    "FindingsNumbersQuery": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "since"
+      ]
+    },
+    "FindingsNumbersAnswer": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "tasks_opened": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "fix_notes": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "fix_notes_percent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "fix_notes_per_hundred_notes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "fix_notes_after_another": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "deepest_chain": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "deepest_chain_task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes_recorded": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_user": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_dropped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_expired": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_taken": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_taken_left": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_taken_left_percent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_left_by_their_reviews": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tasks_merged": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "reviews": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema",
+        "project",
+        "since",
+        "until",
+        "tasks_opened",
+        "fix_notes",
+        "fix_notes_after_another",
+        "deepest_chain",
+        "notes_recorded",
+        "notes_user",
+        "notes_dropped",
+        "notes_expired",
+        "notes_taken",
+        "notes_taken_left",
+        "notes_left_by_their_reviews",
+        "tasks_merged",
+        "reviews"
       ]
     },
     "MemoryCollectRequest": {

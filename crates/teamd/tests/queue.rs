@@ -4,7 +4,7 @@ mod support;
 
 mod common;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -16,11 +16,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{QueueAnswer, QueueItem};
+use team_api::wire::{QueueAnswer, QueueAudit, QueueItem};
 use team_core::ledger::ledger_path;
 use team_core::writer::{Request, Writer};
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
+use team_model::registry::Triage;
 use team_platform::fake::FakePlatform;
 use team_platform::{Environment, Platform};
 use teamd::api::{Job, Shared, Snapshot};
@@ -339,6 +340,48 @@ fn the_answer_carries_the_latest_queue_review_with_its_hand_off_and_none_before(
 }
 
 #[test]
+fn the_answer_carries_the_audits_and_when_each_item_last_moved() {
+    let before = Home::new();
+    before.ledger(&[opened("T2")]);
+    assert_eq!(before.serve().queue().audits, []);
+    let home = Home::new();
+    let audit = |task: &str| {
+        let mut opened = opened(task);
+        opened["path"] = json!("queue-audit");
+        opened
+    };
+    home.ledger(&[
+        opened("T2"),
+        audit("T3"),
+        json!({"ts": START, "task": "T3", "event": "done", "role": "planner"}),
+        json!({"ts": START, "task": "T3", "event": "closed"}),
+        audit("T4"),
+        proposed("a-item", &json!({})),
+        json!({
+            "ts": "2026-12-08T11:30:00Z", "task": "team", "event": "proposal-amended",
+            "proposal": "a-item", "size": "M",
+        }),
+    ]);
+    home.body("a-item", &body_of("a-item"));
+    let served = home.serve();
+    let of = |task: &str, stage: &str, done: bool| QueueAudit {
+        task: task.to_owned(),
+        opened: START.to_owned(),
+        stage: stage.to_owned(),
+        done,
+        worktree: Some(format!("/w/{task}")),
+    };
+    assert_eq!(
+        served.queue().audits,
+        [of("T3", "closed", true), of("T4", "open", false)]
+    );
+    assert_eq!(
+        served.item("a-item").moved.as_deref(),
+        Some("2026-12-08T11:30:00Z")
+    );
+}
+
+#[test]
 fn the_answer_carries_each_waits_facts_on_an_item() {
     let home = Home::new();
     let event = |task: &str, kind: &str, ts: &str, fields: Value| {
@@ -652,7 +695,7 @@ impl Local {
 
     fn read(&self, pass: Pass) -> Seen {
         let reading = Reading {
-            projects: Ok(vec!["proj".to_owned()]),
+            projects: Ok(BTreeMap::from([("proj".to_owned(), Triage::Architecture)])),
             steps: Vec::new(),
             pass,
             now: SystemTime::now(),

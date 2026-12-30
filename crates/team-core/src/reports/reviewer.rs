@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use team_model::contract::{CONTRACT, FieldType};
 use team_model::event::Review;
-use team_model::report::{Done, Gate, ReviewVerdict, ReviewWord};
+use team_model::report::{Confirmed, Done, Gate, ReviewVerdict, ReviewWord};
 use team_model::role::Role;
 use team_model::session::TaskSession;
 
@@ -42,6 +42,7 @@ const SET_BY_TEAMD: [&str; 6] = [
 pub struct Facts {
     pub reviewers: Vec<TaskSession>,
     pub heads: BTreeMap<String, String>,
+    pub outside_scope: BTreeMap<String, Vec<String>>,
     pub apps: Vec<String>,
     pub pr_project: String,
 }
@@ -105,7 +106,12 @@ pub fn verdict(
         None if report.verdict == ReviewWord::Pass && is_sha(target) => target.to_owned(),
         None => return Err(vec![unknown_head(sender, report.verdict, target)]),
     };
-    let memory = review_problems(sender, word, report)?;
+    let outside_scope = sender
+        .brief
+        .as_ref()
+        .and_then(|brief| facts.outside_scope.get(brief))
+        .map_or(&[][..], Vec::as_slice);
+    let memory = review_problems(sender, word, report, outside_scope)?;
     let task = &sender.task;
     let mut fields: Fields = vec![
         ("verdict".to_owned(), text_value(word)),
@@ -125,6 +131,7 @@ pub fn verdict(
         ("change", &report.change),
         ("before", &report.before),
         ("design", &report.design),
+        ("user", &report.user),
     ];
     fields.extend(
         lists
@@ -138,6 +145,14 @@ pub fn verdict(
     }
     if !report.checks.is_empty() {
         fields.push(("checks".to_owned(), Value::from(report.checks.clone())));
+    }
+    if !report.confirmed.is_empty() {
+        let confirmed: Vec<Value> = report
+            .confirmed
+            .iter()
+            .map(|one| json!({"path": one.path, "reason": one.reason.trim()}))
+            .collect();
+        fields.push(("confirmed".to_owned(), Value::from(confirmed)));
     }
     fields.extend(memory.map(|memory| ("memory".to_owned(), Value::from(memory))));
     let done = vec![
@@ -328,6 +343,7 @@ fn review_problems(
     sender: &TaskSession,
     word: &str,
     report: &ReviewVerdict,
+    outside_scope: &[String],
 ) -> Result<Option<String>, Vec<String>> {
     let findings = &report.findings;
     let mut problems = Vec::new();
@@ -414,25 +430,27 @@ fn review_problems(
             sender.task
         ));
     }
-    let design = number_problems(&report.design);
-    if design.is_empty() {
-        let unlisted: BTreeSet<u32> = report
-            .design
-            .iter()
-            .copied()
-            .filter(|number| !report.change.contains(number) && !report.before.contains(number))
-            .collect();
-        if !unlisted.is_empty() {
-            problems.push(format!(
-                "design names {} {}, which neither change nor before lists: a design note is a plain note of one scope",
-                if unlisted.len() == 1 { "note" } else { "notes" },
-                numbered(&unlisted)
-            ));
-        }
-    } else {
+    for (name, list, which) in [
+        ("design", &report.design, "that name a design smell"),
+        (
+            "user",
+            &report.user,
+            "about a fault a user of the product would hit",
+        ),
+    ] {
+        marked_problems(name, list, which, report, &mut problems);
+    }
+    let both: BTreeSet<u32> = report
+        .user
+        .iter()
+        .copied()
+        .filter(|number| report.design.contains(number))
+        .collect();
+    if !both.is_empty() {
         problems.push(format!(
-            "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:{}",
-            lines(&design)
+            "user names {} {}, which design lists: a note is a design note or a user note, never both",
+            if both.len() == 1 { "note" } else { "notes" },
+            numbered(&both)
         ));
     }
     let widening = number_problems(&report.widening);
@@ -459,6 +477,13 @@ fn review_problems(
     if !report.checks.is_empty() && (word == "findings" || !distinct_commands(&report.checks)) {
         problems.push("the verdict's checks lists only the commands of check boxes a pass read, each once, on one line and with no backtick".to_owned());
     }
+    let confirmed = confirmed_problems(&report.confirmed, outside_scope);
+    if !confirmed.is_empty() {
+        problems.push(format!(
+            "confirmed lists the paths of the brief's Files outside the approved scope that the change needs, each once as {{path, reason}} with a reason of one line:{}",
+            lines(&confirmed)
+        ));
+    }
     let mut check = Check::new("verdict");
     let memory = report
         .memory
@@ -474,11 +499,69 @@ fn review_problems(
     }
 }
 
+fn confirmed_problems(confirmed: &[Confirmed], outside_scope: &[String]) -> Vec<String> {
+    let listed: BTreeSet<&String> = outside_scope.iter().collect();
+    let mut seen = BTreeMap::new();
+    for one in confirmed {
+        *seen.entry(&one.path).or_insert(0) += 1;
+    }
+    let shown = |path: &String| Value::from(path.as_str());
+    let mut problems: Vec<String> = seen
+        .keys()
+        .filter(|path| !listed.contains(*path))
+        .map(|path| format!("{}: not in the brief's list", shown(path)))
+        .collect();
+    problems.extend(
+        confirmed
+            .iter()
+            .filter(|one| {
+                let reason = one.reason.trim();
+                reason.is_empty() || reason.contains(['\n', '\r'])
+            })
+            .map(|one| format!("{}: its reason is not one line of text", shown(&one.path))),
+    );
+    problems.extend(
+        seen.into_iter()
+            .filter(|(_, times)| *times > 1)
+            .map(|(path, times)| format!("{}: named {times} times", shown(path))),
+    );
+    problems
+}
+
 fn distinct_commands(checks: &[String]) -> bool {
     let mut seen = BTreeSet::new();
     checks.iter().all(|command| {
         !command.is_empty() && !command.contains(['\n', '\r', '`']) && seen.insert(command)
     })
+}
+
+fn marked_problems(
+    name: &str,
+    list: &[u32],
+    which: &str,
+    report: &ReviewVerdict,
+    problems: &mut Vec<String>,
+) {
+    let numbers = number_problems(list);
+    if !numbers.is_empty() {
+        problems.push(format!(
+            "{name} lists the numbers of the plain notes {which}, each a whole number above 0, once:{}",
+            lines(&numbers)
+        ));
+        return;
+    }
+    let unlisted: BTreeSet<u32> = list
+        .iter()
+        .copied()
+        .filter(|number| !report.change.contains(number) && !report.before.contains(number))
+        .collect();
+    if !unlisted.is_empty() {
+        problems.push(format!(
+            "{name} names {} {}, which neither change nor before lists: a {name} note is a plain note of one scope",
+            if unlisted.len() == 1 { "note" } else { "notes" },
+            numbered(&unlisted)
+        ));
+    }
 }
 
 fn number_problems(list: &[u32]) -> Vec<String> {

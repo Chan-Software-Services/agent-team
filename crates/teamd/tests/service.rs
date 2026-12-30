@@ -2,6 +2,7 @@
 
 mod answers;
 mod common;
+mod home;
 
 use std::fs::{self, File};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -1739,10 +1740,8 @@ fn a_service_that_shows_no_process_is_told_before_the_limit() {
 
 #[cfg(target_os = "linux")]
 mod command {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
-
     use super::*;
+    use crate::home::Home;
 
     const SYSTEMCTL: &str = r#"#!/bin/sh
 [ "$1" = probe ] && exit 0
@@ -1753,7 +1752,8 @@ echo "$*" >>"${0%/*}/calls"
     const ACTING: [&str; 6] = ["install", "uninstall", "start", "stop", "restart", "ensure"];
 
     struct Host {
-        machine: Machine,
+        home: Home,
+        user: PathBuf,
         installed: usize,
     }
 
@@ -1765,36 +1765,34 @@ echo "$*" >>"${0%/*}/calls"
 
     impl Host {
         fn with_installed(units: &[&str]) -> Host {
-            let machine = Machine::new();
-            let bin = machine.root.join("bin");
-            fs::create_dir_all(&bin).expect("the stub's directory");
-            fs::create_dir_all(machine.root.join("unbuilt")).expect("a checkout with no build");
-            let directory = machine.root.join(".config/systemd/user");
+            let home = Home::new();
+            let user = home.root().join("user");
+            fs::create_dir_all(home.root().join("unbuilt")).expect("a checkout with no build");
+            let release = home.code().join("target/release");
+            fs::create_dir_all(&release).expect("the code");
+            for binary in ["teamd", "door-discord"] {
+                File::create(release.join(binary)).expect("the binary");
+            }
+            let directory = user.join(".config/systemd/user");
             fs::create_dir_all(&directory).expect("the units' directory");
             for unit in units {
                 File::create(directory.join(format!("{unit}.service"))).expect("the unit");
             }
-            let systemctl = bin.join("systemctl");
-            fs::write(&systemctl, SYSTEMCTL).expect("the stub");
-            fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).expect("it runs");
-            common::wait_until_runnable(&systemctl);
+            home.stub("systemctl", SYSTEMCTL);
+            common::wait_until_runnable(&home.bin().join("systemctl"));
             Host {
-                machine,
+                home,
+                user,
                 installed: units.len(),
             }
         }
 
         fn service(&self, role: Option<&str>, args: &[&str]) -> Said {
-            let root = &self.machine.root;
-            let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+            let mut command = self.home.program().command(&["service"]);
             command
-                .env_clear()
-                .env("HOME", root)
-                .env("TEAM_HOME", self.machine.records())
-                .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(root))
-                .env("PATH", root.join("bin"))
-                .arg("service")
-                .args(args);
+                .args(args)
+                .env("HOME", &self.user)
+                .env("PATH", self.home.bin());
             if let Some(role) = role {
                 command.env("AGENT_TEAM_ROLE", role);
             }
@@ -1807,7 +1805,7 @@ echo "$*" >>"${0%/*}/calls"
         }
 
         fn acting(&self, role: Option<&str>, word: &str) -> Said {
-            let unbuilt = self.machine.root.join("unbuilt").display().to_string();
+            let unbuilt = self.home.root().join("unbuilt").display().to_string();
             match word {
                 "ensure" => self.service(role, &[word, "--code", &unbuilt]),
                 _ => self.service(role, &[word]),
@@ -1815,11 +1813,11 @@ echo "$*" >>"${0%/*}/calls"
         }
 
         fn calls(&self) -> String {
-            fs::read_to_string(self.machine.root.join("bin/calls")).unwrap_or_default()
+            fs::read_to_string(self.home.bin().join("calls")).unwrap_or_default()
         }
 
         fn wrote_nothing(&self) -> bool {
-            let units: Vec<u64> = fs::read_dir(self.machine.root.join(".config/systemd/user"))
+            let units: Vec<u64> = fs::read_dir(self.user.join(".config/systemd/user"))
                 .expect("the units' directory")
                 .map(|unit| {
                     unit.expect("a unit")
@@ -1828,7 +1826,7 @@ echo "$*" >>"${0%/*}/calls"
                         .len()
                 })
                 .collect();
-            units == vec![0; self.installed] && !self.machine.root.join(".local").exists()
+            units == vec![0; self.installed] && !self.user.join(".local").exists()
         }
     }
 
@@ -1906,7 +1904,7 @@ echo "$*" >>"${0%/*}/calls"
             (&[][..], "teamd"),
         ] {
             let host = Host::with_installed(installed);
-            let code = host.machine.code().display().to_string();
+            let code = host.home.code().display().to_string();
             let said = host.service(None, &["ensure", "--no-install", "--code", &code]);
             assert_eq!(
                 (said.code, said.stdout.as_str(), said.stderr),
@@ -1930,7 +1928,7 @@ echo "$*" >>"${0%/*}/calls"
     #[test]
     fn ensure_no_install_with_both_installed_does_what_ensure_does() {
         let host = Host::with_installed(&[NAME, DOOR_NAME]);
-        let unbuilt = host.machine.root.join("unbuilt").display().to_string();
+        let unbuilt = host.home.root().join("unbuilt").display().to_string();
         let plain = host.service(None, &["ensure", "--code", &unbuilt]);
         let kept = host.service(None, &["ensure", "--no-install", "--code", &unbuilt]);
         assert!(plain.stderr.contains("is not built"), "{}", plain.stderr);

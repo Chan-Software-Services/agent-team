@@ -16,11 +16,12 @@
 #   launch_singleton <name>      refuses while `claude agents --json --all` lists a session named
 #                                <name> in any state but stopped, naming its id.
 #   launch_settings <template> <mcp template or ""> <connectors or ""> <out settings> <out mcp>
-#                   [@<KEY>@=<value>...]
+#                   <tool env> [@<KEY>@=<value>...]
 #                                writes the session's MCP config and settings, the servers its
-#                                list names but its own denied, and the worker login's
-#                                environment when bin/lib/worker-login names one; refuses, before
-#                                writing anything, while that login is not on this machine.
+#                                list names but its own denied, <tool env> in the settings' env,
+#                                and there the worker login's environment when
+#                                bin/lib/worker-login names one; refuses, before writing
+#                                anything, while that login is not on this machine.
 #   launch_skills_off <settings> [--keep <skill>]... <directory>...
 #                                turns off, in the written settings, each of the user's personal
 #                                skills but one named as a skill of any directory given or by a
@@ -88,11 +89,11 @@ launch_singleton() {
   [[ -z $live ]] || die "$article $name is already live: session $live; stop it with claude stop $live first"
 }
 
-# launch_settings <template> <mcp template or ""> <connectors or ""> <out settings> <out mcp>
-# [@<KEY>@=<value>...]: writes <out mcp>, the MCP template (an empty one names no server), and
-# <out settings>, the settings template with deniedMcpServers set, each written whole and then
-# moved into place. In every string of both, @TEAM_CODE@ names this checkout, and each extra
-# @<KEY>@ its value.
+# launch_settings <template> <mcp template or ""> <connectors or ""> <out settings> <out mcp> <tool
+# env> [@<KEY>@=<value>...]: writes <out mcp>, the MCP template (an empty one names no server), and
+# <out settings>, the settings template with deniedMcpServers set, each written whole and then moved
+# into place. In every string of both, @TEAM_CODE@ names this checkout, and each extra @<KEY>@ its
+# value.
 # The servers denied are every one that `claude mcp list`, run in the working directory, names,
 # but the MCP template's own, those of a plugin the settings enable (plugin:<plugin>:<server>), and
 # the claude.ai connectors <connectors> keeps, a JSON list of names, by exact name (none when it is
@@ -102,16 +103,17 @@ launch_singleton() {
 # format, naming its first line, since a changed format would deny nothing; an empty list, or Claude
 # Code's "No MCP servers configured." line, denies none. The list's health check starts the servers,
 # so they get no lock.
-# With the worker login on (bin/lib/github-login.sh), the settings' env gains worker_login_env's
-# pairs, so gh and git in the session answer as that login; with it off, the settings are the
-# template's alone. Before writing anything it refuses, with the reader's message, a malformed
-# bin/lib/worker-login, and, naming the reason and the fix, a login whose file is not usable here,
-# since gh and git would then answer as the machine's own login.
+# The settings' env gains <tool env>, session_tool_env's JSON (bin/lib/temp-files.sh). With the
+# worker login on (bin/lib/github-login.sh), it gains worker_login_env's pairs too, so gh and git in
+# the session answer as that login; with it off, it has no login of its own. Before writing anything
+# it refuses, with the reader's message, a malformed bin/lib/worker-login, and, naming the reason
+# and the fix, a login whose file is not usable here, since gh and git would then answer as the
+# machine's own login.
 launch_settings() {
-  local template=$1 mcp_template=$2 connectors=$3 settings=$4 mcp=$5 code listed line first='' empty='' pair subs
+  local template=$1 mcp_template=$2 connectors=$3 settings=$4 mcp=$5 tool_env=$6 code listed line first='' empty='' pair subs
   local kept='[]' login_name login_env
   local -a servers=() named=()
-  shift 5
+  shift 6
   login_name=$(worker_login) || exit 1
   login_env=$(worker_login_settings_env "$login_name") || exit 1
   if [[ -n $connectors ]]; then
@@ -146,7 +148,8 @@ launch_settings() {
   [[ ${#servers[@]} -gt 0 || -z $first || -n $empty ]] ||
     die "claude mcp list printed lines but named no server in its format (\"<name>: <what it runs> - <health>\"), so the servers to deny are unknown; its first line: $first"
 
-  jq --argjson subs "$subs" --slurpfile mcp "$mcp" --argjson connectors "$kept" --argjson login "$login_env" \
+  jq --argjson subs "$subs" --slurpfile mcp "$mcp" --argjson connectors "$kept" \
+    --argjson added "$(jq -cn --argjson tools "$tool_env" --argjson login "$login_env" '$tools + $login')" \
     "$substitute"' as $settings
     | (($mcp[0].mcpServers // {} | keys) + $connectors) as $own
     | [$settings.enabledPlugins // {} | to_entries[] | select(.value == true) | "plugin:\(.key | split("@")[0]):"] as $plugins
@@ -154,7 +157,7 @@ launch_settings() {
     | .deniedMcpServers = [$ARGS.positional | unique[]
         | select(. as $name | (IN($own[]) | not) and all($plugins[]; . as $p | $name | startswith($p) | not))
         | {serverName: .}]
-    | if $login == {} then . else .env = (.env // {}) + $login end' "$template" --args "${servers[@]}" >"$settings.$$"
+    | .env = (.env // {}) + $added' "$template" --args "${servers[@]}" >"$settings.$$"
   mv -f "$settings.$$" "$settings"
 }
 

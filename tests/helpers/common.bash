@@ -50,9 +50,11 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS and
 # TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them and no
 # copy of bin/ looks for a target/: each variable as the suite was started with, when it names an
-# executable (CI's teamd job's binaries), else teamd_path or team_cli_path in this checkout with the
-# real home, building both under their lock when the one asked for is missing or stale
-# (bin/lib/teamd.sh). Each is resolved once per bats run, by the first file to load this one, and
+# executable (CI's shard-plan job's binaries), else teamd_path or team_cli_path in this checkout
+# with the real home, building both under their lock when the one asked for is missing or stale
+# (bin/lib/teamd.sh): in a linked worktree, whose .git is a file, unoptimised, by Cargo.toml's
+# profile bats, where the machine's store has no build of the same sources to take, and as released
+# in any other checkout. Each is resolved once per bats run, by the first file to load this one, and
 # kept in the run's directory. door-discord is resolved at the first discord_stub, which resolves it
 # as teamd and team are, in the checkout these helpers are in (RUN_CHECKOUT) with the home bats was
 # started with (RUN_HOME), never a test's copy of the checkout (login_off_checkout) or its sandbox's
@@ -72,6 +74,8 @@ prebuilt_for_tests() {
   fi
   # shellcheck source=bin/lib/teamd.sh
   source "$RUN_CHECKOUT/bin/lib/teamd.sh"
+  # shellcheck disable=SC2034 # read by teamd.sh's build
+  [[ ! -f $RUN_CHECKOUT/.git ]] || _teamd_profile=bats
   new=$(mktemp "$BATS_RUN_TMPDIR/.$1.XXXXXX")
   if ! path=$(HOME=$RUN_HOME "$3" 2>"$new"); then
     path=$BATS_RUN_TMPDIR/$1-unbuilt
@@ -391,6 +395,11 @@ sandbox() {
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
+  # A write-confined session running the suite gives its commands variables of its own
+  # (bin/lib/confine.py) that mark them as confined, name a path of that session or change how
+  # Chrome starts: with them a test's ledger_append would spool to that session's real relay. The
+  # toolchain and tool cache directories it also names stay, but for XDG_CACHE_HOME, unset above.
+  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR CHROME_DEVTOOLS_AXI_CHROME_ARGS
   guard_sandbox
 }
 
@@ -734,7 +743,7 @@ mcp_report() {
   run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    jq -cn --argjson arguments "$4" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
+    jq -c '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: .}}' <<<"$4"
   )
   # shellcheck disable=SC2154 # lines is bats' run's
   assert_equal "${#lines[@]}" 2
@@ -786,6 +795,9 @@ state_but_teamd() {
 # and exiting <status> (default 0) on every call, for a test of a script that waits with it
 # (team-next T<n> --ci). It is CODE_CHECKOUT when a test made one (code_checkout first), else a
 # copy of bin/ made here, as with_lifecycle_from's; its calls are stub_calls team-ci-wait.
+# The checkout's team-merge, which a passed end runs, is the logging stub too, silent with exit 0
+# until the test gives it a reply (stub_reply or stub_script team-merge), its calls stub_calls
+# team-merge; REAL_TEAM_MERGE=1 leaves the checkout its own.
 ci_wait_ends() {
   if [[ -z ${CODE_CHECKOUT:-} ]]; then
     export CODE_CHECKOUT=$BATS_TEST_TMPDIR/ci-wait-code
@@ -794,6 +806,10 @@ ci_wait_ends() {
   fi
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-ci-wait"
+  if [[ -z ${REAL_TEAM_MERGE:-} ]]; then
+    ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-merge"
+    [[ -e $STUB_FIXTURES/team-merge.status || -e $STUB_FIXTURES/team-merge.sh ]] || echo 0 >"$STUB_FIXTURES/team-merge.status"
+  fi
   stub_reply team-ci-wait "$(jq -cn --arg o "$1" --arg h "$2" --arg t "${4:-team-ci-wait: $1}" --argjson f "${5:-[]}" \
     '{schema: "team-ci-wait/1", outcome: $o, head: (if $h == "" then null else $h end), text: $t, failures: $f}')" "${3:-0}"
 }
@@ -1213,7 +1229,7 @@ daniel_said() {
 }
 
 # What a session may hold in place of the id of Daniel's message: each is refused as the message of
-# a merge word, a plan approval and a script's yes.
+# a plan approval and a script's yes.
 # shellcheck disable=SC2034 # read by the tests
 NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
   uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
@@ -2190,17 +2206,22 @@ ledger_anchor() {
     '{lines: $lines, head: $head}'
 }
 
+# lease_commit <filter>: a commit after the lease branch's head on the team home's origin, with the
+# jq <filter> applied to lease.json, which the branch does not yet point at.
+lease_commit() {
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git blob tree
+  blob=$(lease_json | jq -c "$1" | git -C "${origin:?}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+  git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: rewrite the lease"
+}
+
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago, or, for
 # `null`, with no renewal time at all, as a lease edited by hand may be: a new commit on the
 # branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
-  local origin blob tree commit
-  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = if $m == null then null else (now - $m * 60 | floor | todate) end' |
-    git -C "${origin:?}" hash-object -w --stdin)
-  tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
-  commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
-  git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  local commit
+  commit=$(lease_commit "$1 as \$m | .renewed_at = if \$m == null then null else (now - \$m * 60 | floor | todate) end")
+  git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" update-ref refs/heads/lease "$commit"
 }
 
 # Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
@@ -2514,4 +2535,11 @@ assert_regex() {
     printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
     return 1
   fi
+}
+
+# tool_env_of <name>: the env that keeps a session's tool caches in <name>'s folder on disk, as
+# JSON, as bin/lib/temp-files.sh session_tool_env gives it.
+tool_env_of() {
+  jq -cn --arg tools "$HOME/.cache/agent-team/sessions/$1/tools" '{NODE_COMPILE_CACHE: "\($tools)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tools)/playwright-transform", PUPPETEER_TMP_DIR: $tools}'
 }

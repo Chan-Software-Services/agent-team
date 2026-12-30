@@ -13,20 +13,30 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::{Layout, Served};
 use team_api::client::{Client, ClientError, Events};
-use team_api::wire::{DoorJob, DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame};
+use team_api::wire::{
+    ConversationKind, ConversationOpenRequest, DoorJob, DoorJobResult, PostAnswer, PostRequest,
+    PostTo, StreamFrame,
+};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
+use team_core::writer::Writer;
 use team_harness::fake::FakeHarness;
 use team_harness::listing::SessionListing;
 use team_model::chain;
 use team_model::error::Class;
 use team_model::ids::DoorKind;
 use team_model::lease::{PROBE, Probe, RECORD, State};
+use team_model::lifecycle::TABLE;
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
-use team_platform::fake::Operation;
-use teamd::doors;
+use team_platform::fake::{FakePlatform, Operation};
+use team_platform::socket::Hangup;
+use teamd::api::{Job, Snapshot};
+use teamd::background::{Asked, Background};
+use teamd::words::Rechecks;
+use teamd::{doors, posts, staged};
+use tokio::sync::{mpsc, watch};
 
 const CAP: Duration = Duration::from_millis(600);
 const ONE_SECOND: Duration = Duration::from_secs(1);
@@ -259,11 +269,155 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
     assert_eq!(ledger_lines(&served), Vec::<Value>::new());
 }
 
-fn door_served() -> (Served, String) {
-    door_served_with(&[], false)
+#[test]
+fn an_opening_whose_caller_goes_once_its_claim_is_written_queues_no_door_job_and_is_settled_failed()
+{
+    let layout = layout(None);
+    let platform = Arc::clone(&layout.platform);
+    probed(&platform);
+    let mut parts = layout.parts();
+    parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
+    parts.wait_cap = Some(CAP);
+    staged::prepare(&layout.home.join("staged")).expect("the staging directory");
+    let mut writer = Writer::open(
+        platform.as_ref(),
+        &layout.home,
+        TABLE.lifecycle_from.map(str::to_owned),
+    )
+    .expect("the writer");
+    let (_published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
+    let (jobs, mut queued) = mpsc::channel(4);
+    let shared = Arc::new(parts.detached(jobs, snapshot, Rechecks::channel().0));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+
+    let refused = runtime.block_on(async {
+        let (watched, caller) = tokio::net::UnixStream::pair().expect("a pair");
+        let hangup = Arc::new(Hangup::of(&watched).expect("a watched caller"));
+        let request = ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the gone caller's".to_owned(),
+            from: None,
+        };
+        let opening = tokio::spawn(posts::open(shared, request, Some(hangup)));
+        let Some(Job::Append(claim, _, reply)) = queued.recv().await else {
+            panic!("the claim was not queued first");
+        };
+        let claimed = writer.append(platform.as_ref(), &claim);
+        drop(caller);
+        assert!(reply.send(claimed).is_ok());
+        let Some(Job::AppendAll(settle, reply)) = queued.recv().await else {
+            panic!("the claim was not settled");
+        };
+        let settled = writer.append_all_unless_gone(platform.as_ref(), &settle, &|| false);
+        assert!(reply.send(settled).is_ok());
+        opening.await.expect("the opening's task")
+    });
+
+    let refused = refused.expect_err("an opening whose caller has gone");
+    assert!(
+        refused.to_string().contains(
+            "the caller hung up before the opening of a thread under #assistant was sent to the door, so it was not made"
+        ),
+        "{refused}"
+    );
+    let ledger = fs::read_to_string(layout.home.join("ledger.jsonl")).expect("the ledger");
+    let lines: Vec<(Value, Value)> = ledger
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+        .map(|line| (line["event"].clone(), line["outcome"].clone()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (json!("effect-claimed"), Value::Null),
+            (json!("effect-settled"), json!("failed")),
+        ],
+        "{ledger}"
+    );
 }
 
-fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
+#[test]
+fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made() {
+    let (served, token) = door_served();
+    let door = Client::connect_as_door(&served.platform().runtime_dir(), served.home(), &token)
+        .expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let lock = hold_the_ledger_lock(&served);
+    let asked = ledger_lock_asks(&served);
+    let body = json!({"kind": "assistant", "name": "the gone caller's"}).to_string();
+    let request = format!(
+        "POST /v1/conversations/open HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut caller = UnixStream::connect(served.client().socket()).expect("the socket");
+    caller.write_all(request.as_bytes()).expect("the request");
+    let started = Instant::now();
+    while ledger_lock_asks(&served) == asked {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the claim never asked for the lock: {}",
+            served.log.text()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    drop(caller);
+    drop(lock);
+
+    let client = served.client();
+    let next = thread::spawn(move || {
+        client.conversation_open(&ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the next one".to_owned(),
+            from: None,
+        })
+    });
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(
+        job.work.fields().expect("its fields")["name"],
+        json!("the next one")
+    );
+    let opened = json!({"conversation": {"door": "discord", "id": "700"}});
+    door.door_result(
+        &job.id,
+        &DoorJobResult(opened.as_object().expect("an object").clone()),
+    )
+    .expect("the result is taken");
+    next.join().expect("the caller ends").expect("opened");
+    let lines = effect_lines(&served);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+}
+
+fn probed(platform: &FakePlatform) -> PathBuf {
+    let state = platform.state_dir();
+    fs::create_dir_all(&state).expect("the state directory");
+    let now = SystemClock.now();
+    let probe = Probe {
+        checked_at: format!("{now:.0}"),
+        reachable: true,
+        tip: None,
+        lease: None,
+        unchanged_seconds: 0,
+    };
+    fs::write(
+        state.join(PROBE),
+        serde_json::to_vec(&probe).expect("the probe's bytes"),
+    )
+    .expect("the probe");
+    state
+}
+
+fn door_served() -> (Served, String) {
+    door_served_with(&[], false, support::only([]))
+}
+
+fn door_served_with(more: &[&str], released: bool, asked: Asked) -> (Served, String) {
     let layout = layout(Some(std::process::id()));
     let platform = Arc::clone(&layout.platform);
     fs::write(
@@ -283,21 +437,7 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
         ),
     )
     .expect("the registry");
-    let state = platform.state_dir();
-    fs::create_dir_all(&state).expect("the state directory");
-    let now = SystemClock.now();
-    let probe = Probe {
-        checked_at: format!("{now:.0}"),
-        reachable: true,
-        tip: None,
-        lease: None,
-        unchanged_seconds: 0,
-    };
-    fs::write(
-        state.join(PROBE),
-        serde_json::to_vec(&probe).expect("the probe's bytes"),
-    )
-    .expect("the probe");
+    let state = probed(&platform);
     if released {
         lease_record(&state, State::Released);
     }
@@ -310,6 +450,7 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
     parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
     parts.wait_cap = Some(CAP);
+    parts.asked = asked;
     parts.notice_poll = Duration::from_millis(100);
     parts.harness = Arc::new(|| Ok(Box::new(FakeHarness::new())));
     parts.observe = Arc::new(|| Ok(vec![session_of(1), coordinator()]));
@@ -483,7 +624,11 @@ fn wait_for_lines(served: &Served, lines: usize) {
 
 #[test]
 fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_it() {
-    let (served, _token) = door_served_with(&[CLAIMED, OWES_NO_NOTICE], true);
+    let (served, _token) = door_served_with(
+        &[CLAIMED, OWES_NO_NOTICE],
+        true,
+        support::only([Background::CoordinatorNotices]),
+    );
     let client = served.client();
     let before = fs::read_to_string(served.home().join("ledger.jsonl")).expect("the ledger");
     assert_eq!(before.lines().count(), 3, "{before}");

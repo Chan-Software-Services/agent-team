@@ -369,7 +369,9 @@ async fn append(shared: &Arc<Shared>, mut line: SettingLine) -> Result<(), Error
         fields.insert("task".to_owned(), TaskId::team().as_str().into());
         fields.insert("event".to_owned(), SettingLine::KIND.into());
     }
-    posts::append_one(shared, event.to_string()).await
+    posts::append_all(shared, vec![event.to_string()], None)
+        .await
+        .map(|_| ())
 }
 
 async fn tell(shared: &Arc<Shared>, name: MachineSetting) -> Result<(), Error> {

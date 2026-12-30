@@ -29,9 +29,9 @@ fn chose(models: &Models, category: &str, project: Option<&str>, path: Option<&s
 }
 
 #[test]
-fn the_table_has_thirty_categories_and_seven_roles_in_order() {
-    assert_eq!(CATEGORIES.len(), 30);
-    assert_eq!(CATEGORIES[29], "consultant");
+fn the_table_has_thirty_one_categories_and_seven_roles_in_order() {
+    assert_eq!(CATEGORIES.len(), 31);
+    assert_eq!(CATEGORIES[30], "consultant");
     assert_eq!(CATEGORIES[0], "default");
     assert_eq!(
         roles().collect::<Vec<_>>(),
@@ -131,7 +131,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "\"default\" = { model = \"opus\", effort = \"high\" }\n\"reviewer.rereview\" = { model = \"sonnet\" }\n\"planner\" = { subagent_model = \"haiku\" }\n",
     );
     let rows = models.list(None, None);
-    assert_eq!(rows.len(), 30);
+    assert_eq!(rows.len(), 31);
     assert_eq!(
         rows.iter()
             .map(|row| row.category.as_str())
@@ -140,7 +140,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
     );
     let text = models::table(&rows);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 31);
+    assert_eq!(lines.len(), 32);
     assert_eq!(
         lines[0],
         "category                      model   from               effort  from"
@@ -150,7 +150,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "planner                       opus    default            high    default  subagent_model haiku from planner"
     );
     assert_eq!(
-        lines[23],
+        lines[24],
         "reviewer.rereview             sonnet  reviewer.rereview  high    default"
     );
     let absent = models::table(&Models::absent().list(None, None));
@@ -231,7 +231,7 @@ fn check_names_each_problem_in_the_files_order_with_the_keys_before_the_values()
             "\"builder team=x\": unknown qualifier 'team'; one of project, path".to_owned(),
             "\"builder path=small project=alpha\": the qualifiers go project= first, then path=, each at most once".to_owned(),
             "\"builder project=nowhere\": project 'nowhere' is not in the registry; known: alpha, beta".to_owned(),
-            "\"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, topic, optimize".to_owned(),
+            "\"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic, optimize".to_owned(),
             "\"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort".to_owned(),
             "\"ops\": must be an inline table, such as { model = \"opus\", effort = \"high\" }".to_owned(),
             format!("\"ops.load-check\": subagent_model: 'claude-' is not {}", models::MODEL_FORM),

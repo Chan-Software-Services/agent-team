@@ -28,6 +28,10 @@
 # job runs too, and refuses with each one's output; those read the working tree as well. A tool that
 # is not on PATH is skipped with a line on stderr, as on a machine without it, and CI then judges
 # it.
+# When it changes LAYOUT.md, it runs tests/layout-lines, of the hook's own checkout, on the file as
+# staged, whatever the worktree's copy holds, and refuses with each line of the Layout section the
+# script names, which CI's tests/repo.bats refuses too; a status but 0 is the script having stopped,
+# which the refusal says. In a checkout without the script it skips this.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check,
 # tests/bound-kills, tests/bare-negations or tests/bounded-waits, naming each line any finds. Those
 # are the tests' source files (the shell files under tests/ but tests/vendor/ and tests/fixtures/,
@@ -43,8 +47,9 @@
 # file; in a merge it judges the index against the merge's other parent, so that what dev brings in
 # is not the branch's own change.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks,
-# width and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am,
-# a fast-forward merge) meets pre-push's records and branch checks instead, but none of those three.
+# width, LAYOUT.md and test checks too, as it sources this); a commit that skips both (cherry-pick,
+# revert, am, a fast-forward merge) meets pre-push's records and branch checks instead, but none of
+# those four.
 # Exit 0 the commit may go ahead, 1 refused with the reason on stderr.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still commits.
@@ -154,6 +159,22 @@ if grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$' \
   }
   rust_check "comment-check check" comment-check check
   rust_check "cargo fmt --all --check" cargo fmt --all --check
+fi
+
+# The form of LAYOUT.md's Layout section, as staged, when the commit changes the file.
+layout_lines=$TEAM_CODE/tests/layout-lines
+if [[ -x $layout_lines ]] && ! git diff --cached --quiet -- LAYOUT.md &&
+  git cat-file -e :LAYOUT.md 2>/dev/null; then
+  status=0
+  found=$(git show :LAYOUT.md | "$layout_lines" /dev/stdin) || status=$?
+  if ((status)); then
+    die "refused: layout-lines stopped with status $status before judging the staged LAYOUT.md"
+  elif [[ -n $found ]]; then
+    refused=1
+    echo "${0##*/}: refused: LAYOUT.md's Layout section holds one thing per line of at most 300 \
+characters, alphabetical within each list, which CI's tests/repo.bats refuses too:
+  ${found//$'\n'/$'\n'  }" >&2
+  fi
 fi
 
 checks=$TEAM_CODE/tests

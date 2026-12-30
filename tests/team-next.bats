@@ -412,6 +412,71 @@ Pictures: D1"
   assert_equal "${lines[-1]}" "${ask/"$first"/"$id"}"
 }
 
+# opens <more>: the command that opens a prototype, up to its directories.
+opens() {
+  echo "node $REPO_ROOT/servers/look.mjs open $1"
+}
+
+@test "a picture question of either planner has the commands that open its pages, for each directory with one" {
+  local dir=$wt/.scratch/task round=$wt/.scratch/task/questions-1.md session
+  mkdir -p "$dir"/{list,head,app}/shots
+  touch "$dir"/list/shots/{B1-phone,B2-phone}.png "$dir"/{head/shots/C1,app/shots/D1}-phone.png
+  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $dir/list/shots/B1-phone.png, $dir/list/shots/B2-phone.png" \
+    "**Q2** - **Head**: which?" "Pictures: $dir/head/shots/C1-phone.png" \
+    "**Q3** - **Foot**: which?" "Pictures: $dir/app/shots/D1-phone.png" >"$round"
+  for session in "f0000001 planner-feature" "f0000002 planner-research"; do
+    launched "${session% *}" "${session#* }" '[]' planner
+    rm -f "$dir"/{list,head}/page.json
+    # No directory has a page: pictures of the real app have none.
+    sends "${session% *}" question "text=$round"
+    run_bin -0 team-next T7 --report "$id"
+    assert_contains "${lines[-1]}" "or ask Daniel with team ask T7 <id> --file"
+    run -1 grep -F 'look.mjs' <<<"$output"
+    echo '{}' >"$dir/list/page.json"
+    run_bin -0 team-next T7 --report "$id"
+    assert_equal "${lines[-2]}" "when Daniel asks to open one: $(opens "--dir $dir/list --option <option>"), then team post T7 --file <a file with the link it prints>; the ask stays open"
+    assert_contains "${lines[-1]}" "or ask Daniel with team ask T7 <id> --file"
+    echo '{}' >"$dir/head/page.json"
+    run_bin -0 team-next T7 --report "$id"
+    assert_contains "${lines[-2]}" "$(opens "--dir $dir/list --dir $dir/head --option <option>"), then"
+  done
+}
+
+@test "a report of a prototype to open has the commands that open it, post its link and end the park" {
+  launched f0000001 "" '[]' planner
+  local dir=$wt/.scratch/task/proto odd=$wt/.scratch/task/odd\;name
+  mkdir -p "$dir" "$odd"
+  echo '{}' | tee "$dir/page.json" >"$odd/page.json"
+  event blocked '{reason: "an earlier one", cause: "worker", role: "planner", session: "f0000001"}'
+  sends planner blocked what=open-prototype "why=$dir ~${odd#"$HOME"} B2"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "${lines[-1]}" "no hand-off for BLOCKED open-prototype: run $(opens "--dir $dir --dir $wt/.scratch/task/odd\\;name --option B2"), then team post --interview T7 --file <a file with the link it prints>, then team-log T7 resumed id=blocked-2"
+  # No option named: the first of the latest round is drawn.
+  sends planner blocked what=open-prototype "why=$dir"
+  run_bin -0 team-next T7 --report "$id"
+  assert_contains "${lines[-1]}" "run $(opens "--dir $dir"), then"
+  assert_contains "${lines[-1]}" "resumed id=blocked-3"
+  # The printed step ends the park, and the same report again has no park to end.
+  run_bin -0 team-log T7 resumed id=blocked-3
+  run_bin -0 team-next T7 --report "$id"
+  run -1 grep -F 'resumed id=' <<<"$output"
+}
+
+@test "a report of a prototype that cannot be opened prints no command, and another blocked report asks for none" {
+  launched f0000001 "" '[]' planner
+  local dir=$wt/.scratch/task/proto why
+  mkdir -p "$dir"
+  for why in "$dir B" ".scratch/task/proto B" "B"; do
+    sends planner blocked what=open-prototype "why=$why"
+    run_bin -1 team-next T7 --report "$id"
+    assert_contains "$output" "have its sender name each prototype directory by its full path, then the option"
+    run -1 grep -F 'look.mjs' <<<"$output"
+  done
+  sends planner blocked what=prototype "why=$dir B"
+  run_bin -0 team-next T7 --report "$id"
+  assert_equal "${lines[-1]}" "no hand-off for BLOCKED"
+}
+
 @test "a question's own file of its ask is never written through a link, in its name or in a directory above it" {
   launched f0000001 "" '[]' planner
   local dir=$wt/.scratch/task outside=$BATS_TEST_TMPDIR/outside
@@ -480,7 +545,8 @@ no hand-off for QUESTION: answer it from the plan and spec and log your answer w
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}
 {\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":29}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":{\"door\":\"discord\",\"id\":\"1564000000000000007\"}}"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  # With the space before it, since four digits alone can stand in a hex key.
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré| 1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi
@@ -490,7 +556,7 @@ no hand-off for QUESTION: answer it from the plan and spec and log your answer w
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=ops session=d0000001 report_chars=${#answer}
 no hand-off for DONE"
-  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré| 1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi

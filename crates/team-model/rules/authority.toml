@@ -55,7 +55,7 @@ test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_
 
 [[rule]]
 id = "authority.validity.default-merge"
-sentence = "The default merge word, an approved plan, is valid for the plan's digest with the PR inside its scope and off the guarded list."
+sentence = "The approved plan a PR merges on is valid for the plan's digest, with each path of the PR inside its scope or confirmed by the review that stands for the head."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
@@ -118,7 +118,7 @@ test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_
 
 [[rule]]
 id = "authority.validity.merge-delegation"
-sentence = "Daniel's standing merge word is valid for the team's own project, while the reviewer App guards its merges, until it is withdrawn."
+sentence = "Daniel's merge delegation is valid for the team's own project, while the reviewer App guards its merges, until it is withdrawn."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }

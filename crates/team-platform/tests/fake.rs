@@ -39,6 +39,8 @@ fn the_fake_records_each_operation() {
         .expect("an append of lines");
     fake.read(&file).expect("a read");
     fake.read_tail(&file, 2).expect("a tail");
+    fake.read_from(&file, 4, &mut |_| ())
+        .expect("a read from an offset");
     fake.replace_atomically(&file, b"two\n").expect("a replace");
     let directory = root.path().join("doors");
     let token = directory.join("discord.token");
@@ -102,6 +104,10 @@ fn the_fake_records_each_operation() {
             Operation::ReadTail {
                 path: file.clone(),
                 max: 2
+            },
+            Operation::ReadFrom {
+                path: file.clone(),
+                from: 4
             },
             Operation::ReplaceAtomically {
                 path: file.clone(),
@@ -189,6 +195,38 @@ fn the_fake_plays_a_scripted_exit_and_records_each_spawn() {
         fake.reap(other).expect("a reap").signal().is_none(),
         "a scripted exit is not a signal"
     );
+}
+
+#[test]
+fn a_child_sees_only_the_environment_the_fake_was_given_and_the_calls_own() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let mut call = ProcessSpec::new("/usr/bin/env");
+    call.environment = vec![("CALLS_OWN".into(), "call".into())];
+    call.unset_environment = vec!["UNSET_BY_THE_CALL".into()];
+    call.stdout = Stdio::Capture;
+    let seen = || {
+        let child = fake.spawn(&call).expect("a spawn");
+        let finished = fake.finish(child, None).expect("env ends");
+        let mut lines: Vec<String> = finished.stdout.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let mine = std::env::var("CARGO_MANIFEST_DIR").expect("cargo names the crate");
+    let mine = format!("CARGO_MANIFEST_DIR={mine}");
+
+    let inherited = seen();
+    assert!(inherited.contains(&mine), "{inherited:?}");
+    assert!(
+        inherited.contains(&"CALLS_OWN=call".to_owned()),
+        "{inherited:?}"
+    );
+
+    fake.give_children(vec![
+        ("GIVEN".into(), "given".into()),
+        ("UNSET_BY_THE_CALL".into(), "given".into()),
+    ]);
+    assert_eq!(seen(), ["CALLS_OWN=call", "GIVEN=given"]);
 }
 
 #[test]
@@ -316,6 +354,30 @@ fn the_fake_fails_the_next_append_of_the_named_file_alone_once_told_to() {
         fake.read(&file).expect("a read"),
         Some(b"first\nsecond\n".to_vec())
     );
+}
+
+#[test]
+fn a_held_replace_is_not_on_the_disk_until_it_is_released() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let file = root.path().join("probe.json");
+    let other = root.path().join("lease.json");
+    fake.replace_atomically(&file, b"old").expect("a replace");
+    let held = fake.hold_next_replace(&file);
+    fake.replace_atomically(&other, b"elsewhere")
+        .expect("another file");
+    assert!(!held.reached(Duration::ZERO));
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| fake.replace_atomically(&file, b"new"));
+        assert!(held.reached(Duration::from_secs(30)));
+        assert!(held.reached(Duration::ZERO));
+        assert_eq!(fake.read(&file).expect("a read"), Some(b"old".to_vec()));
+        held.release();
+        writer.join().expect("the writer").expect("the held write");
+    });
+    assert_eq!(fake.read(&file).expect("a read"), Some(b"new".to_vec()));
+    fake.replace_atomically(&file, b"after")
+        .expect("a later replace is not held");
 }
 
 #[test]
@@ -533,6 +595,8 @@ fn the_fake_refuses_a_path_outside_its_root() {
             fake.append_line(&path, b"x").expect_err("an append"),
             fake.read(&path).expect_err("a read"),
             fake.read_tail(&path, 1).expect_err("a tail"),
+            fake.read_from(&path, 0, &mut |_| ())
+                .expect_err("a read from an offset"),
             fake.replace_atomically(&path, b"x").expect_err("a replace"),
             fake.file_state(&path).expect_err("a state"),
             fake.real_path(&path).expect_err("a real path"),

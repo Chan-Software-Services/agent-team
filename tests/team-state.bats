@@ -593,7 +593,7 @@ TOML
   rules='[{"type": "merge_queue", "ruleset_id": 9, "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN"}}]'
   stub_github
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr | del(.merge_authority)' <<<"$output")" "$(jq -cn --arg head "$head" '{
+  assert_equal "$(jq -c '.pr | del(.merge_gates)' <<<"$output")" "$(jq -cn --arg head "$head" '{
     url: "https://github.com/owner/proj/pull/5", number: 5, repo: "owner/proj", project: "proj",
     state: "open", base: "main", branch: null, head: $head, ledger_head: $head[:8], head_moved: false,
     caught_up: false, checks: {passed: ["agent-review", "docs", "shellcheck"], failing: ["deploy", "lint"], pending: ["build"]},
@@ -601,10 +601,9 @@ TOML
     agent_review: "success", merge_approved: true, behind_by: 0,
     queue: {merge_method: "MERGE", grouping_strategy: "ALLGREEN"},
     review_app: null, review_check: null, review_check_run: null, review_check_by: null, queued: null}')"
-  # The words, as merge_authority derives them: a legacy merge-approved, naming no head, holds on
-  # the ledger for the PR's latest pr event; no plan is approved.
-  assert_equal "$(jq -c '.pr.merge_authority | [.word, [.words[] | .word, .applies, .holds]]' <<<"$output")" \
-    '["head",["head",true,true,"default",false,false]]'
+  # No plan is approved, and an old merge-approved is none of the gates.
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons[0]]' <<<"$output")" \
+    '[false,"T14 has no approved plan: no plan-approved is logged"]'
   assert_equal "$(stub_calls gh)" "$(jq -cn --arg head "$head" '
     ["pr", "view", "5", "--repo", "owner/proj", "--json", "number,state,baseRefName,headRefOid,headRefName,changedFiles"],
     ["pr", "checks", "5", "--repo", "owner/proj", "--json", "name,bucket,state"],
@@ -635,12 +634,7 @@ TOML
     '["merged","1111111",true,"failure",false]'
 }
 
-@test "merge_approved stays true once a word is given, though a review that found something since asks for it again" {
-  # The assistant's walk re-checks a PR it collected from team inbox --json by team-state; the
-  # inbox asks for the word again here (word_stands in bin/lib/ledger.jq), so a re-check on
-  # merge_approved would drop a PR that still waits on Daniel, and so would one on
-  # merge_authority's word, whose per-head word holds on the head it names; the latest approval's
-  # ts dates the word instead.
+@test "merge_approved stays true once a word is given, though a review that found something came after it" {
   open_task
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 review '{verdict: "pass", head: "1111111"}'
@@ -651,8 +645,7 @@ TOML
   event T14 review '{verdict: "pass", head: "'"${head:0:7}"'"}'
   stub_github '{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'"}' '[]' '[]'
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr | [.state, .merge_approved, .merge_authority.word, .merge_authority.words[0].facts.approval.ts]' <<<"$output")" \
-    '["open",true,"head","2026-10-22T03:00:00Z"]'
+  assert_equal "$(jq -c '.pr | [.state, .merge_approved]' <<<"$output")" '["open",true]'
   assert_equal "$(jq -r .phase <<<"$output")" awaiting-merge
 }
 
@@ -797,7 +790,7 @@ EOF
   stub_reply claude '[{"id": "59709d99", "sessionId": "59709d99-7687", "name": "T14-builder", "status": "idle", "state": "working"}]'
   github_down
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr | del(.merge_authority)' <<<"$output")" "$(jq -cn --arg head "$head" '{
+  assert_equal "$(jq -c '.pr | del(.merge_gates)' <<<"$output")" "$(jq -cn --arg head "$head" '{
     url: "https://github.com/owner/proj/pull/5", number: 5, repo: "owner/proj", project: "proj",
     ledger_head: $head, merge_approved: true,
     error: "gh pr view: error connecting to api.github.com", queued: null}')"
@@ -831,7 +824,7 @@ EOF
     '[{"name": "test", "bucket": "fail", "state": "FAILURE"}, {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]' '[]'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 merged a1b2c3d (head moved) checks 1/2 agent-review success | checks waiting"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 merged a1b2c3d (head moved) checks 1/2 agent-review success | checks waiting | gates do not hold: T14 has no approved plan: no plan-approved is logged (and 1 more)"
 }
 
 @test "a head team-catch-up made from the ledger head is caught up cleanly, not moved" {
@@ -847,7 +840,7 @@ EOF
     '["feat/T14-tooling","1111111",true,true]'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d (caught up cleanly with main) checks 1/1 agent-review success | checks waiting"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d (caught up cleanly with main) checks 1/1 agent-review success | checks waiting | gates do not hold: T14 has no approved plan: no plan-approved is logged (and 2 more)"
 }
 
 @test "a moved head that no latest caught-up event of the PR made from the ledger head is moved, not caught up" {
@@ -1105,8 +1098,8 @@ approved() {
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0000"}, scope: ["src/", "README.md"]}'
 }
 
-# A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope>
-# <message> [<task>], in #coordinator.
+# A stop of merges or their giving back, of <task> (T14): said <kind> <scope> <message> [<task>], in
+# #coordinator.
 said() {
   ledger_line --arg t "${4:-T14}" --arg e "$1" --arg s "$2" --arg m "$3" \
     '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, message: $m, channel: "1562486564871995482"}'
@@ -1117,62 +1110,71 @@ files_read() {
   stub_calls gh | jq -e 'select(.[0] == "api" and .[1] == "repos/owner/proj/pulls/5/files")' >/dev/null
 }
 
-@test "a task awaiting merge whose PR the default word covers says so, the PR's files read" {
+@test "a task awaiting merge whose PR's gates hold says so, the PR's files read" {
   awaiting_merge
   approved
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '[.phase, .pr.merge_authority.word, (.pr.merge_authority.words[] | [.word, .applies, .holds, .reasons])]' <<<"$output")" \
-    "$(jq -cn '["awaiting-merge", "default",
-      ["head", false, false, ["no merge-approved event for https://github.com/owner/proj/pull/5: Daniel'"'"'s word is not recorded"]],
-      ["default", true, true, []]]')"
-  assert_equal "$(jq -c '.pr.merge_authority.words[1].facts | [.by, .scope, .branch, .withdrawn, .restored]' <<<"$output")" \
+  assert_equal "$(jq -c '[.phase, (.pr.merge_gates | .holds, .reasons, .stopped, .refused)]' <<<"$output")" '["awaiting-merge",true,[],null,null]'
+  assert_equal "$(jq -c '.pr.merge_gates.facts | [.by, .scope, .branch, .withdrawn, .restored]' <<<"$output")" \
     '["coordinator",["src/","README.md"],"feat/T14-tooling",null,null]'
+  assert_equal "$(jq '.pr | has("merge_authority")' <<<"$output")" false
   files_read
   assert_equal "$(stub_calls gh | jq -c 'select(.[0:2] == ["pr", "view"]) | .[-1]')" \
     '"number,state,baseRefName,headRefOid,headRefName,changedFiles"'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | default word covers it"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | gates hold"
 
   # It is said before any waiting.
   event T14 waiting '{on: "CI", reason: "a rerun"}'
   run_bin -0 team-state T14
   assert_equal "$output" \
-    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | default word covers it | parks: waiting-1 outside since 2026-10-22T02:00:00Z: a rerun"
+    "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | gates hold | parks: waiting-1 outside since 2026-10-22T02:00:00Z: a rerun"
 }
 
-@test "a PR of the team's own project has the default word's one reason, with no file list read" {
+@test "a PR of the team's own project has the reviewer App's reason while it is off, with no file list read" {
   awaiting_merge
   approved
   # proj's repo is the code checkout's origin, so proj is the team's own.
   code_checkout
   git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/owner/proj.git
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority | [.word, .words[1].reasons]' <<<"$output")" \
-    "[null,[\"the team's own project merges unattended only behind the reviewer App's check, which is not set up\"]]"
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    "[false,[\"the team's own project merges unattended only behind the reviewer App's check, which is not set up\"]]"
   run ! files_read
   run_bin -0 team-state T14
   assert_equal "${output#*agent-review missing}" \
-    " | checks waiting | default word does not cover it: the team's own project merges unattended only behind the reviewer App's check, which is not set up"
+    " | checks waiting | gates do not hold: the team's own project merges unattended only behind the reviewer App's check, which is not set up"
 }
 
-@test "a PR the default word does not cover names the first reason, how many more, and every one in the JSON" {
-  awaiting_merge .github/workflows/ci.yml src/tooling.py
+@test "a PR whose gates do not hold names the first reason, how many more, and every one in the JSON" {
+  # A guarded path is no reason of its own: its place in the plan's scope is.
+  awaiting_merge .github/workflows/ci.yml docs/notes.md src/tooling.py
   approved
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority | [.word, .words[1].holds, .words[1].reasons]' <<<"$output")" "$(jq -cn '[null, false, [
-    ".github/workflows/ci.yml is a guarded path (ci): a change there comes back to Daniel",
-    ".github/workflows/ci.yml is outside the approved plan'"'"'s scope: src/, README.md"]]')"
+  local unconfirmed="2 changed paths are outside the approved plan's scope (src/, README.md), and the review that stands for the head does not confirm that the change needs them: .github/workflows/ci.yml, docs/notes.md. Have the builder take the change out, or put it to Daniel as a plan ask"
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    "$(jq -cn --arg r "$unconfirmed" '[false, [$r]]')"
+  GH_VIEW=${GH_VIEW/feat\/T14-tooling/fix\/other}
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r '.pr.merge_gates.reasons[1]' <<<"$output")" "$unconfirmed"
   run_bin -0 team-state T14
   assert_equal "${output#*agent-review missing}" \
-    " | checks waiting | default word does not cover it: .github/workflows/ci.yml is a guarded path (ci): a change there comes back to Daniel (and 1 more)"
+    " | checks waiting | gates do not hold: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj (and 1 more)"
+
+  # The review that stands for the head confirms both, so the gates hold.
+  GH_VIEW=${GH_VIEW/fix\/other/feat\/T14-tooling}
+  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [\"ci\"],
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0},
+    confirmed: [{path: \".github/workflows/ci.yml\", reason: \"a\"}, {path: \"docs/notes.md\", reason: \"b\"}]}"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" '[true,[]]'
 
   # A ledger reason is named alone, with no file list read.
-  event T14 review "{verdict: \"fail\", head: \"1111111\", findings: {security: 1, \"real-data\": 0}, guarded: []}"
+  event T14 merge-default-withdrawn '{scope: "task", message: "1563000000000000003"}'
   : >"$STUB_CALLS/gh.log"
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[1].reasons' <<<"$output")" "$(jq -cn '[
-    "the review of the head 1111111, at 2026-10-22T02:00:00Z, counted 1 security finding: such a finding on the task, even fixed, comes back to Daniel"]')"
+  assert_equal "$(jq -c '.pr.merge_gates.reasons | length' <<<"$output")" 1
   run ! files_read
 
   # One reason alone has no count; a PR from another branch is one, as team-merge says it.
@@ -1182,67 +1184,75 @@ files_read() {
   GH_VIEW=${GH_VIEW/feat\/T14-tooling/fix\/other}
   run_bin -0 team-state T14
   assert_equal "${output#*agent-review missing}" \
-    " | checks waiting | default word does not cover it: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj"
+    " | checks waiting | gates do not hold: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj"
 
-  # GitHub it cannot read leaves it uncovered, saying why.
+  # GitHub it cannot read is one, saying why.
   : >"$TEAM_HOME/ledger.jsonl"
   awaiting_merge
   approved
   github_down
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority | [.word, .words[1].reasons]' <<<"$output")" \
-    '[null,["GitHub cannot be read: gh pr view: error connecting to api.github.com"]]'
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    '[false,["GitHub cannot be read: gh pr view: error connecting to api.github.com"]]'
 }
 
-@test "a withdrawn default word is told as withdrawn, with no file list read, until it is given back" {
+@test "a PR team-merge refused at its head has gates that do not hold, in that refusal's words" {
+  awaiting_merge
+  approved
+  event T14 merge-word-refused "{word: \"default\", url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", reasons: [\"the plan changed since its approval\"]}"
+  run_bin -0 team-state T14
+  assert_equal "${output#*agent-review missing}" " | checks waiting | gates do not hold: the plan changed since its approval"
+}
+
+@test "merges stopped for a task's project are told as stopped, with no file list read, until given back" {
   awaiting_merge
   approved
   said merge-default-withdrawn proj 1563000000000000001 T9
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons, .facts.withdrawn.message.id]' <<<"$output")" \
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons, .stopped.message.id]' <<<"$output")" \
     "$(jq -cn '[false,
-      ["the default word was withdrawn for project proj at 2026-10-22T03:00:00Z in Discord message 1563000000000000001, and not given back since"],
+      ["merges were stopped for project proj at 2026-10-22T03:00:00Z in Discord message 1563000000000000001, and not given back since"],
       "1563000000000000001"]')"
   run ! files_read
   run_bin -0 team-state T14
-  assert_equal "${output#*agent-review missing}" " | checks waiting | default word withdrawn"
+  assert_equal "${output#*agent-review missing}" " | checks waiting | merges stopped"
 
-  # Given back for every project, it covers the PR again; Daniel's message is team-merge's to read.
+  # Given back for every project, the gates hold again; Daniel's message is team-merge's to read.
   said merge-default-restored all 1563000000000000002
   run_bin -0 team-state T14
-  assert_equal "${output#*agent-review missing}" " | checks waiting | default word covers it"
+  assert_equal "${output#*agent-review missing}" " | checks waiting | gates hold"
 }
 
-@test "a task not awaiting merge, or with no plan approved, has no default word text and reads no file list" {
+@test "a task not awaiting merge has no gates text and reads no file list, and one with no plan approved says so" {
   awaiting_merge
   approved
   event T14 review "{verdict: \"fail\", head: \"$head\", findings: {blocking: 1}, guarded: []}"
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '[.phase, .pr.merge_authority.words[1].applies, .pr.merge_authority.words[1].reasons]' <<<"$output")" \
-    "$(jq -cn '["in-review", true, ["the latest review of the head a1b2c3d, at 2026-10-22T02:00:00Z, is fail, not pass"]]')"
+  assert_equal "$(jq -c '[.phase, .pr.merge_gates.holds, .pr.merge_gates.reasons[0]]' <<<"$output")" \
+    "$(jq -cn '["in-review", false, "the latest review of the head a1b2c3d, at 2026-10-22T02:00:00Z, is fail, not pass"]')"
   run ! files_read
   run_bin -0 team-state T14
   assert_equal "$output" "T14 proj feature in-review | no live worker | review 2 fail | PR #5 a1b2c3d checks 1/1 agent-review missing"
 
-  # With no plan approved, the default word does not apply, and the line says nothing of it.
   : >"$TEAM_HOME/ledger.jsonl"
   awaiting_merge
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.applies, .reasons]' <<<"$output")" \
-    '[false,["T14 has no approved plan: no plan-approved is logged"]]'
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons, .facts]' <<<"$output")" \
+    '[false,["T14 has no approved plan: no plan-approved is logged"],null]'
   run ! files_read
   run_bin -0 team-state T14
-  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting"
+  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | gates do not hold: T14 has no approved plan: no plan-approved is logged"
 }
 
 @test "checks_wait is what the latest pass waits on, null with none, and the line says checks <state> while one stands" {
+  local gates="gates do not hold: T14 has no approved plan: no plan-approved is logged"
   awaiting_merge
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .checks_wait <<<"$output")" \
     "$(jq -cn --arg head "$head" '{url: "https://github.com/owner/proj/pull/5", reviewed: $head[:8], head: $head[:8],
       since: "2026-10-22T02:00:00Z", state: "waiting", reruns: []}')"
   run_bin -0 team-state T14
-  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting"
+  assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting | $gates"
 
   # The checks wait's ends, as team-next T14 --ci logs them, each the state shown.
   local outcome
@@ -1252,7 +1262,7 @@ files_read() {
     run_bin -0 team-state T14 --json
     assert_equal "$(jq -c '.checks_wait | [.state, .since]' <<<"$output")" "[\"$outcome\",\"2026-10-22T03:00:00Z\"]"
     run_bin -0 team-state T14
-    assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks $outcome"
+    assert_equal "$output" "T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks $outcome | $gates"
   done
 
   # A review that is not a pass stands no wait: null, and nothing on the line.
@@ -1265,6 +1275,7 @@ files_read() {
 
 @test "a PR in the merge queue shows since when, and whether a team-merge holds the task's lock, until its dequeued or merged" {
   local url=https://github.com/owner/proj/pull/5 line pid lock
+  local gates="gates do not hold: T14 has no approved plan: no plan-approved is logged"
   awaiting_merge
   line="T14 proj feature awaiting-merge | no live worker | review 1 pass | PR #5 a1b2c3d checks 1/1 agent-review missing | checks waiting"
   run_bin -0 team-state T14 --json
@@ -1274,31 +1285,31 @@ files_read() {
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued <<<"$output")" "{\"since\":\"2026-10-22T03:00:00Z\",\"head\":\"$head\",\"waited_on\":false}"
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # The lock file a team-merge that ended left, which nobody holds, is no wait.
   lock=$HOME/.local/state/agent-team/merge/T14.lock
   mkdir -p "${lock%/*}"
   echo 4242 >"$lock"
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # Held, a team-merge is waiting; the read takes no lock, so one more holder could not have it
   # while the first does, and can the moment it ends.
   pid=$(hold_merge_lock T14)
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, team-merge is waiting"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, team-merge is waiting | $gates"
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .pr.queued.waited_on <<<"$output")" true
   run ! flock -n "$lock" true
   release_merge_lock "$pid"
   flock -n "$lock" true
   run_bin -0 team-state T14
-  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
+  assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14 | $gates"
   # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no
   # queue.
   ledger_line --arg url "$url/" --arg head "$head" \
     '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "dequeued", url: $url, head: $head, reason: "GitHub gives no reason"}'
   run_bin -0 team-state T14
-  assert_equal "$output" "$line"
+  assert_equal "$output" "$line | $gates"
   # Queued again, then merged: in no queue.
   ledger_line --arg url "$url" --arg head "$head" \
     '{ts: "2026-10-22T04:00:00Z", task: "T14", event: "queued", url: $url, head: $head, project: "proj"}'
@@ -1602,7 +1613,7 @@ STUB
   sed -i "/^  \"pr view\"/r $BATS_TEST_TMPDIR/arms" "$STUB_FIXTURES/gh.sh"
   run_bin -0 --separate-stderr team-state T14 --json
   state=$output
-  assert_equal "$(jq -c '.pr | [.queue != null, .queued.waited_on, .merge_authority.word]' <<<"$state")" '[true,false,"default"]'
+  assert_equal "$(jq -c '.pr | [.queue != null, .queued.waited_on, .merge_gates.holds]' <<<"$state")" '[true,false,true]'
   mkdir "$BATS_TEST_TMPDIR/inherited-rules"
   echo 1 >"$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.status"
   touch "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.out" "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.err"

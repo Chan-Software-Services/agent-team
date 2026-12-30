@@ -18,7 +18,7 @@ use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
 use team_model::contract::ACT_KEY_FIELD;
 use team_model::effect::{EffectKey, EffectKind, Effects};
-use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
+use team_model::error::{DoorReason, Error, ItemReason, WordReason};
 use team_model::event::{ItemClosed, ItemNumbered, ItemOpened, ItemSurfaced, Resumed};
 use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
@@ -830,16 +830,14 @@ async fn answered_by_number(
     number: u32,
     message: &str,
 ) -> Result<Option<(TaskId, String)>, Error> {
-    let path = ledger::ledger_path(&shared.platform.team_home()?);
-    let platform = Arc::clone(&shared.platform);
     let message = message.to_owned();
-    let found = tokio::task::spawn_blocking(move || {
-        ledger::last_event(platform.as_ref(), &path, |event| {
-            items::answered_by_number(event, &message, number)
+    let found = shared
+        .read_held(move |held, platform| {
+            ledger::last_event(&held.look(platform)?, |event| {
+                items::answered_by_number(event, &message, number)
+            })
         })
-    })
-    .await
-    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
+        .await?;
     let Some(found) = found else {
         return Ok(None);
     };
@@ -1299,12 +1297,10 @@ pub(crate) fn push_due(batched: &Batched) -> Option<PushDue> {
 }
 
 pub(crate) async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec<Value>, Error> {
-    let path = ledger::ledger_path(&shared.platform.team_home()?);
-    let platform = Arc::clone(&shared.platform);
     let task = task.as_str().to_owned();
-    tokio::task::spawn_blocking(move || ledger::task_events(platform.as_ref(), &path, &task))
+    shared
+        .read_held(move |held, platform| ledger::task_events(&held.look(platform)?, &task))
         .await
-        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
 }
 
 pub(crate) fn open(

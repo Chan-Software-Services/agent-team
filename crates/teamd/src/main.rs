@@ -5,6 +5,7 @@ mod serve;
 mod session;
 mod vcs;
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
 use team_model::role::Role;
 use team_platform::{Platform, STOP_LIMIT};
+use teamd::background::{Asked, Background};
 use teamd::{doors, service};
 
 #[derive(Debug, Parser)]
@@ -382,6 +384,17 @@ fn ledger_file(platform: &dyn Platform, file: Option<PathBuf>) -> Result<PathBuf
     }
 }
 
+fn asked(no_lease_watch: bool, no_inbox: bool) -> Asked {
+    let mut left_out = BTreeSet::new();
+    if no_lease_watch {
+        left_out.insert(Background::LeaseWatch);
+    }
+    if no_inbox {
+        left_out.extend([Background::Inbox, Background::MergeList]);
+    }
+    Asked::AllBut(left_out)
+}
+
 fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), ClientError> {
     match command.group {
         Group::Generate(Generated::Contract) => write!(streams.stdout, "{}", contract_json())
@@ -408,8 +421,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Clie
                 idle_exit: idle_exit.map(Duration::from_secs),
                 heartbeat: !no_heartbeat,
                 code: code.unwrap_or_else(code_dir),
-                lease_watch: !no_lease_watch,
-                inbox: !no_inbox,
+                asked: asked(no_lease_watch, no_inbox),
             },
         )?),
         Group::Service(command) => Ok(run_service(command, platform(os)?.as_ref(), streams)?),
@@ -634,6 +646,42 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use team_model::error::Class;
+
+    fn asked_by(flags: &[&str]) -> Asked {
+        let arguments: Vec<OsString> = ["teamd", "serve"]
+            .iter()
+            .chain(flags)
+            .map(OsString::from)
+            .collect();
+        let command = parse(&arguments, &mut Vec::new()).expect("the command line parses");
+        let Group::Serve {
+            no_lease_watch,
+            no_inbox,
+            ..
+        } = command.group
+        else {
+            panic!("serve parses as another group");
+        };
+        asked(no_lease_watch, no_inbox)
+    }
+
+    #[test]
+    fn serve_asks_for_every_background_job_but_those_its_flags_leave_out() {
+        let all_but = |left_out: &[Background]| Asked::AllBut(left_out.iter().copied().collect());
+        let (watch, inbox, merge) = (
+            Background::LeaseWatch,
+            Background::Inbox,
+            Background::MergeList,
+        );
+        assert_eq!(asked_by(&[]), all_but(&[]));
+        assert_eq!(asked_by(&["--no-lease-watch"]), all_but(&[watch]));
+        assert_eq!(asked_by(&["--no-inbox"]), all_but(&[inbox, merge]));
+        assert_eq!(
+            asked_by(&["--no-lease-watch", "--no-inbox"]),
+            all_but(&[watch, inbox, merge])
+        );
+        assert_eq!(asked_by(&["--no-heartbeat"]), all_but(&[]));
+    }
 
     fn outcome(arguments: &[&str], os: &str) -> (Result<(), ClientError>, String) {
         let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();

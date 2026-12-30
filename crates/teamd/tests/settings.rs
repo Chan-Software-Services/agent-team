@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use support::{Layout, Served, UID};
+use support::{Layout, Served, UID, only};
 use team_api::client::{Client, Next};
 use team_api::door::{DoorFailure, DoorFailureClass, DoorWork, PostAnswer, result};
 use team_api::wire::{AnswerAskRequest, DoorJob, DoorJobResult, StreamFrame};
@@ -25,6 +25,7 @@ use team_model::setting::MachineSetting;
 use team_platform::fake::FakePlatform;
 use team_platform::socket::Peer;
 use team_platform::{Environment, Platform};
+use teamd::background::Background;
 use teamd::{doors, settings};
 
 const HERE: &str = "box-1";
@@ -247,6 +248,7 @@ impl Town {
         hold(layout.platform.as_ref(), HERE);
         let clock = Arc::new(FakeClock::new(time(now)));
         let mut parts = layout.parts();
+        parts.asked = only([Background::Settings]);
         parts.clock = Arc::clone(&clock) as _;
         let served = layout.serve(parts);
         let platform = Arc::clone(served.platform());
@@ -430,6 +432,16 @@ fn is_put_back(name: &str, good: Option<&str>, broken: &str, problem: &str, put:
          What broke: {problem}\nPut back: {put}\n"
     );
     assert!(post.starts_with(&words), "{post}");
+}
+
+#[test]
+fn a_heartbeat_mark_looks_after_the_settings() {
+    let town = Town::new("2026-12-25T09:00:00Z");
+    town.write("capacity.json", GOOD);
+
+    town.served.beat();
+
+    wait_for("the first good copy", || town.count("setting") == 1);
 }
 
 #[test]

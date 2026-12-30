@@ -33,7 +33,7 @@ fn every_kind_of_the_table_reads_and_writes_as_kind_and_fields() {
         json!({"kind": "merged-base", "fields": {"base": "dev", "sha": "abc1234", "conflicts": []}}),
         json!({"kind": "pr", "fields": {"url": "https://github.com/o/r/pull/1"}}),
         json!({"kind": "pr", "fields": {"url": "https://github.com/o/r/pull/1", "merged": {"base": "dev", "conflicts": ["a.rs"]}}}),
-        json!({"kind": "verdict", "fields": {"verdict": "pass", "target": "abc1234", "findings": {"blocking": 0}, "change": [1], "before": [], "design": [], "guarded": ["ci"], "widening": [], "checks": ["bin/check"], "memory": "memory.md"}}),
+        json!({"kind": "verdict", "fields": {"verdict": "pass", "target": "abc1234", "findings": {"blocking": 0}, "change": [1], "before": [], "design": [], "user": [], "guarded": ["ci"], "widening": [], "checks": ["bin/check"], "confirmed": [{"path": "src/a.rs", "reason": "the change calls it"}], "memory": "memory.md"}}),
         json!({"kind": "verdict", "fields": {"verdict": "findings", "target": "review.md", "findings": {"blocking": 1}, "guarded": []}}),
         json!({"kind": "gate", "fields": {"pairs": {"run": "r1", "outcome": "pushed"}}}),
         json!({"kind": "done", "fields": {"report": "all green"}}),
@@ -62,6 +62,14 @@ fn an_unknown_kind_field_or_a_missing_field_is_refused() {
     );
     assert!(refused(json!({"kind": "blocked", "fields": {"what": "x"}})).contains("why"));
     assert!(refused(json!({"kind": "verdict", "fields": {"verdict": "maybe", "target": "x", "findings": {}, "guarded": []}})).contains("maybe"));
+    let confirmed = |entry: Value| {
+        refused(
+            json!({"kind": "verdict", "fields": {"verdict": "pass", "target": "x", "findings": {}, "guarded": [], "confirmed": [entry]}}),
+        )
+    };
+    assert!(confirmed(json!("src/a.rs")).contains("src/a.rs"));
+    assert!(confirmed(json!({"path": "src/a.rs"})).contains("reason"));
+    assert!(confirmed(json!({"path": "src/a.rs", "reason": "x", "sure": true})).contains("sure"));
     assert!(
         refused(json!({"kind": "question", "fields": {"text": "x"}, "extra": true}))
             .contains("extra")

@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use serde_json::{Value, json};
+use team_core::held::Text;
 use teamd::inbox_post::{
     DIGEST_FOOT, cut, digest_lines, digest_waiting, foot, health_read, health_view, link, pack,
     resources_line, sent_before, stowed_awaiting_resume,
@@ -80,22 +81,21 @@ fn the_resources_line_names_each_stowed_task_waiting_to_resume() {
 fn only_open_tasks_stowed_with_roles_wait_to_resume_in_task_number_order() {
     let mut closed = stowed("T5", &json!(["builder"]));
     closed.push(event("T5", "closed", &json!({})));
-    let tasks = vec![
-        ("T12".to_owned(), stowed("T12", &json!(["builder"]))),
-        ("T3".to_owned(), stowed("T3", &json!(["planner"]))),
-        ("T4".to_owned(), stowed("T4", &json!([]))),
-        ("T5".to_owned(), closed),
-        (
-            "T6".to_owned(),
-            vec![event(
-                "T6",
-                "opened",
-                &json!({"title": "t", "kind": "build"}),
-            )],
-        ),
-    ];
+    let events = [
+        stowed("T12", &json!(["builder"])),
+        stowed("T3", &json!(["planner"])),
+        stowed("T4", &json!([])),
+        closed,
+        vec![event(
+            "T6",
+            "opened",
+            &json!({"title": "t", "kind": "build"}),
+        )],
+    ]
+    .concat();
+    let ledger: String = events.iter().map(|event| format!("{event}\n")).collect();
     assert_eq!(
-        stowed_awaiting_resume(&tasks),
+        stowed_awaiting_resume(&Text::of(ledger.as_bytes())).unwrap(),
         vec!["T3".to_owned(), "T12".to_owned()]
     );
 }

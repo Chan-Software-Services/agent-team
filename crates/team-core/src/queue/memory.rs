@@ -16,7 +16,7 @@ pub fn until(replay: &Replay, text: &str, today: Date) -> End {
     }
     let known = |task: &str| facts(replay, task).is_some();
     match &condition {
-        Condition::Merged(task) | Condition::Phase(task, _)
+        Condition::Merged(task) | Condition::MergedAfter(task, _) | Condition::Phase(task, _)
             if known(task) && !shut(replay, task) =>
         {
             End::NotYet
@@ -24,6 +24,7 @@ pub fn until(replay: &Replay, text: &str, today: Date) -> End {
         Condition::Closed(task) if known(task) => End::NotYet,
         Condition::Date(_) => End::NotYet,
         Condition::Merged(_)
+        | Condition::MergedAfter(..)
         | Condition::Phase(..)
         | Condition::Closed(_)
         | Condition::Left(_)
@@ -78,19 +79,22 @@ pub fn reviews(replay: &Replay, project: &str) -> Vec<Review> {
 fn review(task: &str, facts: &TaskFacts, state: &LifecycleState) -> Option<Review> {
     let task = TaskId::new(task).ok()?;
     let opened = facts.opened_at.as_deref()?.get(..10)?.parse().ok()?;
-    let waits = state
-        .parks
-        .iter()
-        .any(|park| !park.passed && park.cause.is(Cause::Ask));
-    let stage = match state.status {
-        Status::Closed | Status::ClosedOwnRetro if facts.planned => Stage::Closed,
-        Status::Closed | Status::ClosedOwnRetro => return None,
-        Status::Unknown | Status::Legacy | Status::Open if waits => Stage::WaitsOnDaniel,
-        Status::Unknown | Status::Legacy | Status::Open => Stage::Open,
-    };
+    let stage = stage(facts, state)?;
     Some(Review {
         task,
         opened,
         stage,
     })
+}
+
+pub(super) fn stage(facts: &TaskFacts, state: &LifecycleState) -> Option<Stage> {
+    let waits = state
+        .parks
+        .iter()
+        .any(|park| !park.passed && park.cause.is(Cause::Ask));
+    match state.status {
+        Status::Closed | Status::ClosedOwnRetro => facts.planned.then_some(Stage::Closed),
+        Status::Unknown | Status::Legacy | Status::Open if waits => Some(Stage::WaitsOnDaniel),
+        Status::Unknown | Status::Legacy | Status::Open => Some(Stage::Open),
+    }
 }

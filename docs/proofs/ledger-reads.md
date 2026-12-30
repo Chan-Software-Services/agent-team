@@ -2,7 +2,7 @@
 kind: proof
 covers: [bin/lib/ledger-read.sh, bin/lib/ledger-lines.awk, bin/lib/ledger-slice.awk]
 task: T1017
-verified: 2026-12-24
+verified: 2026-12-28
 ---
 
 # One read of the ledger costs at least one look at every line, one start of jq, and one parse and one print of each event it answers with
@@ -17,8 +17,8 @@ CPU seconds, user and system with children, of one run of each of five reads on 
 | Read | What it answers | How a script asks for it |
 | - | - | - |
 | one task | every event of T995, which is open | `task_events T995` |
-| default word | the events of the default merge word | `default_events_json` |
-| open | every event of the tasks that are open, or that logged an event of the default merge word | `ledger_read open open_ledger_events` |
+| default word | the events that stop merges or give them back | `default_events_json` |
+| open | every event of the tasks that are open, or that logged an event that stops merges or gives them back | `ledger_read open open_ledger_events` |
 | every event | the events of every task | `ledger_jq ledger_events` |
 | nothing | nothing: a program that reads no ledger | `ledger_jq empty` |
 
@@ -26,6 +26,8 @@ Those lines are 17,917,903 bytes, with the SHA-256 `dfe4d38ed37c89f01213cd047004
 The ledger is a private file, so a reader without it can run the same commands on another ledger and get other figures.
 
 "Before" is commit `a45d5ff58`, and "after" is commit `2ec5d6bf9`.
+At both, "default word" and "open" took in two more kinds of event, `merge-delegated` and `merge-delegation-withdrawn`, which these reads no longer look for.
+The one event the default word's read answered with on those lines is a `merge-delegated`, so its figures below are for that answer, and the read as it is now answers with no event there.
 
 ## Model
 
@@ -52,8 +54,8 @@ That a read keeps nothing is given too, and the second bound below shows what th
 Take any line of the ledger, and a read that skips it.
 Make two ledgers of the same length that differ in that line alone.
 In the first it is blank, all spaces.
-In the second it is an event padded with spaces to the same length: `{"task":"T995","event":"note"}`, or for the default word `{"task":"T995","event":"merge-delegated"}`.
-The longer of the two is 41 bytes and the ledger's shortest line is 58, so it fits in place of any line.
+In the second it is an event padded with spaces to the same length: `{"task":"T995","event":"note"}`, or for the default word `{"task":"T995","event":"merge-default-withdrawn"}`.
+The longer of the two is 49 bytes and the ledger's shortest line is 58, so it fits in place of any line.
 T995 is open in this ledger and no line closes it, so the second ledger's answer has one event more than the first's, in each of the four reads that take the ledger.
 The read has seen the same bytes in both, so it gives one answer for both, and is wrong on one.
 So no line may be skipped.
