@@ -1014,8 +1014,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   if section builder 'What you do' | grep -F -e 'tests/run' -e '--changed'; then return 1; fi
   # Daniel's rule, 2026-11-15: no whole suite on the team's machine, in the reviewer's and the
   # planner's roles too.
-  section reviewer 'What you do' | grep -qxF -- '- Run no test suite on this machine (Daniel'"'"'s rule): a PR'"'"'s suite runs only in CI, which is the coordinator'"'"'s wait; run at most the local checks your brief names, with `team-checks`.'
-  section planner 'What you do' | grep -qxF -- '- Explore freely: read code, run commands, the app and single tests, never a whole suite (CI runs it).'
+  section reviewer 'What you do' | grep -qxF -- '- Run no suite on this machine (Daniel'"'"'s rule): CI runs it, or with no CI the builder or local checks do; run at most your brief'"'"'s local checks, with `team-checks`.'
+  section planner 'What you do' | grep -qxF -- '- Explore freely: read code, run commands, the app and single tests, never a whole suite.'
   grep -qF 'Fix each finding on the branch as narrowly as it asks' "$REPO_ROOT/templates/briefs/builder-round.md"
   grep -qF 'There is no wait on the PR'"'"'s GitHub checks in a review' "$REPO_ROOT/templates/briefs/wait/direct-pr.md"
   if section builder 'What you do' | grep -F -e team-ci-wait -e 'When every finding it sends is a plain `note`'; then return 1; fi
