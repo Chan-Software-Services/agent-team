@@ -1580,7 +1580,7 @@ skill_step() { # <skill> <n>
   manual_size_check "$manual"
 }
 
-@test "a worker goes on by the allowed way a command-guard or scratch-only-edits refusal names and reports it, which the coordinator logs denied and lists in its status report" {
+@test "a worker goes on by the allowed way a command-guard or scratch-only-edits refusal names and reports it, which is logged denied, sends the coordinator nothing and is in its status report" {
   # Each worker role says it right after its denial section's first sentence: a work session reports
   # it through its report tool, the topic session, which has none, sends it as a message line, and
   # the read session reports to the assistant, as READ, and parks nothing as it has no task. The
@@ -1610,9 +1610,10 @@ skill_step() { # <skill> <n>
     esac
     assert_equal "$(section "$role" 'When something is denied' | sed -n 2p)" "$want"
   done
-  # The manual's blocked row logs it denied, and the status report lists it.
+  # The manual's blocked row logs it denied and sends the coordinator nothing, and the status report
+  # lists it.
   grep -E '^\| `blocked`, `allowed-way`' "$manual" |
-    grep -qF 'an `allowed-way` is logged denied, parks nothing, waits for your status report, no ping. |'
+    grep -qF 'an `allowed-way` is logged denied and sends you nothing: the digest tells Daniel. |'
   grep -qF "the snapshot's denials line" "$plugin/skills/status-report/SKILL.md"
 }
 
