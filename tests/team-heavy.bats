@@ -550,9 +550,9 @@ SH
 }
 
 # Start a run for task <task> in the background whose command starts a sleep child, then holds
-# until stopped, and return once it runs: its pid and its child's are in $BATS_TEST_TMPDIR/cmd and
-# child, its stderr in run.err and its exit status, once it ends, in run.rc. With <ignore> set,
-# the command and its child ignore TERM.
+# until stopped, or until teardown's release after a failure, and return once it runs: its pid and
+# its child's are in $BATS_TEST_TMPDIR/cmd and child, its stderr in run.err and its exit status,
+# once it ends, in run.rc. With <ignore> set, the command and its child ignore TERM.
 stoppable() {
   local trap=''
   [[ -z ${2:-} ]] || trap="trap '' TERM;"
@@ -561,7 +561,8 @@ stoppable() {
     AGENT_TEAM_TASK=$1 "$REPO_ROOT/bin/team-heavy" run --label "suite of $1" -- bash -c "$trap"'
       sleep 300 & echo $! >"$0/child"
       echo $$ >"$0/cmd"
-      for _ in {1..6000}; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
+      for _ in {1..6000}; do [[ ! -e $0/release ]] || { kill -KILL $!; break; }; sleep 0.1; done' \
+      "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
     echo "$rc" >"$BATS_TEST_TMPDIR/run.rc"
   ) 3>&- &
   started
