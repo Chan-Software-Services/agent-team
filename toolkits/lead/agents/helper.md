@@ -30,7 +30,7 @@ If your starting context names no such file, end and say so.
 
 - "helper <id> holds <path>": another helper has the file.
   Never write it another way; do the rest of your work, then end and name the file.
-- A shell write refused beside another helper: your shell writes only files you already hold and directories git ignores.
+- A shell write refused beside another helper: beyond what the lead's shell may write, your shell writes only files you already hold and existing directories git ignores.
   Edit or write the file with the Edit or Write tool first, which takes the hold.
 - "a process that helper <id> left running": end it if you started it, by its process id, else end and say so.
 

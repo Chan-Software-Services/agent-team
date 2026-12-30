@@ -32,7 +32,7 @@ A helper knows only its prompt and your session's prompt file, which it is told 
 1. Split the work into pieces on separate files, and start one helper for each, all in one message.
    Start as many as there are separate pieces, and no more.
    Two pieces that need the same file are one piece, or two waves.
-2. Beside another helper, a helper writes files with its file tools, and its shell writes only the files it holds and the directories git ignores that exist already.
+2. Beside another helper, a helper writes files with its file tools, and its shell writes, beyond what yours may, only the files it holds and the directories git ignores that exist already.
    So before the first wave, have one helper alone run the build when its output directory does not exist yet.
 3. As each helper ends, read its diff yourself, and send what is wrong back to it with `SendMessage`, or to a new helper, as a description again.
 4. **End each wave with one helper alone.**
