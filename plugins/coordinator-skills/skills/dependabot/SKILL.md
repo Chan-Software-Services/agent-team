@@ -1,12 +1,12 @@
 ---
 name: dependabot
-description: Run the weekly Dependabot check, every open Dependabot PR of each registered project reviewed, grouped and taken by a task or held with its reason. Use when team-sweep reports dependabot-due, or when Daniel asks for a Dependabot check.
+description: Run the weekly Dependabot check over the open Dependabot PRs of the registered projects that are not stowed, each taken by a task or a proposal or held with its reason. Use when team-sweep reports dependabot-due, or when Daniel asks for a Dependabot check.
 ---
 
 # Run a Dependabot check
 
-The Dependabot check is the weekly pass, after the allowance's weekly reset, over every registered project's open Dependabot PRs.
-It merges nothing and changes no project code: a task takes each update.
+The Dependabot check is the weekly pass, after the allowance's weekly reset, over the open Dependabot PRs of every registered project Daniel has not stowed.
+It merges nothing and changes no project code: a task or a proposal takes each update, or it is held.
 
 1. **List.** For each project `team project --list` prints, take its repository from `team project <name> repo` and run `gh pr list --repo <repo> --author app/dependabot --limit 100 --json number,title,url`.
    Leave out a project Daniel has stowed (your memory says which), and a PR that an open task's plan or a queued item of that project already names as `Closes #<n>`.
