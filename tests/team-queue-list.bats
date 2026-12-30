@@ -411,7 +411,7 @@ schema room summary roots ready waiting opened unranked problems findings"
   assert_equal "$(jq -r '.ready[] | "\(.rank) \(.proposal)"' <<<"$output")" '1 quince-jam
 2 apple-press'
   run_bin -0 team queue list
-  assert_output --partial $'## Ready, ranked\n\n1. quince-jam'
+  assert_contains "$output" $'## Ready, ranked\n\n1. quince-jam'
 }
 
 # The findings of list --json, one compact line each.
