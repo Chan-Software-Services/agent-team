@@ -1152,12 +1152,23 @@ files_read() {
   awaiting_merge .github/workflows/ci.yml docs/notes.md src/tooling.py
   approved
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" "$(jq -cn '[false, [
-    ".github/workflows/ci.yml is outside the approved plan'"'"'s scope: src/, README.md",
-    "docs/notes.md is outside the approved plan'"'"'s scope: src/, README.md"]]')"
+  local unconfirmed="2 changed paths are outside the approved plan's scope (src/, README.md), and the review that stands for the head does not confirm that the change needs them: .github/workflows/ci.yml, docs/notes.md. Have the builder take the change out, or put it to Daniel as a plan ask"
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    "$(jq -cn --arg r "$unconfirmed" '[false, [$r]]')"
+  GH_VIEW=${GH_VIEW/feat\/T14-tooling/fix\/other}
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r '.pr.merge_gates.reasons[1]' <<<"$output")" "$unconfirmed"
   run_bin -0 team-state T14
   assert_equal "${output#*agent-review missing}" \
-    " | checks waiting | gates do not hold: .github/workflows/ci.yml is outside the approved plan's scope: src/, README.md (and 1 more)"
+    " | checks waiting | gates do not hold: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj (and 1 more)"
+
+  # The review that stands for the head confirms both, so the gates hold.
+  GH_VIEW=${GH_VIEW/fix\/other/feat\/T14-tooling}
+  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [\"ci\"],
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0},
+    confirmed: [{path: \".github/workflows/ci.yml\", reason: \"a\"}, {path: \"docs/notes.md\", reason: \"b\"}]}"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" '[true,[]]'
 
   # A ledger reason is named alone, with no file list read.
   event T14 merge-default-withdrawn '{scope: "task", message: "1563000000000000003"}'

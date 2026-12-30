@@ -47,12 +47,14 @@
 # ~/.local/state/agent-team/assistant.mcp.json, names no server, and its settings deny every server
 # `claude mcp list` names in the team home but the Discord plugin's, as claude-coordinator's do
 # (bin/lib/launch.sh). Its session runs on the worker login when bin/lib/worker-login names one, by
-# its settings' env, as the coordinator's does. It runs on the assistant line of the team home's
-# models.toml as the coordinator runs on its own (team models, sops/models.md): the line's model and
-# effort as --model and --effort, its subagent fields in its settings' env, an axis no line names on
-# the settings' word, and a file that does not read a warning, launching on the settings' word
-# (launch_models in bin/lib/launch.sh). It runs with the user settings' Remote Control, as the
-# coordinator does, and compacts at 200k tokens by the launch's --autocompact flag, idle from 100k.
+# its settings' env, as the coordinator's does. That env also keeps the tools' caches on disk, in
+# ~/.cache/agent-team/sessions/assistant/tools, emptied at each launch (session_tool_env,
+# bin/lib/temp-files.sh). It runs on the assistant line of the team home's models.toml as the
+# coordinator runs on its own (team models, sops/models.md): the line's model and effort as --model
+# and --effort, its subagent fields in its settings' env, an axis no line names on the settings'
+# word, and a file that does not read a warning, launching on the settings' word (launch_models in
+# bin/lib/launch.sh). It runs with the user settings' Remote Control, as the coordinator does, and
+# compacts at 200k tokens by the launch's --autocompact flag, idle from 100k.
 # Once claude --bg has started it, the launch appends what it runs on to the team home's
 # sessions.jsonl, as the coordinator's does (launch_log).
 #
@@ -141,7 +143,9 @@ if [[ -n $load_check ]]; then
     | del(.hooks.SessionStart[] | select(any(.hooks[]; .command | contains("/assistant-digest"))))
     | .env.CHROME_DEVTOOLS_AXI_SESSION = "T0-assistant" | .remoteControlAtStartup = false' \
     "$code/assistant.settings.json" >"$template"
-  launch_settings "$template" "" "" "$settings" "$mcp" "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
+  # The check's task is T0, whose folder team-load-check removes, so nothing is emptied here.
+  tool_env=$(session_tool_env "$HOME" T0)
+  launch_settings "$template" "" "" "$settings" "$mcp" "$tool_env" "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
   name_browser "$settings"
   launch_skills_off "$settings" "${skills_on[@]}"
   launch_models assistant.load-check "$settings"
@@ -182,7 +186,8 @@ settings=$LAUNCH_STATE/assistant.settings.json
 # The settings before the Discord state, since their writer refuses a worker login that is not
 # on this machine. No MCP template and no connectors: it runs no server of its own and keeps no
 # connector.
-launch_settings "$code/assistant.settings.json" "" "" "$settings" "$mcp" \
+tool_env=$(session_tool_env "$HOME" assistant fresh)
+launch_settings "$code/assistant.settings.json" "" "" "$settings" "$mcp" "$tool_env" \
   "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
 name_browser "$settings"
 launch_skills_off "$settings" "${skills_on[@]}"

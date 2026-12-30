@@ -21,6 +21,7 @@ mod preference;
 mod project;
 mod proof;
 mod queue;
+mod queue_audit;
 mod queue_list;
 mod queue_review;
 mod render;
@@ -1737,6 +1738,7 @@ mod tests {
                 &["team", "queue", "set"],
                 &["team", "queue", "list"],
                 &["team", "queue", "review"],
+                &["team", "queue", "audit"],
                 &["team", "queue", "check"],
                 &["team", "queue", "tidy"],
                 &["team", "queue", "import"],

@@ -51,6 +51,7 @@ The categories, each falling back through its parent (the part before its last d
     planner.walk               planner-walk
     planner.retro              retro
     planner.architecture       architecture
+    planner.queue-audit        queue-audit
     planner.load-check         a planner of T0, the load check
   builder                      guide, and a brief of no template
     builder.ticket             builder-ticket

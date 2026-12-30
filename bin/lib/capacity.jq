@@ -79,6 +79,12 @@ def first_seen($readings):
   reduce $readings[] as $r ({}; ($r.at | fromdateiso8601) as $at
     | reduce ($r.tasks // [] | .[] | .sessions[]? | .id) as $id (.; .[$id] //= $at));
 
+# What status and admit take from the readings file's lines <lines> (stored_readings'), parsed once:
+# {reading (the newest, or null), seen (first_seen's), stacks (whether any holds a running stack)}.
+def capacity_samples($lines):
+  ($lines | stored_readings | .readings) as $stored
+  | {reading: ($stored[-1] // null), seen: first_seen($stored), stacks: any($stored[]; .stacks // [] | length > 0)};
+
 # The gate stacks the stored readings <readings> (stored_readings' readings, oldest first) show
 # idle at the time <now> (seconds), for team-stack sweep: when the newest reading is at most 10
 # minutes old, each gate stack of it with in_use false, as {name, since}, since the time (its at)
@@ -127,8 +133,9 @@ def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
-# available (memory, in bytes), cpus, load ({five, cpus}, the 5-minute load average and the
-# machine's cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
+# available (memory, in bytes), team_tmpfs (bytes of the team's slice's files in /tmp that no
+# process maps, absent as 0), cpus, load ({five, cpus}, the 5-minute load average and the machine's
+# cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
 # its proportional set size on Linux where readable, else its resident set size), seconds
 # (cumulative CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap
 # in KiB, absent as 0)}]), paths (the team paths), stacks (team-stack ls --json's object, or null
@@ -139,7 +146,8 @@ def reading_stacks_cpu($in):
 # processes, is less of.
 # memory.team is the team's RAM (the processes' kib and the stacks'), so others is unchanged by
 # swap, and memory.team_swap is the team's processes' swap in bytes (a stored reading without it
-# reads as 0).
+# reads as 0). memory.team_tmpfs is $in's: no process's kib holds those files, so all of it is in
+# others (a stored reading without it reads as 0).
 def machine_reading($in):
   reading_procs($in; $in.paths) as $procs
   | [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate")] as $stacks
@@ -149,7 +157,7 @@ def machine_reading($in):
   | ([$procs[] | select(.team) | (.swap // 0) * 1024] | add // 0) as $team_swap
   | {at: $in.at, os: $in.os, docker: ($in.stacks != null), load: $in.load,
      memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
-              others: ([$in.total - $in.available - $team, 0] | max)},
+              team_tmpfs: ($in.team_tmpfs // 0), others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
            else {cpus: $in.cpus, seconds: $in.previous.seconds,
                  team: (([$procs[] | select(.team) | .busy] | add // 0) / $in.previous.seconds + $stacks_cpu | hundredths),
@@ -761,6 +769,25 @@ def stopped_admissions($sessions; $read_at):
   map(select((.launched | fromdateiso8601) <= $read_at - 60)
       | select(.session as $s | any($sessions[]; .id == $s or ((.sessionId // "") | startswith($s))) | not));
 
+# admitted.json's entries that still reserve at the time $now (admission_kept's), from that file's
+# text (the input): one that is not a JSON array is read as none.
+def admissions_kept($now):
+  (try fromjson catch null) | if type == "array" then . else [] end
+  | map(select(type == "object" and (try (.at | fromdateiso8601) catch null) != null
+               and (.kind | type == "string") and (.bytes | type == "number") and admission_kept($now)));
+
+# The kept admissions (the input) as capacity_reservations takes them, {admitted, freed}: each
+# session admission whose launch is among $launches gets that launch's session (session), so a
+# reading that holds the session reserves it as that admission; then each one stopped_admissions
+# names of the session list $sessions, read at $read_at, is dropped and its session named in freed,
+# since the stored reading may still hold it. With no session list ($sessions null) none is dropped.
+def released_admissions($launches; $sessions; $read_at):
+  admission_launches($launches) as $pairs
+  | (reduce $pairs[] as $p (.; .[$p.i].session = $p.session)) as $paired
+  | (if $sessions == null then [] else $pairs | stopped_admissions($sessions; $read_at) end) as $stopped
+  | {admitted: [$paired | to_entries[] | select(.key | IN($stopped[].i) | not) | .value],
+     freed: [$stopped[].session]};
+
 # The bytes of one largest test run, from the estimates <costs> (capacity_costs' array) and the
 # settings <s>: the largest estimate among the test kinds of the last 20 test cost lines
 # (recent_test), test_gib with none.
@@ -784,15 +811,16 @@ def run_room($test):
     end;
 
 # What the team's live work reserves, from $in: {reading (the newest, or null), readings (the stored
-# ones, the newest included, oldest first), costs (capacity_costs' array), settings, runs (the run
-# table's entries now, as runs_list prints them), admitted (capacity/admitted.json's entries, a
-# session admission with session, its launch's session, once team-capacity's
-# release_stopped_admissions has paired it), now (seconds), freed (the ids of sessions the asker
-# stopped since the reading, left out; [] or null for none)}, as [{part, kind, task, name,
-# estimate_bytes, use_bytes, bytes}], part one of reserved_parts:
+# ones, the newest included, oldest first) or seen (first_seen's of those), costs (capacity_costs'
+# array), settings, runs (the run table's entries now, as runs_list prints them), admitted
+# (capacity/admitted.json's entries, a session admission with session, its launch's session, once
+# released_admissions has paired it), now (seconds), kept_at (the time an admission's 10 minutes are
+# counted to, now without one), freed (the ids of sessions the asker stopped since the reading, left
+# out; [] or null for none)}, as [{part, kind, task, name, estimate_bytes, use_bytes, bytes}], part
+# one of reserved_parts:
 #   sessions_use: each live team session of the reading, at its use, its kind's estimate beside it;
 #   admissions: each admission of the last 10 minutes but a heavy run's (one left from before the
-#   run table), a stopped session's already left out of admitted by release_stopped_admissions,
+#   run table), a stopped session's already left out of admitted by released_admissions,
 #   whose session or stack the reading does not hold yet, at its estimate (admitted: its time).
 #   The reading holds an admission's session when it holds the one its launch names (session) or,
 #   with no launch logged, a session of its kind and task that no admission's launch names and
@@ -826,13 +854,13 @@ def capacity_reservations($in):
    | {kind: "session:\(.role)", task: $task, name: .id, use: .memory,
       estimate: kind_estimate($in.costs; $in.settings; "session:\(.role)"; null).bytes}] as $live
   | ($live | map({key: .name, value: true}) | from_entries) as $held
-  | [$in.admitted[] | select(admission_kept($in.now) and (.kind | startswith("heavy:") | not))] as $admitted
+  | [$in.admitted[] | select(admission_kept($in.kept_at // $in.now) and (.kind | startswith("heavy:") | not))] as $admitted
   | ([$admitted[] | .session // empty | {key: ., value: true}] | from_entries) as $named
   | [$admitted[] | select((.session // null) as $s | $s == null or ($held[$s] // false | not))] as $kept
   # The admissions with no launch logged that the reading holds already, as their indexes in
   # $kept. An older admission can take every session a newer one can, so giving the newest theirs
   # first holds as many as can be held.
-  | first_seen($in.readings) as $seen
+  | ($in.seen // first_seen($in.readings)) as $seen
   | [$live[] | select($named[.name] | not) | {key: "\(.kind) \(.task)", seen: $seen[.name]}] as $unnamed
   | (reduce ($kept | to_entries | map(select(.value.session == null))
              | sort_by(.value.at | fromdateiso8601 | -.))[] as $a
@@ -885,19 +913,25 @@ def capacity_room($s; $current; $r; $reserved):
   | {mode: $current.mode, level: $current.level, share: $b.share, budget_bytes: $b.memory_bytes,
      bytes: (if $b.memory_bytes == null then null else $b.memory_bytes - $reserved end)};
 
-# The team slice's limits and the containers' CPU for the budget <budget> (capacity_budget's),
-# from the reservations <reserved> (capacity_reservations'), the slice's current use <current> and
-# MemoryHigh <previous> (bytes, null when unknown or infinity) and the settings <s>:
+# The team slice's limits and the containers' CPU for the level's state <state> (level_state's, its
+# budget's memory not null), from the slice's current use <current> and MemoryHigh <previous>
+# (bytes, null when unknown or infinity), with s its settings:
 #   cpu_quota_percent  max(cores, min_cores) * 100, rounded
 #   cpus               max(cores, min_cores), for docker update --cpus
-#   memory_high        max(min_gib, the budget less the stacks' reservations (they run outside the
-#                      slice), min(current, previous)): while the slice uses more than its part,
-#                      never below that use, so a drop reclaims through stops and stows, never by
-#                      throttling live sessions, and lowered as the use falls
+#   memory_high        max(min_gib, the memory budget with the slice's own files in /tmp
+#                      (reading.team_tmpfs) out of the other programs' memory, less the stacks'
+#                      reservations (they run outside the slice), min(current, previous)). The
+#                      kernel counts those files as the slice's use, so a limit that also lost
+#                      them to the others would count them twice and put the slice over it, where
+#                      each program it starts is slowed. While the slice uses more than its part,
+#                      never below the lower of that use and its MemoryHigh before, so a drop
+#                      reclaims through stops and stows, and lowered as the use falls
 #   memory_max         max(memory_high, current) + 1 GiB, so a drop never kills a worker
-def level_limits($budget; $reserved; $current; $previous; $s):
-  ([$reserved[] | select(.kind | startswith("stack:")) | .bytes] | add // 0) as $stacks
-  | ([$budget.memory_bytes - $stacks, 0] | max) as $part
+def level_limits($state; $current; $previous):
+  $state.settings as $s | $state.budget as $budget | $state.reading as $r
+  | ([$state.reserved[] | select(.kind | startswith("stack:")) | .bytes] | add // 0) as $stacks
+  | {memory: {total: $r.total, others: ([$r.others_memory - $r.team_tmpfs, 0] | max)}} as $without_tmpfs
+  | ([capacity_budget($s; $state.level; $without_tmpfs; null; 0).memory_bytes - $stacks, 0] | max) as $part
   | ([$current // 0, $previous // ($current // 0)] | min) as $held
   | ([$s.min_gib * 1073741824, $part, $held] | max | floor) as $high
   | ([$budget.cores, $s.min_cores] | max) as $cores
@@ -1024,14 +1058,16 @@ def capacity_costs_object($in):
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
-# admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings), now,
-# freed (session ids)}.
+# admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings) or samples
+# (capacity_samples' of those), now, kept_at (as capacity_reservations takes it), freed (session
+# ids)}.
 def capacity_status_object($in):
-  ($in.readings | stored_readings | .readings) as $stored
-  | ($stored[-1] // null) as $r
+  ($in.samples // capacity_samples($in.readings)) as $samples
+  | $samples.reading as $r
   | ($in.given | capacity_settings) as $s
-  | capacity_reservations({reading: $r, readings: $stored, costs: $in.costs, settings: $s, runs: $in.runs,
-                           admitted: $in.admitted, now: $in.now, freed: $in.freed}) as $items
+  | capacity_reservations({reading: $r, seen: $samples.seen, costs: $in.costs, settings: $s, runs: $in.runs,
+                           admitted: $in.admitted, now: $in.now, kept_at: $in.kept_at,
+                           freed: $in.freed}) as $items
   | reserved_split($items) as $split
   | {schema: "team-capacity/1", machine: ($in.machine | select(. != "") // null), settings: $s,
      stale: ($r == null or ($r.at | fromdateiso8601) < $in.now - 900), reading: $r,
@@ -1171,6 +1207,7 @@ def level_state($now; $c; $readings; $cpus):
            swap_bytes: (if $r == null then null else $r.memory.team_swap // 0 end), cores: ($r.cpu.team // null)},
      reading: (if $r == null then null
                else {at: $r.at, total: $r.memory.total, others_memory: $r.memory.others,
+                     team_tmpfs: ($r.memory.team_tmpfs // 0),
                      cpus: ($cpu.cpu.cpus // null), others_cores: ($cpu.cpu.others // null)} end),
      settings: ($s | del(.from)), cpus: $cpus, cpu_load: $c.cpu_load, last_change: $now.last_change}
   | . + {says: level_says};

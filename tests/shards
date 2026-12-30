@@ -18,8 +18,8 @@
 #                                         starts them. The weights are seconds at the speed of
 #                                         the median runner of the CI run that wrote them (see
 #                                         update), and a run is planned by an earlier run, so
-#                                         a runner 1.67 times as slow as that run's median reaches
-#                                         the test-shards job's 50-minute limit, with its setup
+#                                         a runner 3.00 times as slow as that run's median reaches
+#                                         the test-shards job's 90-minute limit, with its setup
 #                                         steps still to count; of the 29 of 40 CI runs up to
 #                                         2026-12-15 with an earlier successful run in the sample,
 #                                         the slowest job was 1.54 times its predecessor's median,
