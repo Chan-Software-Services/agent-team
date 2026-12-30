@@ -560,8 +560,9 @@ proposed_by_hand() {
 # <name>=(<word> <word> the script gives that array, on one line and one blank apart. Printed too,
 # as unread: such a call whose array is also assigned another way, or is named to mapfile, readarray
 # or read, other than in another function that declares its own local of that name; and a gh that
-# starts an assignment's value (a local's or an export's too), with or without a path, or stands in
-# its array's list, or is written in a heredoc or a here-string.
+# starts an assignment's value (a local's or an export's too), alone or behind a path with no
+# variable in it, or stands in its array's list on the line that opens the list, or is written in a
+# heredoc or a here-string.
 # Among the forms not read, so never printed: "${GH:-gh}" pr close 1, GH=${GH:-gh},
 # x="bounded 60 gh pr comment 1" then $x, and echo 'gh pr comment 1' | bash.
 gh_writes() {
