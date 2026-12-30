@@ -1163,11 +1163,19 @@ files_read() {
   assert_equal "${output#*agent-review missing}" \
     " | checks waiting | gates do not hold: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj (and 1 more)"
 
-  # The review that stands for the head confirms both, so the gates hold.
+  # The review that stands for the head confirms both, so the guard review its area asks for is all
+  # that is left, and with it the gates hold.
   GH_VIEW=${GH_VIEW/fix\/other/feat\/T14-tooling}
   event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [\"ci\"],
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0},
     confirmed: [{path: \".github/workflows/ci.yml\", reason: \"a\"}, {path: \"docs/notes.md\", reason: \"b\"}]}"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    "[false,[\"the change is guarded (ci) and no guard review has passed ${head:0:7}: have the head reviewed again\"]]"
+  event T14 launch '{role: "reviewer", project: "proj", session: "guard-1", brief: "brief-guard-review-1"}'
+  event T14 "done" '{role: "reviewer", session: "guard-1", report_id: "report-1"}'
+  event T14 review "{verdict: \"pass\", head: \"$head\", report: \"report-1\", guarded: [],
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" '[true,[]]'
 
