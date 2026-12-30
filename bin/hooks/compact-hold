@@ -95,7 +95,8 @@ stowed() {
   exit 0
 }
 
-# unstowed <why> [<stowed_at>]: the compaction runs with no stow before it.
+# unstowed <why> [<stowed_at>]: the compaction runs with no current stow; <stowed_at> is the last
+# recorded stow's time, empty with none.
 unstowed() {
   local exception='' at
   if [[ -n ${2:-} ]]; then
