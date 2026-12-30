@@ -306,6 +306,22 @@ const REPORT_WRITERS: &[(&str, &str)] = &[
     (REPORT_SESSION_FIELD.0, "teamd"),
 ];
 
+pub const ON_PASS_FIELD: (&str, FieldType) = ("on_pass", FieldType::Boolean);
+
+const PR_OPTIONAL: [(&str, FieldType); 4] = [
+    ON_PASS_FIELD,
+    REPORT_ID_FIELD,
+    REPORT_KIND_FIELD,
+    REPORT_SESSION_FIELD,
+];
+
+const PR_FIELD_WRITERS: &[(&str, &str)] = &[
+    (REPORT_ID_FIELD.0, "teamd"),
+    (REPORT_KIND_FIELD.0, "teamd"),
+    (REPORT_SESSION_FIELD.0, "teamd"),
+    (ON_PASS_FIELD.0, "team-log"),
+];
+
 pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
 
 pub const ACT_KEY_FIELD: (&str, FieldType) = ("act_key", FieldType::String);
@@ -1417,10 +1433,12 @@ const KINDS: &[KindSpec] = &[
         inbox: true,
         push: false,
         retired: None,
-        about: None,
+        about: Some(
+            "head: the commit the PR's branch is at; on_pass: true where team-next logged the line on a review's pass rather than on a builder's report, since the PR's live head, the reviewed one, was not the head the ledger held for the PR, as after a round that reported review-ready; it moves the PR's head as any pr line does and ends no builder's launch, so it adds no round to a builder's lifetime and moves no end of it; absent on every other pr line",
+        ),
         required: &[("url", FieldType::String), ("head", FieldType::String)],
-        optional: &REPORT_FIELDS,
-        field_writers: REPORT_WRITERS,
+        optional: &PR_OPTIONAL,
+        field_writers: PR_FIELD_WRITERS,
         field_when: &[],
         one_of: &[],
     },

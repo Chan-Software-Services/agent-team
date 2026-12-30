@@ -2609,6 +2609,23 @@ fn a_round_handed_to_the_builder_whose_launch_ended_runs_it_again_until_an_event
 }
 
 #[test]
+fn a_pr_logged_on_a_passs_behalf_moves_the_prs_head_and_ends_no_builders_launch() {
+    let url = "https://github.com/owner/proj/pull/5";
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+    ledger.on(
+        "pr",
+        json!({"url": url, "head": "2222222", "on_pass": true}),
+    );
+    assert_eq!(
+        pick(&ledger.json()["running"], &["session"]),
+        json!([["b1"]])
+    );
+    assert_eq!(ledger.json()["prs"][0]["head"], "2222222");
+}
+
+#[test]
 fn a_stow_marks_a_builder_in_a_round_and_one_that_ended_before_it_takes_a_later_round() {
     let mut ledger = Ledger::new();
     ledger.opened("small");

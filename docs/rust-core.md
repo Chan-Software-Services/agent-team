@@ -1274,6 +1274,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5c | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5c | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
+| 5c | A review's pass on a PR's live head that the ledger does not hold logs a `pr` at that head, marked `on_pass`, so the task awaits its merge there; it moves the PR's head and ends no builder's launch | Kept: T1211, `team-next`'s hand-off of a pass |
 | 5c | In a project whose `design_watch` is true, a PR's 3rd, 6th and each later multiple-of-3 review with findings, and the churn alarm, pause the task with an ask offering a redesign; in another project the churn line stays and the decision is the coordinator's | Kept: T713's `team-next` design pause |
 | 5c | The engine launches a builder of one ticket at most three times, then opens an attention item for the coordinator's recovery judgment (T767 Q5) | New |
 | 5c | A session has a team id, minted by its launch, with its mapping to the harness's own reference (T767 Q26) | New |

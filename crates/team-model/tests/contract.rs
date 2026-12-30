@@ -85,7 +85,7 @@ const KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling", "stow-step-failed"];
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_the_waiting_roles_of_a_second_stow_version_2s_names_and_branch_renameds_replaces()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_the_waiting_roles_of_a_second_stow_version_2s_names_branch_renameds_replaces_and_prs_on_pass()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
@@ -99,6 +99,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
     as_before_replaces(&mut generated, &origin);
+    as_before_on_pass(&mut generated);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
@@ -268,6 +269,21 @@ fn as_before_replaces(generated: &mut Value, origin: &Value) {
         }
     }
     spec["about"] = origin["kinds"]["branch-renamed"]["about"].clone();
+}
+
+fn as_before_on_pass(generated: &mut Value) {
+    let Some(spec) = generated["kinds"]["pr"].as_object_mut() else {
+        unreachable!("pr is in the table");
+    };
+    assert_eq!(
+        spec.shift_remove("optional"),
+        Some(json!({"on_pass": "boolean"}))
+    );
+    assert_eq!(
+        spec.shift_remove("field_writers"),
+        Some(json!({"on_pass": "team-log"}))
+    );
+    assert!(spec.shift_remove("about").is_some());
 }
 
 fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {

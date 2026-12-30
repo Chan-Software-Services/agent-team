@@ -427,13 +427,14 @@ def launch_ticket:
 # ticket): a launch with a ticket (a builder in that ticket's worktree) only by a done of its
 # session or a ticket-done of its ticket; any other by its DONE, which the coordinator logs as a
 # done of that role, a review (a reviewer's), or a ticket-done or a pr (a builder's: a delivering
-# builder's PR <url> is logged as a pr, not a done).
+# builder's PR <url> is logged as a pr, not a done; a pr marked on_pass, which team-next logs on a
+# review's pass, is no builder's report and ends nothing).
 def ends_launch($launch):
   if $launch.ticket != null then
     (.event == "done" and .session == $launch.session) or (.event == "ticket-done" and .ticket == $launch.ticket)
   else
     (.event == "done" and .role == $launch.role) or (.event == "review" and $launch.role == "reviewer")
-    or ((.event == "ticket-done" or .event == "pr") and $launch.role == "builder")
+    or ((.event == "ticket-done" or (.event == "pr" and .on_pass != true)) and $launch.role == "builder")
   end;
 
 

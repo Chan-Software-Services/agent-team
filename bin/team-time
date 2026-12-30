@@ -58,18 +58,18 @@
 # and each done's seconds to the task's next event.
 # Then each worker's lifetime, from the ledger's events up to --until, legacy tasks included: one
 # per launch with a session. Its rounds are its reports: its session's dones and, for a builder,
-# the task's prs, after its launch and before its next launch (a pr names no session: a delivering
-# builder's PR <url> is logged as one), each ending a round that the task's ticket-dones in that
-# span before it join (with no report after them, a round of their own, or after a report a late
-# log of work it reported, dropped); an event within 5 minutes after a round's last joins it unless
-# both are dones, since the coordinator logs a report's done with its ticket-done or pr. Its next
-# launch is the task's next launch of its role; for a builder in a ticket's worktree (a launch with
-# a ticket) it is the next launch of that ticket, and of the task's events only that ticket's
-# ticket-dones join its rounds, never a pr. It runs from its launch to its last round's last event
-# (ended done when that round holds a done, else pr or ticket-done); else, for a reviewer, to the
-# task's last review before its next launch (review); else to the first after it of its next
-# launch (replaced), its stowed or, for a builder or a planner, a paused reason=stowed
-# (stowed) or its closed (closed); else it is running.
+# the task's prs but those marked on_pass, after its launch and before its next launch (a pr names
+# no session: a delivering builder's PR <url> is logged as one), each ending a round that the task's
+# ticket-dones in that span before it join (with no report after them, a round of their own, or
+# after a report a late log of work it reported, dropped); an event within 5 minutes after a round's
+# last joins it unless both are dones, since the coordinator logs a report's done with its
+# ticket-done or pr. Its next launch is the task's next launch of its role; for a builder in a
+# ticket's worktree (a launch with a ticket) it is the next launch of that ticket, and of the task's
+# events only that ticket's ticket-dones join its rounds, never a pr. It runs from its launch to its
+# last round's last event (ended done when that round holds a done, else pr or ticket-done); else,
+# for a reviewer, to the task's last review before its next launch (review); else to the first after
+# it of its next launch (replaced), its stowed or, for a builder or a planner, a paused
+# reason=stowed (stowed) or its closed (closed); else it is running.
 # Its project is the launch's, else the task's; its path the task's, else "-"; its model the
 # launch's, else "default" (a launch on the settings' model since 2026-11-17 logs its word, opus
 # say, and one before none, so by_role_model splits one baseline in two rows:

@@ -709,6 +709,19 @@ workers_json() {
     '[["b0960001","2026-10-27T08:30:00Z","done",30,1,30],["b0960002","2026-10-27T09:31:00Z","done",31,1,30],["b0980001","2026-10-27T23:00:00Z","done",180,1,180],["r0980001","2026-10-28T00:30:00Z","done",90,1,90]]'
 }
 
+@test "a pr logged on a pass's behalf adds no round to a builder's lifetime and moves no end of it" {
+  cat >"$TEAM_HOME/ledger.jsonl" <<'PASSPR'
+{"ts":"2026-10-27T10:00:00Z","task":"T95","event":"opened","class":"code","path":"small","project":"agent-team"}
+{"ts":"2026-10-27T10:00:00Z","task":"T95","event":"launch","role":"builder","session":"b0950001","toolkits":[],"project":"agent-team"}
+{"ts":"2026-10-27T10:30:00Z","task":"T95","event":"done","role":"builder","session":"b0950001"}
+{"ts":"2026-10-27T11:00:00Z","task":"T95","event":"pr","url":"https://github.com/owner/proj/pull/9","head":"1111111","on_pass":true}
+PASSPR
+  local json
+  json=$(time_json --until 2026-10-28T20:00:00Z)
+  assert_equal "$(jq -r '.workers.lifetimes[] | [.session, .end, .ended, .rounds] | @tsv' <<<"$json")" \
+    $'b0950001\t2026-10-27T10:30:00Z\tdone\t1'
+}
+
 @test "a worker's stow ends a builder's or a planner's lifetime there, never a reviewer's" {
   printf '%s\n' \
     '{"ts":"2026-10-28T10:00:00Z","task":"T7","event":"opened","project":"agent-team","path":"small","type":"fix","title":"x","branch":"fix/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/1"}' \

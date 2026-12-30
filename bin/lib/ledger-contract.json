@@ -788,11 +788,13 @@
         "teamd"
       ],
       "inbox": true,
+      "about": "head: the commit the PR's branch is at; on_pass: true where team-next logged the line on a review's pass rather than on a builder's report, since the PR's live head, the reviewed one, was not the head the ledger held for the PR, as after a round that reported review-ready; it moves the PR's head as any pr line does and ends no builder's launch, so it adds no round to a builder's lifetime and moves no end of it; absent on every other pr line",
       "required": {
         "url": "string",
         "head": "string"
       },
       "optional": {
+        "on_pass": "boolean",
         "report_id": "string",
         "report_kind": [
           "question",
@@ -815,7 +817,8 @@
       "field_writers": {
         "report_id": "teamd",
         "report_kind": "teamd",
-        "report_session": "teamd"
+        "report_session": "teamd",
+        "on_pass": "team-log"
       }
     },
     "review": {
