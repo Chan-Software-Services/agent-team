@@ -1,26 +1,17 @@
 #![cfg(test)]
 
-mod support;
+mod home;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use home::{Engine, Home, executable, now};
 use serde_json::{Value, json};
-use support::{Layout, Served};
 use team_api::client::{Client, Events, Next};
 use team_api::wire::{AppendRequest, DoorJob, DoorJobResult, PostInboxRequest, StreamFrame};
-use team_clock::{Clock, SystemClock};
-use team_core::ledger::ledger_path;
-use team_model::chain;
-use team_model::ids::DoorKind;
-use team_model::lease::{PROBE, Probe, RECORD};
-use team_model::upcast::CURRENT_VERSION;
-use team_platform::Platform;
-use teamd::background::{Asked, Background};
-use teamd::doors;
+use team_model::lease::RECORD;
+use teamd::background::Background;
 use teamd::merge_list::Spacing;
 
 const HOUR: Duration = Duration::from_secs(2);
@@ -52,20 +43,9 @@ fn now_ms() -> u64 {
     .expect("a time in range")
 }
 
-fn chained(before: &str, event: &str) -> String {
-    let mut object: serde_json::Map<String, Value> = serde_json::from_str(event).expect("an event");
-    object.insert("writer".to_owned(), Value::from("team-log"));
-    object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
-    object.insert(
-        "prev".to_owned(),
-        Value::from(chain::prev(before.as_bytes())),
-    );
-    format!("{before}{}\n", Value::Object(object))
-}
-
 struct Setup {
-    asked: Asked,
-    holder: &'static str,
+    jobs: &'static [Background],
+    held_elsewhere: Option<&'static str>,
     ledger: Vec<String>,
     spacing: Spacing,
 }
@@ -73,8 +53,8 @@ struct Setup {
 impl Default for Setup {
     fn default() -> Setup {
         Setup {
-            asked: support::only([Background::Inbox, Background::MergeList]),
-            holder: "box-1",
+            jobs: &[Background::Inbox, Background::MergeList],
+            held_elsewhere: None,
             ledger: Vec::new(),
             spacing: Spacing {
                 hour: HOUR,
@@ -85,53 +65,32 @@ impl Default for Setup {
 }
 
 struct World {
-    served: Served,
+    served: Engine,
     door: Client,
     jobs: Events,
     answer: PathBuf,
     started: Instant,
-}
-
-fn stub(path: &PathBuf, script: &str) {
-    fs::write(path, script).expect("the stub");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
+    home: Home,
 }
 
 fn world(setup: Setup, candidates: &Value) -> World {
-    let layout = Layout::new(Some(std::process::id()));
-    let platform = Arc::clone(&layout.platform);
-    let config = platform.config_dir();
-    fs::create_dir_all(&config).expect("the config directory");
-    fs::write(config.join("home"), format!("{}\n", layout.home.display()))
-        .expect("the team home's name");
-    fs::write(config.join("machine"), "box-1\n").expect("the machine");
-    let state = platform.state_dir();
-    fs::create_dir_all(&state).expect("the state directory");
-    let at = format!("{:.0}", SystemClock.now());
-    fs::write(
-        state.join(PROBE),
-        serde_json::to_vec(&Probe {
-            checked_at: at.clone(),
-            reachable: true,
-            tip: None,
-            lease: None,
-            unchanged_seconds: 0,
-        })
-        .expect("the probe's bytes"),
-    )
-    .expect("the probe");
-    fs::write(
-        state.join(RECORD),
-        json!({"commit": "c0ffee", "holder": setup.holder, "epoch": 1, "state": "held",
-            "taken_at": at, "written_at": at})
-        .to_string(),
-    )
-    .expect("the lease record");
-    let rules = layout.code.join("bin/lib");
+    let home = Home::new();
+    if let Some(holder) = setup.held_elsewhere {
+        home.probe(None);
+        let at = now();
+        fs::write(
+            home.state().join(RECORD),
+            json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
+                "taken_at": at, "written_at": at})
+            .to_string(),
+        )
+        .expect("the lease record");
+    }
+    let rules = home.code().join("bin/lib");
     fs::create_dir_all(&rules).expect("the rules' directory");
-    let answer = layout.root.path().join("answer.json");
+    let answer = home.root().join("answer.json");
     fs::write(&answer, candidates.to_string()).expect("the answer");
-    stub(
+    executable(
         &rules.join("inbox-rules"),
         &format!(
             "#!/bin/sh\n# Triggers:\n#   ran\n#\ncat '{}'\n",
@@ -143,30 +102,20 @@ fn world(setup: Setup, candidates: &Value) -> World {
         "coordinator=1\nassistant=1005\n",
     )
     .expect("the channels");
-    platform.script_exit(&layout.code.join("bin/lib/content-scan"), 0);
-    let text = setup
-        .ledger
-        .iter()
-        .fold(String::new(), |text, event| chained(&text, event));
-    let layout = layout.ledger(&text);
-    let mut parts = layout.parts();
-    parts.asked = setup.asked;
-    parts.merge_list = setup.spacing;
-    parts.code = layout.code.clone();
-    let served = layout.serve(parts);
-    doors::write_token(platform.as_ref(), DoorKind::Discord, false).expect("the token is written");
-    assert!(served.shared.doors.reload(platform.as_ref()).is_empty());
-    let token = fs::read_to_string(doors::token_path(platform.as_ref(), DoorKind::Discord))
-        .expect("the token");
-    let door = Client::connect_as_door(&platform.runtime_dir(), served.home(), token.trim())
-        .expect("the door");
-    let jobs = door.events(None).expect("the door's stream");
+    home.platform()
+        .script_exit(&home.code().join("bin/lib/content-scan"), 0);
+    for event in &setup.ledger {
+        home.append_outside(event);
+    }
+    let served = home.serve_with(setup.jobs, |parts| parts.merge_list = setup.spacing);
+    let (door, jobs) = served.door();
     World {
         served,
         door,
         jobs,
         answer,
         started: Instant::now(),
+        home,
     }
 }
 
@@ -223,8 +172,8 @@ impl World {
     }
 
     fn logged(&self, kind: &str) -> Vec<Value> {
-        fs::read_to_string(ledger_path(self.served.home()))
-            .unwrap_or_default()
+        self.home
+            .text()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .filter(|event| event["event"] == kind)
@@ -280,7 +229,7 @@ fn noted_at(ms: u64) -> String {
 fn a_serve_with_the_inbox_off_posts_no_list() {
     let mut world = world(
         Setup {
-            asked: support::only([]),
+            jobs: &[],
             ..Setup::default()
         },
         &json!([candidate("abc1234")]),
@@ -420,7 +369,7 @@ fn a_held_pr_item_the_rules_no_longer_give_closes_at_the_next_read_and_no_list_i
 fn a_machine_that_does_not_hold_the_lease_posts_nothing() {
     let mut world = world(
         Setup {
-            holder: "box-2",
+            held_elsewhere: Some("box-2"),
             ..Setup::default()
         },
         &json!([candidate("abc1234")]),
