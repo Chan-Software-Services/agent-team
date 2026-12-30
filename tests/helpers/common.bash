@@ -252,6 +252,12 @@ check_passes_unchained() {
   run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
 }
 
+# schema_version: the ledger's current schema version, one per step of the checkout's upcast
+# chain (crates/team-model/src/upcast.rs), so a test need not change when it is raised.
+schema_version() {
+  sed -n 's/^const STEPS: \[Step; \([0-9][0-9]*\)\].*/\1/p' "$REPO_ROOT/crates/team-model/src/upcast.rs"
+}
+
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
 # copy (link_shared), but for bin/lib/review-app, bin/lib/review-app-repos and
 # bin/lib/worker-login: a copy has the reviewer App and the worker login off, and lists no

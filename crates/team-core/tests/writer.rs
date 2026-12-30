@@ -25,6 +25,7 @@ use team_model::chain;
 use team_model::error::{Class, Error, LeaseReason, LedgerReason, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
+use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
@@ -812,7 +813,11 @@ fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_ta
         .expect("the first append");
     let written = home.text();
     let torn = format!("{} ", written.trim_end());
-    let newer = written.replace("\"v\":3", "\"v\":4");
+    let newer = written.replace(
+        &format!("\"v\":{CURRENT_VERSION}"),
+        &format!("\"v\":{}", CURRENT_VERSION + 1),
+    );
+    assert_ne!(newer, written);
     for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
         home.rewrite_keeping_the_time(&rewritten);
         assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
@@ -996,7 +1001,7 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     assert_eq!(torn.exit_code(), 70);
     let newer = format!(
         "{RAN}\n{}\n",
-        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":4}"#
+        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":999}"#
     );
     fs::write(home.ledger(), newer).expect("a newer ledger");
     let newer = home.open().expect_err("newer");

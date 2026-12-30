@@ -10,6 +10,7 @@ use team_model::error::{
 };
 use team_model::ids::{Adapter, BodyHash, DoorKind};
 use team_model::lease::{Anchor, NotHolding};
+use team_model::upcast::CURRENT_VERSION;
 
 fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
     vec![
@@ -185,11 +186,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         (
             Reason::from(LedgerReason::NewerSchema {
                     line: 3,
-                    version: 4,
+                    version: 999,
                 }),
             "newer_schema",
             Class::Unavailable,
-            "line 3 is schema version 4, newer than this team-model's 3: build the current teamd",
+            format!(
+                "line 3 is schema version 999, newer than this team-model's {CURRENT_VERSION}: \
+                 build the current teamd"
+            )
+            .leak(),
         ),
         (
             Reason::from(LedgerReason::UnreadableLine {

@@ -57,8 +57,7 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_3_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 3);
+fn a_line_with_no_v_is_version_0_and_a_held_v_is_a_whole_number() {
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -307,20 +306,24 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
 
 #[test]
 fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
+    let newer = CURRENT_VERSION + 1;
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "conversation",
-        "conversation": {"door": "discord", "id": "11"}, "v": 4, "writer": "w", "prev": "00"});
+        "conversation": {"door": "discord", "id": "11"}, "v": newer, "writer": "w", "prev": "00"});
     let error = upcast(7, &line).expect_err("a newer line is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 7,
-            version: 4
+            version: newer
         })
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 4, newer than this team-model's 3: build the current teamd"
+        format!(
+            "line 7 is schema version {newer}, newer than this team-model's {CURRENT_VERSION}: \
+             build the current teamd"
+        )
     );
 }
 

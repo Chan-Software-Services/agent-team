@@ -101,7 +101,7 @@ One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; eve
 
 Events are one closed enum in `team-model`, one variant per kind.
 A schema for clients that are not Rust is generated from `team-model`'s contract table, which tests hold equal to the enum, as `ledger-contract.json` is the contract today; step 5b generates it from the enum itself.
-Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
+Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b, 4 from `pr`'s `on_pass`), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
 Lines written before step 2 carry none and read as version 0.
 Every line names its writer, the script or the engine's program that logged it, from schema version 3; a kind the enum does not name is refused at every version, but for the two historical kinds on a version 0 line; and a change that adds a kind or a field a fold reads raises the version ([ADR 2026-12-27-an-event-records-the-fact-its-readers-would-guess](adr/2026-12-27-an-event-records-the-fact-its-readers-would-guess.md)).
 The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
@@ -1275,7 +1275,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5c | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5c | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
-| 5c | A review's pass on a PR's live head that the ledger does not hold logs a `pr` at that head, marked `on_pass`, so the task awaits its merge there; it moves the PR's head and ends no builder's launch | Kept: T1211, `team-next`'s hand-off of a pass |
+| 5c | A review's pass on a PR's live head that the ledger does not hold logs a `pr` at that head, marked `on_pass`, so the task awaits its merge there; it moves the PR's head, ends no builder's launch and counts as no builder's delivery | Kept: T1211, `team-next`'s hand-off of a pass |
 | 5c | In a project whose `design_watch` is true, a PR's 3rd, 6th and each later multiple-of-3 review with findings, and the churn alarm, pause the task with an ask offering a redesign; in another project the churn line stays and the decision is the coordinator's | Kept: T713's `team-next` design pause |
 | 5c | The engine launches a builder of one ticket at most three times, then opens an attention item for the coordinator's recovery judgment (T767 Q5) | New |
 | 5c | A session has a team id, minted by its launch, with its mapping to the harness's own reference (T767 Q26) | New |
