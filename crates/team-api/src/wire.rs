@@ -1398,6 +1398,33 @@ pub struct FindingsLookAnswer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsApplyRequest {
+    pub project: String,
+    pub task: String,
+    pub list: String,
+    pub rows: String,
+    pub causes: String,
+    pub bodies: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "step", rename_all = "kebab-case")]
+pub enum FindingsApplyStep {
+    Propose(QueueProposeRequest),
+    Triage(FindingsTriageRequest),
+    Amend(QueueAmendRequest),
+    Approve(QueueApproveRequest),
+    Drop(QueueDropRequest),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsApplyAnswer {
+    pub steps: Vec<FindingsApplyStep>,
+    pub left: Vec<String>,
+    pub report: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsNumbersQuery {
     pub project: String,
     pub since: String,

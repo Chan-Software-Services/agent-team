@@ -54,6 +54,7 @@ const FINDINGS_TRIAGE: &str = "/v1/findings/triage";
 const FINDINGS_LIST: &str = "/v1/findings";
 const FINDINGS_NUMBERS: &str = "/v1/findings/numbers";
 const FINDINGS_LOOK: &str = "/v1/findings/look";
+const FINDINGS_APPLY: &str = "/v1/findings/apply";
 const CONSULT_RECORD: &str = "/v1/consults/record";
 const CONSULT_LIST: &str = "/v1/consults";
 const CONSULT_CHECK: &str = "/v1/consults/check";
@@ -127,6 +128,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::FindingsList => (Method::Get, FINDINGS_LIST),
         Verb::FindingsNumbers => (Method::Get, FINDINGS_NUMBERS),
         Verb::FindingsLook => (Method::Get, FINDINGS_LOOK),
+        Verb::FindingsApply => (Method::Post, FINDINGS_APPLY),
         Verb::ConsultRecord => (Method::Post, CONSULT_RECORD),
         Verb::ConsultList => (Method::Get, CONSULT_LIST),
         Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
@@ -230,6 +232,7 @@ pub enum Target {
     FindingsList,
     FindingsNumbers,
     FindingsLook,
+    FindingsApply,
     ConsultRecord,
     ConsultList,
     ConsultCheck,
@@ -305,6 +308,7 @@ impl Target {
             Target::FindingsList => Verb::FindingsList,
             Target::FindingsNumbers => Verb::FindingsNumbers,
             Target::FindingsLook => Verb::FindingsLook,
+            Target::FindingsApply => Verb::FindingsApply,
             Target::ConsultRecord => Verb::ConsultRecord,
             Target::ConsultList => Verb::ConsultList,
             Target::ConsultCheck => Verb::ConsultCheck,
@@ -385,6 +389,7 @@ impl Target {
             | Target::FindingsList
             | Target::FindingsNumbers
             | Target::FindingsLook
+            | Target::FindingsApply
             | Target::ConsultRecord
             | Target::ConsultList
             | Target::ConsultCheck
@@ -458,6 +463,7 @@ impl Target {
             FINDINGS_LIST => Target::FindingsList,
             FINDINGS_NUMBERS => Target::FindingsNumbers,
             FINDINGS_LOOK => Target::FindingsLook,
+            FINDINGS_APPLY => Target::FindingsApply,
             CONSULT_RECORD => Target::ConsultRecord,
             CONSULT_LIST => Target::ConsultList,
             CONSULT_CHECK => Target::ConsultCheck,

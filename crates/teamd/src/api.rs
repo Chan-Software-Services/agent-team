@@ -604,6 +604,10 @@ async fn answer(
                 .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;
             json(&detached(shared, |shared| findings::look(shared, query)).await?)
         }
+        Target::FindingsApply => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::apply(shared, request)).await?)
+        }
         Target::FindingsNumbers => {
             let query = team_api::wire::FindingsNumbersQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;

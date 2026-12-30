@@ -3,16 +3,18 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsLookAnswer, FindingsLookNumbers,
-    FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer,
-    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    FindingListed, FindingsApplyAnswer, FindingsApplyRequest, FindingsApplyStep, FindingsFate,
+    FindingsListAnswer, FindingsLookAnswer, FindingsLookNumbers, FindingsLookQuery,
+    FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, QueueAmendRequest, QueueApproveRequest,
+    QueueDropRequest, QueueFields, QueueProposeRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::numbers::{self, Numbers};
-use team_core::queue::{self, Look};
+use team_core::queue::{self, ApplyStep, Applying, Look, LookFiles};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{FindingFate, ProposalDropped};
@@ -41,6 +43,7 @@ pub enum Change {
         project: String,
         list: bool,
     },
+    Apply(Box<FindingsApplyRequest>),
     Numbers {
         project: String,
         since: Ts,
@@ -61,6 +64,7 @@ pub enum Changed {
         look: Box<Look>,
         list: Option<String>,
     },
+    Planned(Box<FindingsApplyAnswer>),
     Numbered {
         until: Ts,
         numbers: Box<Numbers>,
@@ -106,6 +110,7 @@ pub async fn record(
         Changed::Triaged(_)
         | Changed::Listed(_)
         | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -134,6 +139,7 @@ pub async fn triage(
         Changed::Recorded { .. }
         | Changed::Listed(_)
         | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -146,6 +152,7 @@ pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
         | Changed::Triaged(_)
         | Changed::Numbered { .. }
         | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
@@ -176,8 +183,96 @@ pub async fn look(
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Planned(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn apply(
+    shared: Arc<Shared>,
+    request: FindingsApplyRequest,
+) -> Result<FindingsApplyAnswer, Error> {
+    match run(&shared, Change::Apply(Box::new(request))).await? {
+        Changed::Planned(answer) => Ok(*answer),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+fn planned(
+    platform: &dyn Platform,
+    writer: &Writer,
+    request: &FindingsApplyRequest,
+) -> Result<FindingsApplyAnswer, Error> {
+    let task = TaskId::new(&request.task)?;
+    let files = LookFiles {
+        list: &request.list,
+        rows: &request.rows,
+        causes: &request.causes,
+        bodies: &request.bodies,
+    };
+    let Applying {
+        steps,
+        left,
+        report,
+    } = queue::apply(writer.replay(), &request.project, &task, &files, &|hash| {
+        body_text(platform, writer, hash)
+    })
+    .map_err(|why| refused(why.to_string()))?;
+    Ok(FindingsApplyAnswer {
+        steps: steps.into_iter().map(wire_step).collect(),
+        left,
+        report,
+    })
+}
+
+fn wire_step(step: ApplyStep) -> FindingsApplyStep {
+    match step {
+        ApplyStep::Propose {
+            proposal,
+            fields,
+            body,
+        } => FindingsApplyStep::Propose(QueueProposeRequest {
+            proposal: proposal.to_string(),
+            fields: crate::queue_verbs::given(*fields),
+            body,
+        }),
+        ApplyStep::Triage {
+            finding,
+            fate,
+            proposal,
+            pattern,
+        } => FindingsApplyStep::Triage(FindingsTriageRequest {
+            finding: finding.to_string(),
+            fate: match fate {
+                FindingFate::Patch => FindingsFate::Patch,
+                FindingFate::Design => FindingsFate::Design,
+                FindingFate::Drop => FindingsFate::Drop,
+            },
+            proposal: proposal.map(|proposal| proposal.to_string()),
+            pattern,
+        }),
+        ApplyStep::Amend { proposal, body } => FindingsApplyStep::Amend(QueueAmendRequest {
+            proposal: proposal.to_string(),
+            fields: QueueFields::default(),
+            body: Some(body),
+        }),
+        ApplyStep::Approve { proposal, reason } => {
+            FindingsApplyStep::Approve(QueueApproveRequest {
+                proposal: proposal.to_string(),
+                message: None,
+                reason: Some(reason),
+            })
+        }
+        ApplyStep::Drop { proposal, reason } => FindingsApplyStep::Drop(QueueDropRequest {
+            proposal: proposal.to_string(),
+            reason,
+        }),
     }
 }
 
@@ -212,6 +307,7 @@ pub async fn numbers(
         | Changed::Triaged(_)
         | Changed::Listed(_)
         | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
@@ -268,6 +364,7 @@ pub async fn beat(shared: Arc<Shared>) {
             | Changed::Triaged(_)
             | Changed::Listed(_)
             | Changed::Looked { .. }
+            | Changed::Planned(_)
             | Changed::Numbered { .. },
         ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
@@ -354,6 +451,10 @@ pub fn changed(
             });
             let look = Box::new(queue::look(writer.replay(), &project));
             Ok(Changed::Looked { look, list })
+        }
+        Change::Apply(request) => {
+            let answer = planned(platform, writer, &request)?;
+            Ok(Changed::Planned(Box::new(answer)))
         }
         Change::Numbers {
             project,

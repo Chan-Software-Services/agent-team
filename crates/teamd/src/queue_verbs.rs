@@ -159,6 +159,37 @@ fn fields(given: QueueFields) -> Result<Fields, Error> {
     })
 }
 
+pub fn given(fields: Fields) -> QueueFields {
+    let Fields {
+        kind,
+        project,
+        summary,
+        priority,
+        size,
+        path,
+        after,
+        waits,
+        from,
+        guarded,
+        alone,
+        takes,
+    } = fields;
+    QueueFields {
+        kind: kind.map(|kind| kind.as_str().to_owned()),
+        project,
+        summary,
+        priority,
+        size: size.map(|size| size.as_str().to_owned()),
+        path,
+        after,
+        waits,
+        from: from.map(|tasks| tasks.iter().map(ToString::to_string).collect()),
+        guarded,
+        alone,
+        takes: takes.map(|ids| ids.iter().map(ToString::to_string).collect()),
+    }
+}
+
 fn answered(changed: Changed) -> QueueChangeAnswer {
     QueueChangeAnswer {
         lines: changed.lines,

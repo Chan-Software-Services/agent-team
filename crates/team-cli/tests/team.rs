@@ -479,6 +479,19 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         let rows = fixture.user.join("rows.tsv");
         std::fs::write(&rows, "keep\tproj\ta\t0123456789ab\n").expect("a file");
         let rows = rows.display().to_string();
+        let look = fixture.user.join("look");
+        std::fs::create_dir_all(&look).expect("a directory");
+        for (name, text) in [
+            (
+                "list.tsv",
+                "# notes look list 2026-12-04T10:15:00Z\n# project agent-team\n# notes 0, shards 0\n# still open: none\n",
+            ),
+            ("rows.tsv", ""),
+            ("causes.tsv", ""),
+        ] {
+            std::fs::write(look.join(name), text).expect("a file");
+        }
+        let look = look.display().to_string();
         let with_a_file: Vec<Vec<&str>> = vec![
             vec!["ask", "--file", &file, "T1", "q1"],
             vec!["post", "--coordinator", "--file", &file],
@@ -506,6 +519,15 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
                 "consult", "check", "--for", "handoff", "research", "--file", &file,
             ],
             vec!["queue", "set", &file],
+            vec![
+                "findings",
+                "look",
+                "agent-team",
+                "--apply",
+                &look,
+                "--task",
+                "T1",
+            ],
             vec!["memory", "regroup", "--map", &file, "agent-team"],
             vec!["memory", "revise", "T1", "--file", &rows],
             vec![

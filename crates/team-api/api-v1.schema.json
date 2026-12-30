@@ -432,6 +432,16 @@
         "$ref": "#/$defs/FindingsLookAnswer"
       }
     },
+    "findings_apply": {
+      "method": "POST",
+      "path": "/v1/findings/apply",
+      "request": {
+        "$ref": "#/$defs/FindingsApplyRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsApplyAnswer"
+      }
+    },
     "memory_collect": {
       "method": "POST",
       "path": "/v1/memory/collect",
@@ -5910,6 +5920,134 @@
       },
       "required": [
         "look"
+      ]
+    },
+    "FindingsApplyRequest": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "list": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "string"
+        },
+        "causes": {
+          "type": "string"
+        },
+        "bodies": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "list",
+        "rows",
+        "causes",
+        "bodies"
+      ]
+    },
+    "FindingsApplyAnswer": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingsApplyStep"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "steps",
+        "left",
+        "report"
+      ]
+    },
+    "FindingsApplyStep": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/QueueProposeRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "propose"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/FindingsTriageRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "triage"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueAmendRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "amend"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueApproveRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "approve"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueDropRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "drop"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        }
       ]
     },
     "MemoryCollectRequest": {

@@ -1,10 +1,13 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use jiff::Timestamp;
-use team_api::client::ClientError;
-use team_api::wire::QueueLook;
+use team_api::client::{Client, ClientError};
+use team_api::wire::{FindingsApplyRequest, FindingsApplyStep, QueueLook};
 use team_core::queue;
 use team_model::error::ItemReason;
+use team_model::ids::TaskId;
 
 use crate::queue_audit::{opened, running};
 use crate::queue_list::Finding;
@@ -92,41 +95,106 @@ pub fn finding(reading: Option<Timestamp>, look: &QueueLook, now: Timestamp) -> 
     })
 }
 
-pub fn check(project: &str, directory: &Path) -> Result<(String, u8), ClientError> {
+fn refused(why: String) -> ClientError {
+    ClientError::local(ItemReason::FindingsRefused(why))
+}
+
+struct Files {
+    list: String,
+    rows: String,
+    causes: String,
+    bodies: BTreeMap<String, String>,
+}
+
+fn files(project: &str, directory: &Path) -> Result<(Files, Result<String, String>), ClientError> {
     let read = |name: &str| {
         let path = directory.join(name);
         std::fs::read(&path)
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|error| {
-                ClientError::local(ItemReason::FindingsRefused(format!(
-                    "cannot read {}: {error}",
-                    path.display()
-                )))
-            })
+            .map_err(|error| refused(format!("cannot read {}: {error}", path.display())))
     };
+    let (list, rows, causes) = (read("list.tsv")?, read("rows.tsv")?, read("causes.tsv")?);
+    let bodies = RefCell::new(BTreeMap::new());
     let has_body = |cause: &str| {
-        directory
-            .join("causes")
-            .join(format!("{cause}.md"))
-            .is_file()
+        read(&format!("causes/{cause}.md"))
+            .map(|body| bodies.borrow_mut().insert(cause.to_owned(), body))
+            .is_ok()
     };
-    let checked = queue::check(
-        project,
-        &read("list.tsv")?,
-        &read("rows.tsv")?,
-        &read("causes.tsv")?,
-        &has_body,
-    );
-    Ok(match checked {
+    let checked = queue::check(project, &list, &rows, &causes, &has_body).map_err(|problems| {
+        problems
+            .iter()
+            .map(|problem| format!("{problem}\n"))
+            .collect()
+    });
+    let files = Files {
+        list,
+        rows,
+        causes,
+        bodies: bodies.into_inner(),
+    };
+    Ok((files, checked))
+}
+
+pub fn check(project: &str, directory: &Path) -> Result<(String, u8), ClientError> {
+    Ok(match files(project, directory)?.1 {
         Ok(summary) => (summary, 0),
-        Err(problems) => (
-            problems
-                .iter()
-                .map(|problem| format!("{problem}\n"))
-                .collect(),
-            1,
-        ),
+        Err(problems) => (problems, 1),
     })
+}
+
+fn send(client: &Client, step: &FindingsApplyStep) -> Result<(), ClientError> {
+    match step {
+        FindingsApplyStep::Propose(request) => client.queue_propose(request).map(drop),
+        FindingsApplyStep::Triage(request) => client.findings_triage(request).map(drop),
+        FindingsApplyStep::Amend(request) => client.queue_amend(request).map(drop),
+        FindingsApplyStep::Approve(request) => client.queue_approve(request).map(drop),
+        FindingsApplyStep::Drop(request) => client.queue_drop(request).map(drop),
+    }
+}
+
+pub fn apply(
+    client: &Client,
+    project: String,
+    task: &TaskId,
+    directory: &Path,
+) -> Result<(String, u8), ClientError> {
+    let (files, checked) = files(&project, directory)?;
+    if let Err(problems) = checked {
+        return Ok((problems, 1));
+    }
+    let request = FindingsApplyRequest {
+        project,
+        task: task.to_string(),
+        list: files.list,
+        rows: files.rows,
+        causes: files.causes,
+        bodies: files.bodies,
+    };
+    let mut sent = Vec::new();
+    let mut refusal = None;
+    loop {
+        let planned = client.findings_apply(&request)?;
+        if planned.steps.is_empty() {
+            let code = u8::from(!planned.left.is_empty());
+            let left: String = planned
+                .left
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect();
+            return Ok((left + &planned.report, code));
+        }
+        if planned.steps == sent {
+            return Err(
+                refusal.unwrap_or_else(|| refused("teamd planned the same steps again".to_owned()))
+            );
+        }
+        refusal = planned
+            .steps
+            .iter()
+            .try_for_each(|step| send(client, step))
+            .err();
+        sent = planned.steps;
+    }
 }
 
 #[cfg(test)]
