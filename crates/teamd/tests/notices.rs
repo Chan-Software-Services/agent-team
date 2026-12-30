@@ -918,7 +918,7 @@ fn posted_notice(source: &str, key: &str) -> [Value; 2] {
 fn words_wanted(lines: &[Value], started: &str) -> Vec<team_core::items::notices::Wanted> {
     let replay = replayed(lines);
     let now = Time::parse(WORD_NOW).expect("a time");
-    teamd::notices::word_wanted(&replay.notices, replay.words.all(), started, now)
+    teamd::notices::word_wanted(&replay.notices, &replay.words, started, now)
 }
 
 #[test]
@@ -977,6 +977,23 @@ fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
         wanted.is_empty(),
         "the confirmed word ends the word notice's cause: {wanted:?}"
     );
+}
+
+#[test]
+fn an_old_deferred_merge_word_wants_no_notice_and_ends_the_one_that_stands() {
+    let mut lines = deferred_word("2026-12-07T10:00:00Z");
+    lines.extend([
+        json!({"ts": "2026-12-07T09:31:00Z", "task": "T3", "event": "merge-approved",
+            "url": "https://github.com/o/r/pull/3", "message": "202"}),
+        json!({"ts": "2026-12-07T10:00:00Z", "task": "T3", "event": "word-deferred",
+            "word": "merge-approved/T3/202", "reason": "down"}),
+    ]);
+    lines.extend(posted_notice("word", "merge-approved/T3/202"));
+    let wanted: Vec<_> = words_wanted(&lines, TEAMD_UP_AN_HOUR)
+        .into_iter()
+        .map(|wanted| wanted.key)
+        .collect();
+    assert_eq!(wanted, ["plan-approved/T3/201"]);
 }
 
 #[test]

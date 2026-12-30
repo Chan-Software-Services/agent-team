@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use team_model::canonical::as_read;
+use team_model::contract::CONTRACT;
 use team_model::error::Error;
 use team_model::event::{Answered, Event, PlanApprovalWithdrawn, PlanApproved, Ran};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts, WordId};
@@ -102,11 +103,13 @@ impl Words {
         self.held.values()
     }
 
-    #[must_use]
-    pub fn any_deferred(&self) -> bool {
-        self.all()
-            .iter()
-            .any(|word| word.state == WordState::Deferred)
+    pub fn deferred(&self) -> impl Iterator<Item = &Word> {
+        self.all().iter().filter(|word| {
+            word.state == WordState::Deferred
+                && CONTRACT
+                    .kind(word.id.kind())
+                    .is_none_or(|spec| spec.retired.is_none())
+        })
     }
 }
 

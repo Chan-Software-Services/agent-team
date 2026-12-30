@@ -46,7 +46,7 @@ fn stub(path: &PathBuf, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
 }
 
-fn world(candidates: &Value) -> World {
+fn world() -> World {
     let layout = Layout::new(Some(std::process::id()));
     let platform = Arc::clone(&layout.platform);
     let config = platform.config_dir();
@@ -79,7 +79,7 @@ fn world(candidates: &Value) -> World {
     let rules = layout.code.join("bin/lib");
     fs::create_dir_all(&rules).expect("the rules' directory");
     let answer = layout.root.path().join("answer.json");
-    fs::write(&answer, candidates.to_string()).expect("the answer");
+    fs::write(&answer, json!([merge_ready()]).to_string()).expect("the answer");
     stub(
         &rules.join("inbox-rules"),
         &format!(
@@ -142,8 +142,8 @@ impl World {
             .expect("the result is taken");
     }
 
-    fn rules(&self, candidates: &Value) {
-        fs::write(&self.answer, candidates.to_string()).expect("the answer");
+    fn rules_give_nothing(&self) {
+        fs::write(&self.answer, "[]").expect("the answer");
         self.served
             .client()
             .append(&AppendRequest {
@@ -190,7 +190,7 @@ fn holds_the_item(job: &DoorJob) -> bool {
 
 #[test]
 fn a_new_merge_item_goes_out_only_in_the_list_the_coordinator_posts_which_pings_nobody() {
-    let mut world = world(&json!([merge_ready()]));
+    let mut world = world();
     let opened = world.until_logged("item-opened");
     assert_eq!(opened["item"], json!(format!("request/pr/{URL}")));
     assert!(world.list_within(QUIET).is_none(), "teamd posts no list");
@@ -221,9 +221,9 @@ fn a_new_merge_item_goes_out_only_in_the_list_the_coordinator_posts_which_pings_
 
 #[test]
 fn a_held_merge_item_the_rules_no_longer_give_closes_at_the_next_read() {
-    let world = world(&json!([merge_ready()]));
+    let world = world();
     world.until_logged("item-opened");
-    world.rules(&json!([]));
+    world.rules_give_nothing();
     let closed = world.until_logged("item-closed");
     assert_eq!(closed["item"], json!(format!("request/pr/{URL}")));
     assert_eq!(closed["reason"], json!("settled"));

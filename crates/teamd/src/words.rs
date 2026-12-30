@@ -385,7 +385,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
             let text = held.present(platform)?;
             let current = words::Words::caught_up(&replayed, folded, &text);
             let mut found = words::Found::default();
-            if which == Recheck::Deferred && !current.any_deferred() {
+            if which == Recheck::Deferred && current.deferred().next().is_none() {
                 return Ok(Some((found, current)));
             }
             for task in text.tasks() {
