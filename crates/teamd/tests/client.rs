@@ -10,7 +10,6 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
@@ -79,7 +78,7 @@ impl Home {
         )
     }
 
-    fn serve(&self, environment: &[(&str, &str)]) -> Service {
+    fn serving(&self, environment: &[(&str, &str)]) -> Service {
         let mut service = self.spawn(environment);
         self.answered(&mut service);
         service
@@ -165,7 +164,7 @@ fn not_running(home: &Home) -> String {
 #[test]
 fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-run-approved", None, &format!("{RAN}\n"))),
         (Some(0), "true T1 ran\n".to_owned(), String::new())
@@ -188,7 +187,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
 #[test]
 fn a_refused_append_says_why_on_stderr_and_exits_1() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-log", None, RAN)),
         (
@@ -204,7 +203,7 @@ fn a_refused_append_says_why_on_stderr_and_exits_1() {
 #[test]
 fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environment() {
     let home = Home::new();
-    let service = home.serve(&[("TEAM_LIFECYCLE_FROM", "null")]);
+    let service = home.serving(&[("TEAM_LIFECYCLE_FROM", "null")]);
     assert_eq!(
         said(&home.append_with(
             "team-log",
@@ -221,13 +220,13 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
         )
     );
     drop(service);
-    let service = home.serve(&[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")]);
+    let service = home.serving(&[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")]);
     assert_eq!(
         said(&home.append("team-log", None, &DONE.replace("T1", "T2"))).0,
         Some(1)
     );
     drop(service);
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-log", None, &DONE.replace("T1", "T3"))),
         (
@@ -245,7 +244,7 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
 #[test]
 fn a_lock_held_past_the_wait_exits_75() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     let held = hold(&home.records().join("ledger.jsonl.lock"));
     assert_eq!(
         said(&home.append("team-run-approved", Some("1"), RAN)),
@@ -292,7 +291,7 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
         .write_all(RAN.as_bytes())
         .expect("the input is written");
     thread::sleep(Duration::from_secs(1));
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     let output = child.wait_with_output().expect("teamd ends");
     assert_eq!(
         said(&output),
@@ -305,7 +304,7 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
 fn the_service_of_another_home_is_refused_at_once() {
     let home = Home::new();
     let other = Home::new();
-    let _service = other.serve(&[]);
+    let _service = other.serving(&[]);
     fs::create_dir_all(home.program().runtime()).expect("the runtime directory");
     symlink(other.socket(), home.socket()).expect("the socket links to the other home's");
     let started = Instant::now();
@@ -372,7 +371,7 @@ fn a_team_home_that_is_gone_is_refused_at_once_naming_it() {
 #[test]
 fn a_fenced_machine_is_refused_with_the_fences_words() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     home.fence("2026-12-01T09:00:00Z");
     assert_eq!(
         said(&home.append("team-run-approved", Some("1"), RAN)),
