@@ -212,6 +212,13 @@ screenshots stay out of git; take each out, then commit again:
   [[ $stderr != *applicant* ]]
 }
 
+@test "records: a file of one very long line is searched in seconds" {
+  one_long_line "bo@example.com" "ann.applicant@$provider" >ledger.jsonl
+  git add ledger.jsonl
+  run -1 --separate-stderr timeout 30 "$REPO_ROOT/bin/lib/data-check" records
+  assert_contains "$stderr" "ledger.jsonl: 1 email address at a public provider"
+}
+
 @test "records: a refusal of more than three paths names three in its first line, then how many more" {
   local n
   for n in 1 2 3 4 5; do put "tasks/T$n/notes.md" "ann@$provider"; done
