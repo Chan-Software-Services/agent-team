@@ -27,6 +27,7 @@ Example: T240's spec-review readers missed both questions a project's ADRs answe
 - Write each shard's input ids to `work/shard-<n>.txt`, and check that the shards together hold each manifest id exactly once.
 - Give each shard a short, specific charge: what to answer for each input, how to choose each block's key (below), and what belongs to another shard.
   Vague charges are where duplicated work and gaps come from.
+  Say in it that a fork whose claims rest on another shard's input may write a block for that input too, and leaves it out of its `Accounted for:` line, which makes it an extra reading (section 5).
 - Run at most as many forks at once as `~/agent-team/bin/team-capacity jobs` prints, the level's job count, and let only one fork run a stack (`team-stack up`) or a heavy run, named in its charge.
 - Keep the highest-stakes group, such as the security questions, for the planner's own session.
 
@@ -69,10 +70,11 @@ Notes that belong to no item go under a `## Notes` heading before the first bloc
 Write `work/reduce.py` (or any script under `work/`), run it, and build the report from what it prints.
 It reads the manifest, every `work/result-<n>.md` and `work/overrides.tsv`, and:
 
-- refuses, naming each, a manifest id that no `Accounted for:` line names, one that two name, and one accounted for with no block;
+- refuses, naming each, a manifest id that no `Accounted for:` line names, one that two name, and one that a reply accounts for with no block of its own for it;
 - refuses a block or an `Accounted for:` id that the manifest does not hold;
-- refuses a second block of one input id, and a block whose id its own reply's `Accounted for:` line does not name;
-- groups the blocks by key, so two blocks about the same thing from different forks, a duplicate or a conflict, print side by side for the planner's call;
+- takes a block whose id its own reply's `Accounted for:` line does not name as an extra reading: its findings count and its coverage does not, and it is refused only when no reply accounts for that input;
+- refuses a second block of one input id in the reply that accounts for it, while an extra reading is never a second block;
+- groups the blocks by key, so two blocks about the same thing from different forks, a duplicate or a conflict, print side by side for the planner's call, and puts an extra reading beside the block of the reply that accounts for its input;
 - applies `work/overrides.tsv`, one line per call of the planner's: the input id, the verdict, and a note saying why, tab-separated, and refuses a line whose id has no block.
 
 The overrides file is where the planner's judgment lives, so the report can be rebuilt from the results at any time.
