@@ -53,7 +53,7 @@ Leaving it out of the bound only makes the bound lower; it makes the before and 
 ## Bound
 
 Take any plan that keeps two promises: each merge has its own trial commit, and that commit is checked by every bats file, every toolkit test, shellcheck on every script and the lease's whole specification, by the Rust workspace's checks when it reaches a Rust path, and by the tests of the bats files it changes once more under the clock a year ahead, but for those tagged `wall-clock`.
-[The decision record](../adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md) makes the promises, and the header of `ci.yml` the last of these checks.
+[The decision record](../adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md) makes the promises, but for the last of these checks, which `ci.yml` states in its header and at its `future-clock` job.
 
 The model lets no check be taken over from another tree, so the work of one trial commit serves one merge.
 39 merges therefore need 39 trial commits, each with all of its checks, whatever runs on branches and pull requests.
