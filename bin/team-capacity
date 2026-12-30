@@ -1405,7 +1405,7 @@ lead_session_problems() {
   anon=$(awk '$1 == "anon" { print $2 }' "$dir/memory.stat" 2>/dev/null) || return 0
   { read -r swap <"$dir/memory.swap.current"; } 2>/dev/null || return 0
   [[ $anon =~ ^[0-9]+$ && $swap =~ ^[0-9]+$ ]] || return 0
-  mapfile -t pids <"$dir/cgroup.procs"
+  { mapfile -t pids <"$dir/cgroup.procs"; } 2>/dev/null || return 0
   for pid in "${pids[@]}"; do files+=("$ROOT/proc/$pid/smaps_rollup"); done
   # A process that has ended, or whose figures cannot be read, adds nothing.
   own=$({ cat /dev/null "${files[@]}" 2>/dev/null || true; } |

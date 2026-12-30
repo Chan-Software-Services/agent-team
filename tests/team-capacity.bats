@@ -928,6 +928,12 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
   cgroup_file "$scope" memory.stat $'anon 209715200\nfile 0'
   cgroup_file "$scope" memory.swap.current 104857600
   check_says PASS
+  # A scope that ends between the reads of it: no line about it, and check still gives its verdict.
+  cgroup_file "$scope" memory.stat $'anon 104857600\nfile 0'
+  cgroup_file "$scope" memory.swap.current 0
+  shadow awk "[[ \${!#} != */agent-lead-c0ffee00.scope/memory.stat ]] || rm -f $(printf %q "$TEAM_CGROUP_ROOT/sys/fs/cgroup$scope/cgroup.procs")"
+  check_says PASS
+  [[ ! -e $TEAM_CGROUP_ROOT/sys/fs/cgroup$scope/cgroup.procs ]]
 }
 @test "on Linux check passes with the systemd backend's words, and its JSON names the backend on every verdict" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
