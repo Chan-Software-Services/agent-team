@@ -1,6 +1,6 @@
 # SOP: the team's disk
 
-What the team clears from its home directory so that its disk does not fill, by what and when.
+What the team clears from its home directory so its disk does not fill, by what and when.
 A cache in use is fine; what nothing reads again is not: a finished session's scratch, the volumes of containers that are gone, a build cache or build output past a size.
 `team-janitor disk` is the sweep: `~/agent-team/bin/team-janitor --help` is its exact reference, and `bin/lib/disk.sh` holds its logic.
 `/tmp`, `/var/tmp` and the sessions' tool caches in `~/.cache/agent-team/sessions` are `team-janitor tmp`'s (`sops/tmp.md`), and the reaper's anonymous volumes and stacks are in `sops/docker.md`.
