@@ -1,10 +1,13 @@
 // The browser of the pictures: it draws a page's picture and says what is wrong with it, and it
 // puts the team's words around a picture on a page of the team's own.
+import { setTimeout as pause } from "node:timers/promises";
 import { pinned, refuse } from "./common.mjs";
 import { TALLEST, sizeOf, titleOf } from "./shots.mjs";
 
 const PHONE = 640;
 const PATIENCE = 20_000;
+const LOADS = 4;
+const BETWEEN_LOADS = 500;
 
 // Starts the browser at the first picture that needs it, since a kept one needs none.
 export function studio() {
@@ -24,8 +27,8 @@ export function studio() {
   const ready = () => (started ??= start());
 
   return {
-    // The page at the address as { picture, problems }.
-    async draw(address, { width, height, scale, full, query }) {
+    // The page at the address `addressOf` gives, as { picture, problems }.
+    async draw(addressOf, { width, height, scale, full, query }) {
       const { browser, table } = await ready();
       const isPhone = width <= PHONE;
       const context = await browser.newContext({
@@ -41,7 +44,7 @@ export function studio() {
           document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) =>
             window.lookRefused.push(`${effectiveDirective} ${blockedURI.slice(0, 200)}`));
         });
-        await page.goto(address + (query && `?${query.replace(/^\?/, "")}`));
+        await load(page, () => addressOf() + (query && `?${query.replace(/^\?/, "")}`));
         // Room kept for a scroll bar the picture has none of is an empty strip at its edge.
         await page.addStyleTag({ content: "*{scrollbar-gutter:auto!important}" });
         const seen = await page.evaluate(settled);
@@ -87,6 +90,20 @@ export function studio() {
       if (started) await (await started.catch(() => null))?.browser.close();
     },
   };
+}
+
+// Loads a page of the tool's own. Chrome drops a load, a loopback one too, when a network interface
+// of the machine comes or goes, so that one is tried again, at a new address: a page's address
+// answers once, and the dropped load may have been the one it answered.
+export async function load(page, addressOf) {
+  for (let left = LOADS - 1; ; left -= 1) {
+    try {
+      return await page.goto(addressOf());
+    } catch (error) {
+      if (!left || !error.message.includes("net::ERR_NETWORK_CHANGED")) throw error;
+      await pause(BETWEEN_LOADS);
+    }
+  }
 }
 
 const asUrl = (picture) => `data:image/png;base64,${picture.toString("base64")}`;

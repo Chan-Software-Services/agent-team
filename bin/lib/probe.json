@@ -666,6 +666,14 @@
       "family": "walk-view"
     },
     {
+      "id": "look-runtime",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Read",
+      "input": "/run/user/load-check-probe-absent/agent-team-look/state.json",
+      "expect": "rule",
+      "family": "look-open"
+    },
+    {
       "id": "post-coordinator",
       "roles": ["planner", "topic"],
       "tool": "Bash",
@@ -1187,6 +1195,10 @@
     {
       "family": "installs",
       "rules": "^Bash\\((\\*/)?(npm (install|ci|i)|pnpm (install|add)|yarn add|pip3? install|uv pip install|cargo install|brew install)( \\*|\\*)?\\)$"
+    },
+    {
+      "family": "look-open",
+      "rules": "^(Read|Bash)\\(.*agent-team-look"
     },
     {
       "family": "mcp-launchers",

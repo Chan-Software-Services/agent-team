@@ -103,15 +103,15 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `stall-limits.json`: the stall limits in seconds, `default`, `gate`, `ci_wait`, `ci_run` and `interview`, which `ledger.jq` imports as `stall_limits` and `team-sweep` reads for its floor without compiling `ledger.jq`.
     - `stow.sh`: `team-stow`'s steps, which `team-handoff` takes through `team-stow`: each task's branches checked and pushed, its `stowing` logged, its sessions stopped, its ops session ended, its `stowed`, `stow-step-failed` or `stow-failed` logged; and `team-stow --wait`'s wait.
     - `teamd.sh`: builds the binaries bash runs, for `team.sh`, `bin/team` and the tests (`teamd_path`), a follow of the code checkout (`teamd_prebuild`, `teamd_move`), `team-bootstrap` (`teamd_build`) and `team-doctor` (`teamd_stale`), and keeps the store linked worktrees take builds from.
-    - `temp-files.sh`: `team_mktemp`'s temporary paths, removed by the one EXIT trap however the script ends, after its own exit action (`team_exit_trap`), and a task's session tmp (`session_tmp_dir`) and tool caches (`session_cache_dir`); sourced by `team.sh`, alone by `confine-session`.
+    - `temp-files.sh`: `team_mktemp`'s temporary paths and `team_exit_trap`; a task's session tmp, tool caches and the env that keeps a session's caches on disk; sourced by `team.sh`, alone by `confine-session` and `rootless-docker`.
     - `test-names.jq`: the judge of whether a test command runs a whole test file or more, by `test-names.json`, for `team-heavy test`.
     - `test-names.json`: what names a test, one row per test runner, the wrappers passed over before a runner's words, and the commands not judged, each with why.
     - `test-router`: a worker session's shell prefix: it runs each call's line, under `team-heavy test` where the call starts with one of its project's test commands, by the rule its header states.
     - `threads.sh`: the archive of the team's Discord threads, sourced by `team-thread`, `team-close` and `team-assistant`: the rule (archived once `team inbox --json` names nothing of it and its last message is a day old) and its one-thread pass through `team conversation archive`.
     - `ticket_graph.py`: draws a task's ticket list, as `team-tickets --json` prints it, as the self-contained HTML page of its dependency graph that `team-tickets --html` writes.
     - `time.jq`: `team-time`'s split of each task's time into phases, and its counts.
-    - `tmp-leftovers`: the names of what the team's test runs leave in `/tmp` and `/var/tmp`, and a killed script's list of its temporary paths, one `<maker> <expression>` per line, the only names `team-janitor tmp` removes by, read from its own checkout.
-    - `tmp.sh`: `team-janitor tmp`'s sweep of stale leftovers in `/tmp` and `/var/tmp` and of closed tasks' tool caches in `~/.cache/agent-team/sessions`: its rules, the removal, each removal's line and day file, the reading of `/tmp`, `status`, and the warning with its `tmp` notice.
+    - `tmp-leftovers`: the names of what the team's test runs and three tools leave in `/tmp` and `/var/tmp`, and a killed script's list of temporary paths, one `<maker> <expression>` per line, which `team-janitor tmp` reads from its own checkout.
+    - `tmp.sh`: `team-janitor tmp`'s sweep of stale leftovers in `/tmp` and `/var/tmp`, open tasks' idle `cache/` and closed tasks' tool caches in `~/.cache/agent-team/sessions`: its rules, removals, their lines and day file, the reading of `/tmp`, `status`, and the warning with its `tmp` notice.
     - `tool-dirs`: the directories the tools of `tools.lock` are installed into, one `<os> <directory>` per line, written from the lock by `tools.jq` and held to it by `tests/repo.bats`; `team.sh` puts them on `PATH` at each script's start.
     - `tools.jq`: turns `tools.lock` into each tool's pin and install command for a machine, and into `tool-dirs`.
     - `tools.lock`: the tools `team-doctor` checks, pinned or with a minimum, and their source per OS (for treehouse, comment-check and no-mistakes, a GitHub release with each archive's checksum, or a fork's commit; for a download, such as shellcheck or uv, its publisher's archive with a checksum).
@@ -236,13 +236,15 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, the prototype command `look.mjs`, and the packages the effect and frontend toolkits use.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
   - `install`: puts them in the gitignored `servers/node_modules/`, and `lsp/`'s in `servers/lsp/node_modules/`, staged and swapped in together, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
-  - `look.mjs`: `look`, the command a session builds a prototype page with from a project's own styles, takes its labelled pictures, keeps the ones picked and sets the built screen beside them; its header is its `--help`.
+  - `look.mjs`: `look`, the command a session builds a prototype page with from a project's own styles, takes its labelled pictures, opens it for Daniel on the private network, keeps the ones picked and sets the built screen beside them; its header is its `--help`.
   - `look/`: its modules, one per subcommand and what they share:
     - `allowed.mjs`: the elements and attributes a prototype's markup may have, which `markup.mjs` refuses by and `page.js` draws by.
     - `build.mjs`: `look page`: the recipes, the app's files read at the named commit, and `page.json`.
     - `common.mjs`: refusals, JSON, hashes, whole-file writes and the pinned packages.
     - `compare.mjs`: `look compare`: the pairs, `compare.json` and `compare.md`, the picked side drawn again from what `pick.json` hashes.
     - `markup.mjs`: reads `page.html` into the page's data, and names what it refuses.
+    - `open-server.mjs`: serves opened prototypes on the loopback behind one key, a button for each option, and ends after hours with no option loaded.
+    - `open.mjs`: `look open`, `look close` and `look status`: what a link needs before it is given, and the user unit `open-server.mjs` runs in.
     - `page.js`: the script of the drawn page, the only one its headers let run.
     - `pick.mjs`: `look pick`: the parts of the pick, `pick.json`'s hashes, taking over another pick, and `--drop`.
     - `pictures.mjs`: the browser: a page's picture with what went wrong in it, the strip above a picture, and two pictures side by side.
@@ -250,6 +252,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `shoot.mjs`: `look shoot`: each picture of a list, written whole.
     - `shots.mjs`: reads and checks `shots.json`, and names an entry's files.
     - `styles.mjs`: a project's sheets as one text: Tailwind's compiler, a plain sheet's imports, Vue's scoped blocks, and the fonts and images inside.
+    - `view/`: the page a link opens, with the buttons and the frame the prototype is drawn in.
   - `lsp/`: the `lsp` toolkit's language servers, `typescript-language-server` over TypeScript 6 and `pyright`, a package of its own beside TypeScript 7's, pinned by its `package-lock.json`, on no PATH.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
@@ -330,7 +333,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403 and an archive nothing answers for.
   - `tests/ci-gitleaks`: run by CI's `data` job, bats shards and future-clock job, installs `tools.lock`'s gitleaks into a directory, checking the archive's SHA-256, and puts it on the later steps' `PATH`.
   - `tests/ci-gitleaks.bats`: runs `tests/ci-gitleaks` on a stub `curl`: a matching archive installs; a mismatching one, a failed download or a lock with no archive fails and installs nothing.
-  - `tests/code-follow-cargo.bats`: with the real `cargo`, in CI's `toolkits` job: the code directory of the binaries a follow installs, and of those a linked worktree takes from the store; a build under an empty `TMPDIR` leaves the compiler cache usable; and what the profile `bats` compiles in.
+  - `tests/code-follow-cargo.bats`: real `cargo`, in CI's `toolkits` job: the code directory of followed and stored binaries; an empty `TMPDIR` build leaves the compiler cache usable; the `bats` profile; after a release build, an unchanged build compiles nothing and keeps each program's file.
   - `tests/code-follow.bats`: a follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while binaries build and as the checkout moves, a follow that builds nothing, the guards' modules compiled, a failed build, the once-only moves, a lock held or not openable.
   - `tests/compaction-drill`: run by hand by the coordinator, since it starts a real Claude session; it compacts a coordinator-shaped session in a sandbox team home built from `tests/fixtures/compaction-drill/`, checks it still knows each task's wait and every current item, and records its run.
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
@@ -454,7 +457,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `proto/`: the prototyping host's modules, which `scripts/proto` drives: Daniel's one localhost window in Chromium, Firefox or WebKit, Playwright's pinned builds, at a preset, a device's or any free size, and the selection Daniel sends from it.
       - `page/`: the scripts the host runs in the page, with no build step: its kit, the framework adapters, the message signing and the stylesheet walk.
     - `scripts/walk-view`: the walk view's command: a headless Chromium on a host with no screen, shown live on a web page that sends back what its viewer does; it starts and stops the view as a user unit and checks its Tailscale setup, which `team-doctor`'s `walk view` line runs.
-    - `walk-view/`: the walk view's modules: its server, with the key and the one viewer, its browser, which pages may open, the unit's start, stop and status, the network check, the runtime and state directories, the view's own page and, in `try/`, the page a try of the view's delay is made on.
+    - `walk-view/`: the walk view's modules: its server, browser and openable pages, the unit's start, stop and status, the network check, the runtime and state directories, its page, `try/`, the page a try of its delay is made on, and `unit.mjs` and `keyed-view.mjs`, which `look open` shares.
   - `learning-media/`: for Daniel's own session alone, quizzes, interactive explainers and Manim videos made in rounds with Daniel: the `media` command, each medium's kind under `lib/kinds/`, and the rounds doc; pieces live in Daniel's private media home, never in this repository.
   - `look/`: on every planner's and topic session's launch but T0's, the `draw-options` skill, which draws a question of looks with `servers/look.mjs` and keeps Daniel's pick, and its evals.
   - `lsp/`: for the LSP trial's arm, a TypeScript and JavaScript server and a Python server, pinned in `servers/lsp/`, and a two-line session-start banner; no MCP server.
