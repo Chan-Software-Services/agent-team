@@ -7,8 +7,9 @@
 # here. The first form runs "$TEAM_TEST_SHELL" -c <line>; the second, taken when the word before
 # the last is --, runs <program> <argument>... <line>. Several words in neither shape are one line,
 # joined by spaces. With TEAM_TEST_SHELL unset or empty the first form's shell is
-# CLAUDE_CODE_SHELL, which team-worker sets to the same bash: claude plugin eval starts its MCP
-# stand-ins through the prefix with CLAUDE_CODE_SHELL and no TEAM_ variable.
+# CLAUDE_CODE_SHELL, which team-worker sets to the same bash where it makes the router the prefix:
+# claude plugin eval starts its MCP stand-ins through the prefix with CLAUDE_CODE_SHELL and no
+# TEAM_ variable.
 #
 # A call is routed when TEAM_RUN_ENTRY is unset, team-heavy is executable in the directory above
 # this one, the line names no command that asks for itself (team-heavy, team-checks, tests/run, as
