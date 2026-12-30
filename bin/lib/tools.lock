@@ -123,11 +123,11 @@
       "from": "release",
       "release": {
         "repo": "Chan-Software-Services/agent-team",
-        "tag": "comment-check-v0.2.0",
+        "tag": "comment-check-v0.2.1",
         "sha256": {
-          "linux-amd64": "14631681b90719fb01d2ccfc580236efea8d29b7783ae8681678f841b6f9c72f",
-          "darwin-arm64": "652ff1d9ee3dee716880a9a45169423307fa3b51bddd69c80118f678f8ba7c34",
-          "darwin-amd64": "d626557f616e3303f95bdb9903d6ca3aec29cc81f1e183c3d7889af7dc7b5c07"
+          "linux-amd64": "c24395a1555478d19423704dfc850c4ce77f3bb2278e7997b7ebc3029e0cf201",
+          "darwin-arm64": "d37e2206a2762fb88a6d2ab58b0abb8603fcf38c3d7047c62018d059c14351b8",
+          "darwin-amd64": "d63b4a00299c945317292b393a301f1004b1562d38c034ec32bad76b6803e29e"
         }
       },
       "dir": {
