@@ -3565,12 +3565,12 @@ pass_small() {
     >"$TEAM_MEMINFO"
 }
 
-@test "admit --entry: a heavy run short of 5 samples whose estimate is over the idle room is estimated at the idle room, and runs alone" {
+@test "admit --entry: a heavy run short of 5 samples whose estimate is over the idle room is estimated at the idle room, and starts alone" {
   pass_small 1.9
   run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
   ask 0 aaaaaaaaaaaa
   assert_equal "$output" \
-    "admitted heavy:tests-run-shellcheck: its size is not known yet, so it runs alone, held at the 1.9 GiB free for runs"
+    "admitted heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1.9 GiB free for runs"
   assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9]]'
   # While it runs, nothing is admitted beside it.
   cost test:small 100 100 100 100 100
@@ -3586,7 +3586,7 @@ pass_small() {
   local live=$RUN_FD
   run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 130
   ask 75 aaaaaaaaaaaa
-  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it runs alone, held at the 1\.9 GiB free for runs with none live, and 1\.4 GiB is free for runs now: '
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1\.9 GiB free for runs with none live, and 1\.4 GiB is free for runs now: '
   # test:small fits the 1.4 GiB, and is held behind it all the same.
   run_waiter bbbbbbbbbbbb test:small 5
   ask 75 bbbbbbbbbbbb

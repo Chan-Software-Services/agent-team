@@ -473,15 +473,16 @@
 #          and finds a pass under 5 seconds old whose reasons hold its id is answered from it, with
 #          no pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
 #          free for runs before it" on stdout, or with unsized "admitted <kind>: its size is not
-#          known yet, so it runs alone, held at the <estimate> free for runs"; a waiter left waiting
-#          hears one of:
+#          known yet, so it starts alone, held at the <estimate> free for runs"; a waiter left
+#          waiting hears one of:
 #            "no room for <kind>: it needs <estimate>, and <room> is free for runs now: <available>
 #            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
 #            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
-#            or, for one whose size is not known, "it needs <estimate>" reads "its size is not
-#            known yet, so it runs alone, held at the <idle room> free for runs with none live", or
-#            under test_gib of idle room "its size is not known yet, so it starts alone once at
-#            least <test_gib> GiB (test_gib) is free for runs with none live";
+#            or, for one whose size is not known and whose estimate is over the idle room, "it
+#            needs <estimate>" reads "its size is not known yet, so it starts alone, held at the
+#            <idle room> free for runs with none live", or under test_gib of idle room "its size is
+#            not known yet, so it starts alone once at least <test_gib> GiB (test_gib) is free for
+#            runs with none live";
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";

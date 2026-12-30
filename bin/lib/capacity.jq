@@ -1262,7 +1262,7 @@ def capacity_pass($in):
                | if $takes then
                    .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e, cores: $c, unsized: $unsized,
                                   says: "admitted \($w.kind): \(if $unsized
-                                    then "its size is not known yet, so it runs alone, held at the \($e | gib) free for runs"
+                                    then "its size is not known yet, so it starts alone, held at the \($e | gib) free for runs"
                                     else "it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it" end)"}]
                  else
                    .aside = {bytes: $e, cores: $c, name: "\($w.label) (\($w.kind))"}
@@ -1271,7 +1271,7 @@ def capacity_pass($in):
                # Short of both, a waiter hears of memory.
                .reasons[$w.id] = if $e > $fits then
                    "no room for \($w.kind): \(
-                       if $unsized then "its size is not known yet, so it runs alone, held at the \($e | gib) free for runs with none live"
+                       if $unsized then "its size is not known yet, so it starts alone, held at the \($e | gib) free for runs with none live"
                        elif $unknown then "its size is not known yet, so it starts alone once at least \($s.test_gib * 1073741824 | gib) (test_gib) is free for runs with none live"
                        else "it needs \($e | gib)" end), and \([$fits, 0] | max | gib) is free for runs now"
                      + (if $shared < $free

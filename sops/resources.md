@@ -331,7 +331,7 @@ It never reaches a Docker container the run started, which rootful Docker keeps 
 A `session:<role>` kind's samples are the `mean_bytes` of its lines that have one, so its estimate is the role's average use, such as `session:builder: 0.6 GiB, learned from 7 sessions' average use, 0.3 GiB to 0.6 GiB`; a session line without `mean_bytes` is never a sample.
 It is the 90th percentile and not the plain mean because the difference between a role's estimate and a session's own use is the room its runs are paid from ("What is reserved"), and a margin above the average keeps the test runs' queue short; over 20 sessions it also smooths the rough average of one.
 A kind of one part of `tests/run` also names `heavy:tests-run` as the kind to seed from, so until it has 5 samples of its own it is estimated at the lower of `heavy_gib` and that kind's estimate, since the parts run one after another and so the whole suite's peak bounds each.
-A heavy run of a kind not measured yet whose estimate is over what an idle machine has free is admitted at that room ("The pass" below), so that a seed does not keep its kind from ever running and learning its own figure.
+A heavy run of a kind not measured yet whose estimate is over what an idle machine has free is admitted at that room when it is `test_gib` or more ("The pass" below), so that there a seed does not keep its kind from ever running and learning its own figure.
 Every other kind's samples are the peaks of its lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; the rest's `footprint` or `working_set`.
 The rest's lines from before 2026-11-09 have no measure, their peaks the kernel's `MemoryPeak`, page cache counted, so they stay in `costs.jsonl` and are never samples, and each such kind is on its seed again until it has 5 new ones.
 But such a peak bounds the same work's working set from above, so while such a kind, never a session's, has fewer than 5 samples and 5 or more of those old lines, its estimate is the lower of its seed and what those lines give the same way (`source` `before`): on home-pc on 2026-11-09 a tests run's old lines gave 2.7 GiB against `heavy_gib`'s 5, so leaving the old lines out never raises its estimate above what they give.
@@ -438,9 +438,9 @@ Its cores always fit then, since one run may go alone.
 So a large run is passed for two minutes at most, and one that does not fit an idle machine never blocks the line.
 The size of a heavy run is not known while its kind has fewer than 5 samples of its own.
 When such a run's estimate is over the idle room and the idle room is at least `test_gib`, the pass estimates it at the idle room instead.
-So it is admitted once no run is live, nobody behind it is admitted once it has waited 120 seconds, its entry records that figure, which later passes and the relief count, and its `team-heavy` says as it starts `team-heavy: the size of a heavy:<kind> run is not known yet, so it runs alone, held at the <figure> free for runs`.
+So it is admitted once no run is live, nobody behind it is admitted once it has waited 120 seconds, its entry records that figure, which later passes and the relief count, and its `team-heavy` says as it starts `team-heavy: the size of a heavy:<kind> run is not known yet, so it starts alone, held at the <figure> free for runs`.
 With less than `test_gib` of idle room it waits, and its line says that its size is not known and how much must be free.
-A kind with 5 samples or more is never held under its estimate.
+A heavy run of a kind with 5 samples or more is never held under its estimate.
 A test run that finds a pass under 5 seconds old with its own reason in it takes that answer, since a pass costs about 0.7 seconds on the laptop.
 
 A run fits when its memory and its cores both fit.
@@ -496,8 +496,8 @@ These runs and spikes are the stated limits:
 
 - a command no route names;
 - a test command behind an unlisted wrapper, after another command (a leading `cd <dir>` aside) or on a later line, or beside a self-admitting command in one call;
-- a heavy run of a measured kind that does not fit beside the team, or any heavy run with less than `test_gib` of idle room: it waits for the team to shrink, and exits 75 at its wait's end;
-- a heavy run of a size not known, held at the idle room: it may need more, which only the pressure gate and the relief catch, and if memory frees while it runs, another run may be admitted beside it;
+- a heavy run of a measured kind that does not fit beside the team, or one of a size not known whose estimate is over the idle room while that room is under `test_gib`: it waits for the team to shrink, and exits 75 at its wait's end;
+- a heavy run of a size not known, held at the idle room: it may need more, which the pressure gate and the relief catch, and on Linux the slice's limits, and if memory frees while it runs, another run may be admitted beside it;
 - a run whose `team-heavy` and sampler are both killed: its entry is dead and holds nothing, while its command may run on, seen only as memory the machine no longer has;
 - pressure no run caused (an unrouted command, Daniel's own programs): the relief stops a run that is not the cause, and the budget and the stow plan hold the sessions;
 - a test run whose entry could not be made;

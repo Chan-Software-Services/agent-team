@@ -857,14 +857,15 @@ SH
 }
 
 @test "a heavy run whose size is not known yet starts alone at the room there is, where its seed would never fit" {
-  # 1.9 GiB free for runs, less than the 5 GiB a heavy run of an unmeasured kind is held at.
+  # 1.9 GiB free for runs, less than the 5 GiB seed (heavy_gib) of a heavy run of an unmeasured
+  # kind.
   available 6186598
   # The command lists the run it is, then lives long enough for its memory to be sampled.
   run_bin -0 --separate-stderr team-heavy run --wait 0 --kind tests-run-shellcheck -- \
     bash -c '"$0" runs --json; sleep 1' "$REPO_ROOT/bin/team-heavy"
   assert_equal "$(jq -c '.runs | map([.state, (.estimate_bytes / 1073741824 * 10 | round / 10)])' <<<"$output")" \
     '[["admitted",1.9]]'
-  local said='the size of a heavy:tests-run-shellcheck run is not known yet, so it runs alone'
+  local said='the size of a heavy:tests-run-shellcheck run is not known yet, so it starts alone'
   assert_contains "$stderr" "team-heavy: $said, held at the 1.9 GiB free for runs"
   # Its cost line is what its kind's size is learned from.
   assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run-shellcheck
