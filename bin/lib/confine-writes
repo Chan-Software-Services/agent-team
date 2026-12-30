@@ -99,7 +99,9 @@ planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup
 # The lead builds, so of the variables above it has the empty RUSTC_WRAPPER alone: its compiles skip
 # sccache, and cargo, npm, pnpm and the other tools that keep their caches under ~/.cache use the
-# shared ones, as an unconfined builder does, each made mode 700 when missing.
+# shared ones, as an unconfined builder does, each made mode 700 when missing. ~/.cache holds the
+# other sessions' tool folders too (~/.cache/agent-team/sessions/<name>/tools), so a lead's shell can
+# write them, as an unconfined builder's can; a lead's own settings name none (bin/team-worker).
 lead dir ~/.cargo
 lead dir ~/.cache
 lead dir ~/.npm

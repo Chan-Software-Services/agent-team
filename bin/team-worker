@@ -235,11 +235,13 @@
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
-# Every session's env but a confined builder's, which may not delete or rename there, also holds
-# NODE_COMPILE_CACHE, PWTEST_CACHE_DIR and PUPPETEER_TMP_DIR, which keep what Node, Playwright and
-# the puppeteer package would leave in /tmp in ~/.cache/agent-team/sessions/<task>/tools, mode 700,
-# on disk. A confined planner's, reviewer's or topic's shell has its own values of the three,
-# inside its write set (bin/lib/confine-writes).
+# Every session's env but a confined builder's, which may not delete or rename there, and a lead's
+# also holds NODE_COMPILE_CACHE, PWTEST_CACHE_DIR and PUPPETEER_TMP_DIR, which keep what Node,
+# Playwright and the puppeteer package would leave in /tmp in
+# ~/.cache/agent-team/sessions/<task>/tools, mode 700, on disk. A lead gets none of them: its shell
+# may write that folder, and its session's own process and hooks, which run outside the
+# confinement, would load the compiled code in it. A confined planner's, reviewer's or topic's
+# shell has its own values of the three, inside its write set (bin/lib/confine-writes).
 # A planner's, builder's or reviewer's session, T0's aside, of a project that lists test commands
 # (team project <name> test_commands) has the test route: every shell call passes
 # bin/lib/test-router, which runs a call that starts with one of them through team-heavy test. Its
@@ -1233,7 +1235,7 @@ browser=$(axi_browser)
 
 # See the header on the tools' caches.
 tool_env='{}'
-[[ $confine == on ]] || tool_env=$(session_tool_env "$HOME" "$task")
+[[ $confine == on || -n $lead ]] || tool_env=$(session_tool_env "$HOME" "$task")
 
 # Role settings layered on the shared worker settings (layered in bin/lib/role-settings.jq). On
 # the worker login, env gains its variables and autoMode.environment its line, after the

@@ -2451,6 +2451,9 @@ drawn_task() {
   assert_equal "$(bg_calls | jq -c '[index("--model") as $i | .[$i + 1]] + [index("--autocompact") as $i | .[$i + 1]]')" '["opus","120k"]'
   assert_equal "$(launches | jq -c '[.toolkits, .model, .autocompact]')" '[["lead"],"opus","120k"]'
   assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$settings")" lead
+  # No tool folder: the lead's shell may write one, and its hooks, outside the confinement, would
+  # load the compiled code in it.
+  assert_equal "$(tool_env "$settings")" '[null,null,null]'
   # Each of the guard's hooks, with the session's own directory and the prompt file it was given.
   assert_equal "$(jq -c '[.hooks | to_entries[] | .key as $event | .value[] | .matcher as $matcher | .hooks[]
       | select(.args[1] == "lead") | [$event, $matcher, .command, .args[2:], .onFailure]] | sort' "$settings")" \
@@ -2549,6 +2552,7 @@ drawn_task() {
   assert_equal "$(plugin_dirs)" "$(jq -cn --arg kit "$REPO_ROOT/toolkits/lead" '[$kit]')"
   assert_equal "$(t0_writes builder.proj)" "$(jq -cn --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0" '["lead", true, $tmp]')"
   assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" lead
+  assert_equal "$(tool_env "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" '[null,null,null]'
 }
 
 @test "only a T0 lead's settings take the team program the load check names" {
