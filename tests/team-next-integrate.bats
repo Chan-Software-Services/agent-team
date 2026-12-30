@@ -689,6 +689,25 @@ launched T7-builder-05 c0000004"
   check_passes_unchained
 }
 
+@test "a ticket built after its phase's merge does not count as merged, though that merge holds its commit" {
+  local h2
+  two_phases
+  h2=$(built 02 two.txt)
+  merge_phase_one
+  # 05, of phase 1, is logged done in its own worktree, so it is not on the task branch.
+  ticket 05-fifth "Blocked by: 01" "Phase: 1"
+  event merged "$(jq -cn --arg url "$url" --arg h "$held_tip" \
+    '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge", project: "proj", phases_left: [1, 2]}')"
+  event worktree-added "$(jq -cn --arg wt "$HOME/slots/proj/4" \
+    '{project: "proj", worktree: $wt, branch: "feat/T7-toil--05", ticket: "05"}')"
+  event ticket-done "$(jq -cn --arg c "$held_tip" '{ticket: "05", commits: [$c]}')"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$held_tip"
+  run_bin -0 --separate-stderr team-tickets T7
+  assert_contains "$output" "02 built   second: not on the task branch"
+}
+
 @test "cap 1's --fill refused on a held task branch still says which built tickets wait, changing nothing" {
   local h2 h3 held
   two_phases
