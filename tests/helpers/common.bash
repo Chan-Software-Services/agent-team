@@ -1969,6 +1969,20 @@ as_macos() {
   done
 }
 
+# one_long_line <text>...: print about 1 MB in one line: 100 runs of 10,000 characters that an
+# address may hold, with each <text> after one of the first of them. A search that tries each
+# character of a run as the start of an address takes minutes on it.
+one_long_line() {
+  local run=QmFzZTY0 n
+  while ((${#run} < 10000)); do run+=$run; done
+  run=${run:0:10000}
+  for ((n = 1; n <= 100; n++)); do
+    printf '"%s",' "$run"
+    ((n > $#)) || printf '"%s",' "${!n}"
+  done
+  echo
+}
+
 # Build a bare repo as origin and a primary clone at $HOME/projects/<name>, with one commit on
 # <branch> (default main) pushed; prints the clone's path.
 make_repo() {

@@ -1676,7 +1676,9 @@ after a pipe: REST"
   echo "asked team.owner@$provider, then team.owner@$provider" >"$dir/owner.md"
   echo "bo@example.com, git@github.com and logo@2x.png" >"$dir/fixture.md"
   echo "ann.applicant@$provider" >"$dir/server.pem"
-  logs_calls grep
+  # An @ with no domain after it.
+  echo "ssh git@localhost, at 3 @ 5" >"$dir/at.md"
+  logs_calls grep tr
   run -0 bash -c 'set -euo pipefail
     dir=$2 log=$3
     source "$1/bin/lib/team.sh"
@@ -1688,6 +1690,8 @@ $(printf 'email at a public provider|mail%s.md\n' {1..5})
 email at a public provider|sub/aac.bin
 email at a public provider|sub/last.md"
   assert_equal "$(address_looks)" 1
+  # Only the ten files with an @ and a domain are read again, one process each.
+  assert_equal "$(stub_calls tr | grep -cF '["-cs",')" 10
   assert_equal "$(sort "$BATS_TEST_TMPDIR/judged")" "ann.applicant
 bo
 git
@@ -1697,17 +1701,65 @@ zq.vb"
 }
 
 @test "a file the archive's list cannot read, or that goes before it is read, is not said, and the others are still named" {
-  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com name
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com name grep
+  grep=$(type -P grep)
   mkdir "$dir"
   for name in a closed gone z; do echo "ann.applicant@$provider" >"$dir/$name.md"; done
   chmod 000 "$dir/closed.md"
   logs_calls grep
-  # gone.md is there for the walk, and goes just before the look for addresses.
-  sed -i "1i [[ \$* != *'{2,24}'* ]] || rm -f '$dir/gone.md'" "$STUB_FIXTURES/grep.sh"
+  # gone.md is there for the walk and for the look for files that may hold an address, and goes
+  # before the look for their addresses.
+  sed -i "1i [[ \$1 != -saElZ ]] || { '$grep' \"\$@\" || true; rm -f '$dir/gone.md'; exit 0; }" \
+    "$STUB_FIXTURES/grep.sh"
   left_out "$dir"
   assert_equal "$output" "email at a public provider|a.md
 email at a public provider|z.md"
   [[ ! -e $dir/gone.md ]]
+}
+
+@test "the archive's list searches a file of one very long line in seconds" {
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com
+  mkdir "$dir"
+  one_long_line "bo@example.com" "ann.applicant@$provider" >"$dir/log.json"
+  run -0 timeout 30 bash -c 'set -euo pipefail
+    code=$1 dir=$2
+    set --
+    source "$code/bin/lib/team.sh"
+    archive_left_out "$dir" | tr "\t\0" "|\n"' long "$REPO_ROOT" "$dir"
+  assert_equal "$output" "email at a public provider|log.json"
+}
+
+@test "the archive's list and the refused addresses of long lines are those one grep of each file finds" {
+  # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
+  local dir=$BATS_TEST_TMPDIR/task provider=gmail.com ann bo long all=$BATS_TEST_TMPDIR/all file
+  ann=ann.applicant@$provider bo=bo.applicant@$provider
+  long=$(printf 'the quick brown fox. %.0s' {1..200})
+  mkdir "$dir"
+  echo "$ann $long" >"$dir/start.md"
+  printf '%s %s' "$long" "$ann" >"$dir/end.md"
+  echo "$long,\"$ann\",$long" >"$dir/middle.md"
+  echo "$long $ann,$bo $long" >"$dir/two.md"
+  printf '\xff%s\xfe\x80\n' "$ann" >"$dir/bytes.md"
+  printf 'ann.applicant@\n%s ann.applicant@%s\n.com\n' "$provider" "${provider%.com}" >"$dir/broken.md"
+  printf '\0\0%s\0x@y\0' "$ann" >"$dir/nul.md"
+  echo "$ann" >"$dir/a space.md"
+  echo "$ann" >"$dir/a line"$'\n'"break.md"
+  # Lines that look like the marks between files.
+  printf '#9\n#1\n%s\n' "$ann" >"$dir/marks.md"
+  left_out "$dir"
+  assert_equal "$output" "$(printf 'email at a public provider|%s\n' 'a line~break.md' \
+    'a space.md' bytes.md end.md marks.md middle.md nul.md start.md two.md)"
+  for file in "$dir"/*; do
+    cat "$file"
+    echo
+  done >"$all"
+  run -0 bash -c 'set -euo pipefail
+    code=$1 all=$2
+    set --
+    source "$code/bin/lib/team.sh"
+    diff <(LC_ALL=C grep -aoE "$DATA_EMAIL" "$all") <(text_emails <"$all")
+    refused_emails records <"$all"' refused "$REPO_ROOT" "$all"
+  assert_equal "$output" "10 email addresses at a public provider"
 }
 
 @test "the archive's list judges a name with a line break, a colon, a dash and a space by its bytes, size, name and addresses" {
