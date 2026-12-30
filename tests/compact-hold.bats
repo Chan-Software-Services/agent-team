@@ -74,7 +74,7 @@ keep="every promise made to Daniel; and each open task's id with what it waits o
 dropped="no finished task, no merged pull request, no lesson"
 
 stowed_text() {
-  echo "The coordinator stowed at $(clock "$(jq .stowed_at "$record")") UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, each promise made to them, and each wait an open task began since, with the task's id. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file or their ticket in tasks/. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep the whole summary under 20,000 characters."
+  echo "The coordinator stowed at $(date -u -d "@$(jq .stowed_at "$record")" '+%Y-%m-%d %H:%M') UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, each promise made to them, and each wait an open task began since, with the task's id. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file or their ticket in tasks/. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep word for word whatever you cannot place before that stow. Keep the whole summary under 20,000 characters."
 }
 
 # unstowed_text <why> [<the last stow's time>]: with no stow time, the text holds no exception.
@@ -201,6 +201,19 @@ broken() {
   auto -2
   auto -0
   assert_equal "$output" "$(unstowed_text "the conversation reached 300k tokens" "$at")"
+}
+
+@test "a later compaction on one stow keeps what it cannot place before it, and names the stow's day" {
+  auto -2
+  stowed_now
+  auto -0
+  # No new stow: the next summary's writer may see the stow only inside the one before.
+  auto -0
+  assert_equal "$output" "$(stowed_text)"
+  # A stow days old and no release since, as a manual compaction can find it.
+  age '.stowed_at = $now - 200000' '.released_at = null'
+  manual -0
+  assert_equal "$output" "$(stowed_text)"
 }
 
 @test "a hold whose conversation's last reply read 300k tokens runs with the unstowed instructions" {
