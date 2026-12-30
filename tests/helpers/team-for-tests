@@ -21,9 +21,12 @@
 # the machine name home-pc, when the test named none, and the probe a watch could have left: of an
 # origin that holds no lease, stamped 65 seconds ago, so that a reader that trusts a probe under 60
 # seconds old still asks origin. It marks that probe seeded and writes it afresh at each call, and
-# never touches a probe without the mark, which is the test's or a lease command's.
-# TEAMD_TEST_PROBE=none turns both off, for a test of that refusal or of a machine with no name. A
-# help request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS itself.
+# touches a probe without the mark, which is the test's or a lease command's, only when told to.
+# TEAMD_TEST_PROBE=none turns both off, for a test of that refusal or of a machine with no name.
+# TEAMD_TEST_PROBE=watched stamps a probe without the mark 65 seconds ago when it is older, as the
+# watch of a holder's teamd would have, for a test that takes the lease and may run for longer than
+# a probe is trusted. A help request starts nothing. A test of one with no service runs
+# TEAM_CLI_FOR_TESTS itself.
 # team-for-tests <team arguments>
 set -euo pipefail
 
@@ -47,17 +50,23 @@ posts=''
 [[ $1 != preference || ${2:-} != settle ]] || posts=1
 
 seed_lease_watch() {
-  local name=$HOME/.config/agent-team/machine state=$HOME/.local/state/agent-team probe at
+  local name=$HOME/.config/agent-team/machine state=$HOME/.local/state/agent-team probe at text stamp
   probe=$state/probe.json
   if [[ ! -e $name ]]; then
     mkdir -p "${name%/*}"
     echo home-pc >"$name"
   fi
-  if [[ -e $probe && ! $(<"$probe") =~ '"seeded":'\ ?true ]]; then return 0; fi
   TZ=UTC0 printf -v at '%(%Y-%m-%dT%H:%M:%SZ)T' "$((EPOCHSECONDS - 65))"
+  text='{"checked_at": "'$at'", "reachable": true, "tip": null, "lease": null, "seeded": true}'
+  if [[ -e $probe && ! $(<"$probe") =~ '"seeded":'\ ?true ]]; then
+    [[ ${TEAMD_TEST_PROBE:-} == watched ]] || return 0
+    text=$(<"$probe")
+    [[ $text =~ '"checked_at":'\ ?'"'([^\"]+)'"' && ${BASH_REMATCH[1]} < $at ]] || return 0
+    stamp=${BASH_REMATCH[0]}
+    text=${text/"$stamp"/"\"checked_at\":\"$at\""}
+  fi
   mkdir -p "$state"
-  printf '{"checked_at": "%s", "reachable": true, "tip": null, "lease": null, "seeded": true}\n' "$at" \
-    >"$probe.$BASHPID"
+  printf '%s\n' "$text" >"$probe.$BASHPID"
   mv "$probe.$BASHPID" "$probe"
 }
 
