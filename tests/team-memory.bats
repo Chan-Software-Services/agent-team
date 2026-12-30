@@ -322,6 +322,36 @@ two	other
   assert_contains "$output" "--print-map"
 }
 
+@test "regroup refuses a map that retires a memory recording Daniel's word, in a dry run too, and retires none of it" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  printf -- '---\nname: said\ndescription: what was said\nmetadata:\n  word: H2\n---\n\nBody.\n' >"$dir/said.md"
+  printf -- '---\nname: put\ndescription: what was put\nmetadata:\n  asked: T4\n---\n\nBody.\n' >"$dir/put.md"
+  printf -- '---\nname: plain\ndescription: a plain fact\n---\n\nBody.\n' >"$dir/plain.md"
+  printf -- '- [what was said](said.md)\n- [what was put](put.md)\n- [a plain fact](plain.md)\n' >"$dir/MEMORY.md"
+  map=$BATS_TEST_TMPDIR/map.tsv
+  printf 'said\tretire\tended\nput\tretire\tended\nplain\tretire\tended\n' >"$map"
+  before=$(cd "$dir" && tail -n +1 -- *.md)
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+
+  for dry in '' --dry-run; do
+    run_bin -1 --separate-stderr team memory regroup agent-team --map "$map" ${dry:+"$dry"}
+    assert_equal "$output" ""
+    assert_contains "$stderr" "memory/agent-team/said.md is a memory of Daniel's word, which is retired only through a memory review's ask: give its row a topic or index"
+    assert_contains "$stderr" "memory/agent-team/put.md is a memory of Daniel's word"
+    [[ $stderr != *plain* ]]
+    assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"
+    assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  done
+
+  printf 'said\tindex\nput\tindex\nplain\tretire\tended\n' >"$map"
+  run_bin -0 team memory regroup agent-team --map "$map"
+  assert_contains "$output" "retired plain: ended"
+  [ ! -e "$dir/plain.md" ]
+  [ -f "$dir/said.md" ]
+  [ -f "$dir/put.md" ]
+}
+
 @test "check reads the team home with no teamd: exit 0 on a clean index, exit 1 naming each finding, --json with the same status" {
   dir=$TEAM_HOME/memory/agent-team
   mkdir -p "$dir"
