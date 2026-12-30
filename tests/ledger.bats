@@ -982,11 +982,11 @@ stow_after() {
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
   local stowing='{"event": "stowing", "machine": "m", "cause": "handoff", "roles": ["builder"]}'
   local nothing='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stowed", "work_left": false}'
-  local -a two=("$launch" "$pr" "${launch/b1/b2}" "$stowing" "$nothing")
-  assert_equal "$(roles_after "${two[@]}")" '["builder"]'
-  assert_equal "$(stow_after "${two[@]}")" '[["builder"],false]'
-  assert_equal "$(roles_after "${two[@]}" "${nothing/b1/b2}")" '[]'
-  assert_equal "$(stow_after "${two[@]}" "${nothing/b1/b2}")" '[[],false]'
+  local -a pair=("$launch" "$pr" "${launch/b1/b2}" "$stowing" "$nothing")
+  assert_equal "$(roles_after "${pair[@]}")" '["builder"]'
+  assert_equal "$(stow_after "${pair[@]}")" '[["builder"],false]'
+  assert_equal "$(roles_after "${pair[@]}" "${nothing/b1/b2}")" '[]'
+  assert_equal "$(stow_after "${pair[@]}" "${nothing/b1/b2}")" '[[],false]'
 }
 
 @test "an answer with work left after a stowed that named nobody has the task wait to resume its role, until a launch" {
