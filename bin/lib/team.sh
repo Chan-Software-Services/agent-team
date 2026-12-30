@@ -742,8 +742,7 @@ pick_check() {
     events=$(task_event_array "$task") || return 1
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || return 1
     pick_state "$task" "$project" "$reviewed" <<<"$events"
-    # team-next takes a pass only of the PR's own head, so what a caught-up head's comparison wants
-    # is cleared by a review of that head.
+    # What a caught-up head's comparison wants is cleared by a review of that head.
     if ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
       again="run team-next $task --report <the passing review's report id>"
       posts=', which posts it' fixes=', which hands them to the builder' asks=', which asks them'
@@ -3850,21 +3849,21 @@ review_refusal() {
 
 # The pr part of a task's state: its latest pr event joined with GitHub, using <dir> for gh's
 # answers (GitHub's view of the PR, its branch and changed-file count among them, in <dir>/view),
-# with behind_by, the commits of its base its head lacks, from GitHub's compare of the two (null
-# for a PR not open or when the compare cannot be read), queue, the merge queue of its base's
-# rules (base_rules, kept in <dir>/rules for an open PR, or the reason they cannot be read in
-# <dir>/rules.error; null with no queue, for a PR not open or when they cannot be read),
-# caught_up, whether the task's latest caught-up event of the PR made the live head from the
-# ledger head, and its merge_gates null for task_state_json to fill in. For a project whose
-# agent-review the reviewer App posts (own_bar's app not null: the team's own with the App on, or
-# one bin/lib/review-app-repos lists), the App's agent-review on the head, read from GitHub's
-# agent-review check runs of the head and its combined commit status: review_app, the App's id;
-# review_check, success or failure by the App's latest check run whose app.id is the App's and whose
-# head_sha is the head (the highest id, a run not completed with success a failure), else foreign
-# when a check run of that name by another App or a commit status of that name is on the head, else
-# missing; review_check_run, the App's run's id; and review_check_by, what a foreign one is ("a
-# check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null, nothing
-# more read, and agent_review alone says agent-review's state. The checks no merge waits on
+# with behind_by, the commits of its base its head lacks, from GitHub's compare of the two (null for
+# a PR not open or when the compare cannot be read), changed_files, GitHub's count of its changed
+# files, queue, the merge queue of its base's rules (base_rules, kept in <dir>/rules for an open PR,
+# or the reason they cannot be read in <dir>/rules.error; null with no queue, for a PR not open or
+# when they cannot be read), caught_up, whether the task's latest caught-up event of the PR made the
+# live head from the ledger head, and its merge_gates null for task_state_json to fill in. For a
+# project whose agent-review the reviewer App posts (own_bar's app not null: the team's own with the
+# App on, or one bin/lib/review-app-repos lists), the App's agent-review on the head, read from
+# GitHub's agent-review check runs of the head and its combined commit status: review_app, the App's
+# id; review_check, success or failure by the App's latest check run whose app.id is the App's and
+# whose head_sha is the head (the highest id, a run not completed with success a failure), else
+# foreign when a check run of that name by another App or a commit status of that name is on the
+# head, else missing; review_check_run, the App's run's id; and review_check_by, what a foreign one
+# is ("a check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null,
+# nothing more read, and agent_review alone says agent-review's state. The checks no merge waits on
 # (advisory_checks, but a name required or of the base's rules is never among them) are in none of
 # checks' passed, failing and pending but listed under advisory, each {name, bucket}, a key only a
 # head with one has: pr_part '<events>' '<pr event>' <dir>
@@ -3959,9 +3958,9 @@ pr_part() {
           required: $required,
           required_missing: [$required[] | select(IN($present[]) | not)],
           agent_review: ([$checks[] | select(.name == "agent-review") | .state | ascii_downcase] | first // "missing"),
-          behind_by: $behind_by, queue: $queue}
+          behind_by: $behind_by, changed_files: $view.changedFiles, queue: $queue}
       | {url, number, repo, project, state, base, branch, head, ledger_head, head_moved, caught_up, checks, required,
-         required_missing, agent_review, merge_approved, behind_by, queue, merge_gates} + $review
+         required_missing, agent_review, merge_approved, behind_by, changed_files, queue, merge_gates} + $review
         + if $set_aside == [] then {} else {advisory: $set_aside} end
         + if .replaced == null then {} else {replaced} end' \
       -c --slurpfile view "$dir/view" --slurpfile checks "$dir/checks" --argjson review "$review" \
