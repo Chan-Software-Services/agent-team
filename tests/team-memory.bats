@@ -215,6 +215,31 @@ removed memory/agent-team/drain-at-the-claim.md"
   [[ -n $stderr ]]
 }
 
+@test "drop refuses a filed proposal whose memory records Daniel's word, and keeps the memory and the proposal" {
+  dir=$TEAM_HOME/memory/agent-team
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  run_bin -0 team memory approve "$FACT_ID"
+  filed=$dir/drain-at-the-claim.md
+  as_filed=$(<"$filed")
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+  nl=$'\n'
+
+  for key in 'word: H2' 'asked: T4'; do
+    printf '%s\n' "${as_filed/metadata:/metadata:$nl  $key}" >"$filed"
+    before=$(cd "$dir" && tail -n +1 -- *.md)
+    run_bin -1 --separate-stderr team memory drop "$FACT_ID" --reason "it was wrong"
+    assert_equal "$output" ""
+    assert_contains "$stderr" "memory/agent-team/drain-at-the-claim.md is a memory of Daniel's word, which is retired only through a memory review's ask"
+    assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"
+    assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  done
+
+  printf '%s\n' "$as_filed" >"$filed"
+  run_bin -0 team memory drop "$FACT_ID" --reason "it was wrong"
+  assert_contains "$output" "removed memory/agent-team/drain-at-the-claim.md"
+  [ ! -e "$filed" ]
+}
+
 @test "revise files a waiting rule, makes one work and drops one, as a review's changes file says" {
   local rule rows=$BATS_TEST_TMPDIR/changes.tsv
   for rule in second third; do

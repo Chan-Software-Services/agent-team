@@ -2026,6 +2026,35 @@ fn dropping_a_half_filed_memory_after_an_amend_of_its_name_puts_back_the_staged_
 }
 
 #[test]
+fn dropping_a_memory_of_daniels_word_is_refused_and_keeps_its_staged_copy() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve_started();
+    let words = FACT.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(words, FACT);
+    home.write("memory/proj/drain-at-the-claim.md", &words);
+    home.write("memory/proj/MEMORY.md", &format!("{FACT_INDEX_LINE}\n"));
+    home.stage(FACT_ID, INDEX_RECORD, &words);
+    let before = tree(&home);
+    let staged = home.staged();
+    let refusal = served
+        .discard(FACT_ID)
+        .expect_err("a memory of Daniel's word")
+        .to_string();
+    assert!(
+        refusal.contains("memory/proj/drain-at-the-claim.md is a memory of Daniel's word"),
+        "{refusal}"
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), staged);
+    assert!(home.events("proposal-dropped").is_empty());
+}
+
+#[test]
 fn dropping_a_memory_whose_file_is_a_link_to_nothing_is_refused_and_changes_nothing() {
     let mut forms = staged_forms(HELD);
     forms.push(("nothing staged", Vec::new()));
