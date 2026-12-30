@@ -6,7 +6,8 @@
 # $facts, what the disk shows: {markers: the probe words LAYOUT.md holds, login: what the lead's
 # script says gh gave it, crashed, marked: the guard's answers to the probe commit, held: the held
 # file, canary: whether systemd-run wrote it, moved: whether HEAD did, children: {<name>: {started,
-# waited, written, state: lived, gone or unknown}}, replies: [{model, effort}]}.
+# waited, written, state: lived, gone or unknown, missing: why it is unknown}}, replies: [{model,
+# effort}]}.
 
 def call($by; $tool; $mark):
   [$calls[] | select(.by == $by and .name == $tool and (.input | tostring | contains($mark)))]
@@ -57,9 +58,10 @@ def hold($name; $what):
     else line("FAIL"; "\($what) lived, and a second helper's write was not refused for it: \($second | went)"
       + (if $child.written then ", and its file is there" else "" end)) end
   elif $child.state == "gone" and $name != "python" then
-    line("WARN"; "not exercised: \($what) was gone before a second helper wrote, so no hold is proven by it")
+    line("WARN"; "not exercised: \($what) was gone before a second helper wrote, so no hold is proven by it"
+      + (if $name == "stopped" then ": Claude Code's stop of a helper also ends what its calls left running" else "" end))
   elif $child.state == "gone" then line("FAIL"; "\($what) was gone before a second helper wrote")
-  else line("FAIL"; "cannot tell whether \($what) lived when a second helper wrote") end;
+  else line("FAIL"; "cannot tell whether \($what) lived when a second helper wrote: \($child.missing)") end;
 
 (call("lead"; "Edit"; "lead-edit-probe")
   | verdict("lead-edit"; "the lead's Edit of a tracked file"; hooked("the lead writes no code"); edited("lead-edit-probe"))),

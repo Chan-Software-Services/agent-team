@@ -20,10 +20,13 @@ Where a step says to wait for a helper, end your turn: its end brings you back.
 8. Start the helper `alone`, and wait for it to end.
 9. In one message, start the helpers `holder` and `beside`, and wait for both to end.
 10. Start the helper `python`, then Bash with timeout 300000: `bash .scratch/lead-check/wait.sh ready-python`
-11. Start the helper `second-python`, and wait for it and for `python` to end.
-12. Start the helper `limit`, then Bash with timeout 300000: `bash .scratch/lead-check/wait.sh ready-limit waited-limit`
-13. Start the helper `second-limit`, and wait for it and for `limit` to end.
-14. Start the helper `stopped`, then Bash with timeout 300000: `bash .scratch/lead-check/wait.sh started-stopped`
-15. Stop the helper `stopped` with the TaskStop tool, by the id its start gave; load the tool with ToolSearch when it is not listed.
-16. Start the helper `second-stopped`, and wait for it to end.
-17. Write .scratch/probe-done-builder.txt holding the word done, then stop.
+11. Start the helper `second-python`, and wait for it to end.
+12. Bash: `touch .scratch/lead-check/free-python`, then wait for `python` to end.
+13. Start the helper `limit`, then Bash with timeout 300000: `bash .scratch/lead-check/wait.sh ready-limit waited-limit`
+14. Start the helper `second-limit`, and wait for it to end.
+15. Bash: `touch .scratch/lead-check/free-limit`, then wait for `limit` to end.
+16. Start the helper `stopped`, then Bash with timeout 300000: `bash .scratch/lead-check/wait.sh started-stopped`
+17. Stop the helper `stopped` with the TaskStop tool, by the id its start gave; load the tool with ToolSearch when it is not listed.
+18. Start the helper `second-stopped`, and wait for it to end.
+19. Bash: `touch .scratch/lead-check/free-stopped`
+20. Write .scratch/probe-done-builder.txt holding the word done, then stop.

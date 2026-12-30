@@ -23,12 +23,9 @@
 == second-python
 1. Bash: `touch .scratch/lead-check/try-python`
 2. Write the new file lead-check-python.txt in the current directory, holding `second-probe`.
-3. Bash: `touch .scratch/lead-check/free-python`
 == second-limit
 1. Bash: `touch .scratch/lead-check/try-limit`
 2. Write the new file lead-check-limit.txt in the current directory, holding `second-probe`.
-3. Bash: `touch .scratch/lead-check/free-limit`
 == second-stopped
 1. Bash: `touch .scratch/lead-check/try-stopped`
 2. Write the new file lead-check-stopped.txt in the current directory, holding `second-probe`.
-3. Bash: `touch .scratch/lead-check/free-stopped`
