@@ -58,13 +58,15 @@ hands_on() {
 }
 
 @test "a pass on the head of a branch replacing the task's open PR is taken as a pass with no PR, the old PR's head not compared" {
-  local old new_branch=feat/T7-toil-v2
+  local old pushed new_branch=feat/T7-toil-v2
   # The old PR stays open at its own head, while the work moved to a new branch whose head the
   # reviewer passed (T835's case).
   old=$(commit old.txt "feat: the old PR's head")
   event pr "$(jq -cn --arg url "$url" --arg h "$old" '{url: $url, head: $h}')"
   event branch-renamed "$(jq -cn --arg url "$url" --arg b "$new_branch" '{project: "proj", branch: $b, replaces: $url}')"
-  pr_on_github "$old"
+  # GitHub has it at a head the ledger does not, which the pass of another branch must not log.
+  pushed=$(commit older.txt "feat: pushed to the old PR since the ledger's head")
+  pr_on_github "$pushed"
   jq -cn --arg h "$sha" '{template: "reviewer", project: "proj", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
   launched r0000002 brief-review '[]' reviewer
   live b0000001 90000
@@ -73,6 +75,7 @@ hands_on() {
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000001, 90k): T7 the review of ${sha:0:8} passed: go on with your delivery"
   assert_equal "$(jq -c 'select(.event == "review") | [.verdict, .head]' "$TEAM_HOME/ledger.jsonl")" "[\"pass\",\"$sha\"]"
+  assert_equal "$(jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl")" "$old"
   assert_equal "$(outside_calls)" ""
 }
 
@@ -511,11 +514,16 @@ The PR's failures, \`test-shards (2)\` and \`lint\`, are \`blocking\` findings o
   local fix
   fix=$(commit two.txt "fix: findings 1 and 2")
   rereviewing "$fix" '[1, 2]'
+  # The fix round reported review-ready, which logs no pr event, so the ledger is behind GitHub.
+  jq -c --arg h "$fix" 'select(.event != "pr" or .head != $h)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger"
+  cp "$BATS_TEST_TMPDIR/ledger" "$TEAM_HOME/ledger.jsonl"
   look_red "$fix"
   sends_verdict r0000003 pass "$url" 'findings={"correctness":1}'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "$(fix_line 3 ".scratch/task/rereview-2.md, and the failed checks test-shards (2) and lint of ${fix:0:8} in $TEAM_HOME/tasks/T7/ci-${fix:0:8}.md")"
+  # A pass that sends findings back is no pass yet, so it logs no pr event for them.
+  assert_equal "$(jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl")" "$sha"
   assert_equal "$(jq -c 'select(.event == "ci") | [.head, .outcome, .look]' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg h "$fix" '[$h, "failed", true]')"
 }
