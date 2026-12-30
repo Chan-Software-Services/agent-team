@@ -557,9 +557,13 @@ proposed_by_hand() {
 # gh_writes <script>: a "line <n>: gh <two words>" line for each gh call of the script's code that
 # is no known read: gh pr view, or gh api of one repos/ path and nothing else. Its comments and the
 # text it only prints make no call. A call built of an array is named by the first two words of each
-# <name>=(...) the script gives that array. A gh that starts an assignment's value (a local's or an
-# export's too), with or without a path, or stands in its array's list, or is written in a heredoc,
-# is printed too, as unread.
+# <name>=(<word> <word> the script gives that array, on one line and one blank apart. Printed too,
+# as unread: such a call whose array is also assigned another way, or is named to mapfile, readarray
+# or read, other than in another function that declares its own local of that name; and a gh that
+# starts an assignment's value (a local's or an export's too), with or without a path, or stands in
+# its array's list, or is written in a heredoc or a here-string.
+# Among the forms not read, so never printed: "${GH:-gh}" pr close 1, GH=${GH:-gh},
+# x="bounded 60 gh pr comment 1" then $x, and echo 'gh pr comment 1' | bash.
 gh_writes() {
   python3 -I - "$REPO_ROOT/bin/lib" "$1" <<'PY'
 import re
@@ -577,10 +581,41 @@ call = re.compile(r"(?:.*/)?(?:owner_)?gh@(\d+)")
 walked = list(command_text.commands(text))
 arrays, found = {}, set()
 declaring = ("local", "declare", "typeset", "export", "readonly")
-for command in walked:
+listed = re.compile(r"(\w+)=\((\S+) ([^\s)]+)")
+# Each function's lines, from its header through the line that closes it at the header's indent.
+functions = []
+for first, line in enumerate(lines):
+    if head := re.match(r"( *)\w+\(\) *([{(])(?: *#.*)?$", line):
+        close = head[1] + {"{": "}", "(": ")"}[head[2]]
+        last = next(n for n in range(first + 1, len(lines)) if lines[n].startswith(close))
+        functions.append((head[1], range(first, last + 1)))
+
+
+def assigned(command):
     declared = command.words[1:] if command.words[:1] and command.words[0] in declaring else ()
-    for assignment in (*command.assignments, *declared):
-        if array := re.match(r"(\w+)=\((\S+) ([^\s)]+)", assignment):
+    return (*command.assignments, *declared)
+
+
+def unread_fills(name, at):
+    """Each fill of the array <name>, which the gh call on line <at> is given whole, that arrays
+    does not hold. A function that declares its own local <name>, and not the call, has its own."""
+    kept = text.split("\n")
+    for indent, span in functions:
+        own = rf"""{indent}  local\b[^"'#]*\s{name}\b"""
+        if at - 1 not in span and any(re.match(own, lines[n]) for n in span):
+            for n in span:
+                kept[n] = ""
+    for command in command_text.commands("\n".join(kept)):
+        for assignment in assigned(command):
+            if re.match(rf"{name}(\[|\+?=)", assignment) and not listed.match(assignment):
+                yield assignment
+        if command.words[:1] and command.words[0] in ("mapfile", "readarray", "read") and name in command.words[1:]:
+            yield " ".join(command.words)
+
+
+for command in walked:
+    for assignment in assigned(command):
+        if array := listed.match(assignment):
             arrays.setdefault(array[1], set()).add(f"{array[2]} {array[3]}")
         if held := re.search(r"""=(?:\(.*\b|["']?(?:[\w./~-]*/)?)(?:owner_)?gh@(\d+)""", assignment):
             found.add((int(held[1]), f"unread: {assignment}"))
@@ -596,10 +631,17 @@ for command in walked:
     form = " ".join(args[:2])
     if len(args) == 1 and (array := re.fullmatch(r"\$\{(\w+)\[@\]\}", args[0])):
         form = " + ".join(sorted(arrays.get(array[1], []))) or form
+        if fills := set(unread_fills(array[1], int(match[1]))):
+            for fill in fills:
+                found.add((int(match[1]), f"unread: gh {args[0]} also filled by {' '.join(fill.split())}"))
+            continue
     found.add((int(match[1]), f"gh {form}"))
-for heredoc in command_text.read_command(text).heredocs:
-    for held in re.finditer(r"\bgh@(\d+)", text[slice(*heredoc.body)]):
-        found.add((int(held[1]), "unread: gh in a heredoc"))
+reading = command_text.read_command(text)
+written = [("heredoc", text[slice(*heredoc.body)]) for heredoc in reading.heredocs]
+written += [("here-string", string[3]) for string in reading.strings]
+for kind, body in written:
+    for held in re.finditer(r"\bgh@(\d+)", body):
+        found.add((int(held[1]), f"unread: gh in a {kind}"))
 for n, form in sorted(found):
     print(f"line {n}: {form}")
 PY
@@ -624,6 +666,30 @@ PY
   for write in "${!named[@]}"; do
     assert_contains "$sentence" "${named[$write]}"
   done
+
+  # A write that goes through the reruns' own gh call, or through a here-string, is met too: one
+  # copy of the script holds each such form, in a branch of the reruns' if and at its end.
+  local script last insert fill copy=$BATS_TEST_TMPDIR/team-next
+  script=$(<"$REPO_ROOT/bin/team-next")
+  last=$'      else\n        args=(run rerun "$run" --job '
+  assert_contains "$script" "$last"
+  insert=$'      elif false; then
+        args=(); args+=(pr comment 1)
+        args=(pr); args+=(comment 1)
+        args=(
+          pr comment 1)
+        args=(pr  comment 1)
+        args=("${other[@]}")
+        args[0]=pr args[1]=comment
+        mapfile -t args
+        read -ra args <<<"pr comment 1"\n'$last
+  printf '%s\n' "${script/"$last"/"$insert"}" 'cat <<<"$(gh pr comment 1)"' "bash <<<'gh pr comment 1'" >"$copy"
+  run -0 gh_writes "$copy"
+  for fill in 'args=()' 'args+=(pr comment 1)' 'args=(pr)' 'args+=(comment 1)' 'args=( pr comment 1)' \
+    'args=(pr comment 1)' 'args=("${other[@]}")' 'args[0]=pr' 'args[1]=comment' 'mapfile -t args' 'read -ra args'; do
+    assert_contains "$output" "unread: gh \${args[@]} also filled by $fill"
+  done
+  assert_equal "$(grep -c ': unread: gh in a here-string$' <<<"$output")" 2
 }
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {
