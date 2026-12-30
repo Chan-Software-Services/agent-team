@@ -4,6 +4,7 @@ mod home;
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -79,6 +80,11 @@ enum Session<'name> {
 
 fn day_home(session: &Session) -> Home {
     let home = Home::new();
+    symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
+        home.code().join("bin/lib"),
+    )
+    .expect("the scanner");
     home.released();
     home.registered();
     home.launches(session);
@@ -133,7 +139,7 @@ impl Home {
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.records().join("ledger.jsonl"))
+            .open(self.ledger())
             .expect("the ledger");
         for line in lines {
             writeln!(file, "{line}").expect("a ledger line");
@@ -210,7 +216,6 @@ impl Home {
     fn serve_day(&self) -> Engine {
         let listed = self.root().join(LISTED);
         self.serve_with(&[], |parts| {
-            parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             parts.wait_cap = Some(DOOR_WAIT);
             parts.observe = Arc::new(move || {
                 let name = fs::read_to_string(&listed).expect("the listed session");

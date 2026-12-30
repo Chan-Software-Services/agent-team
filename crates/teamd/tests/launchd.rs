@@ -135,7 +135,7 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
     let token_file = home
         .root()
         .join("home/.local/state/agent-team/doors/discord.token");
-    fs::remove_file(&token_file).expect("the token the home made");
+    fs::remove_dir_all(home.state()).expect("the state the home made");
     let release = home.code().join("target/release");
     fs::create_dir_all(&release).expect("the checkout's release directory");
     for binary in ["teamd", "door-discord"] {
