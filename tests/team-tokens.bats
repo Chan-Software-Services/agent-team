@@ -1001,10 +1001,34 @@ compaction_fixture() {
   report_fixture
   report_json
   assert_equal "$(q '.outcomes | del(.reviewer_models, .builder_models, .builder_toolkits, .reviewer_toolkits, .language_servers, .language_servers_note)')" \
-    '{"sessions":[{"role":"planner","sessions":1,"w":0.69,"median_w":0.69,"mean_w":0.69,"p90_w":0.69},{"role":"builder","sessions":4,"w":2.54,"median_w":0.62,"mean_w":0.635,"p90_w":0.8},{"role":"reviewer","sessions":2,"w":0.75,"median_w":0.375,"mean_w":0.375,"p90_w":0.5}],"counts":{"merged":1,"tickets_done":2,"reviews":2,"pass":1,"findings":1,"launches":9},"complete_tasks":{"count":1,"merged":1,"tickets_done":1,"reviews":2},"measures":{"worker_w_per_merge":3.36,"worker_w_per_ticket":3.36,"builder_w_per_ticket":1.92,"reviewer_w_per_review":0.375,"coordinator_w_per_merge":2.53,"coordinator_w_per_launch":0.281111}}'
+    '{"sessions":[{"role":"planner","sessions":1,"w":0.69,"median_w":0.69,"mean_w":0.69,"p90_w":0.69},{"role":"builder","sessions":4,"w":2.54,"median_w":0.62,"mean_w":0.635,"p90_w":0.8},{"role":"reviewer","sessions":2,"w":0.75,"median_w":0.375,"mean_w":0.375,"p90_w":0.5}],"counts":{"merged":1,"tickets_done":2,"reviews":2,"pass":1,"findings":1,"launches":9},"complete_tasks":{"count":1,"merged":1,"tickets_done":1,"reviews":2,"without_ticket_done":{"count":0,"worker_w":0,"builder_w":0}},"measures":{"worker_w_per_merge":3.36,"worker_w_per_ticket":3.36,"builder_w_per_ticket":1.92,"reviewer_w_per_review":0.375,"coordinator_w_per_merge":2.53,"coordinator_w_per_launch":0.281111}}'
   assert_equal "$(q '.relaunches')" \
     '{"reasons":[{"reason":"stow or handoff","count":1,"with_replies":1,"warmup_w":0.62,"median_w":0.62}],"all":1,"warmup_w":0.62}'
   assert_equal "$(q '.rereviews')" '{"count":1,"complete":1,"w":1,"median_w":1,"mean_w":1}'
+}
+
+@test "\$w per ticket done is over the tasks that logged one, the others' \$w and number apart" {
+  report_fixture
+  # T3 is a fix of one commit: its builder opens a PR and logs no ticket-done.
+  launch_row 09:20:00 T3 builder f3f3f3f3
+  ledger_row 09:40:00 T3 pr '{"url":"https://github.com/o/r/pull/2","head":"5555555"}'
+  usage_row 30 f3_1 f3f3f3f3-0000-4000-8000-000000000000 -home-dan-agent-team--claude-worktrees-1 '{"cache_write_1h":50000}'
+  report_json
+  # T1's worker $w (3.36, its builders' 1.92) over its ticket; T3's 0.40 apart. Per merge stays
+  # over both.
+  assert_equal "$(q '.outcomes | [.measures.worker_w_per_ticket, .measures.builder_w_per_ticket, .measures.worker_w_per_merge, .complete_tasks.without_ticket_done]')" \
+    '[3.36,1.92,3.76,{"count":1,"worker_w":0.4,"builder_w":0.4}]'
+  run_bin -0 team-tokens --until 2026-10-21T16:00Z
+  assert_contains "$output" "| Worker \$w per ticket done, over the tasks that logged one | 3.4 |"
+  assert_contains "$output" "| Builder \$w per ticket done, over the tasks that logged one | 1.9 |"
+  assert_contains "$output" "| Tasks with no ticket done in the window, in neither per-ticket figure | 1 task: worker \$w 0.40, builder \$w 0.40 |"
+  # From after T1's ticket was done, no task in the window logged one: T1 is left out too.
+  report_json --since 2026-10-20T11:05Z
+  assert_equal "$(q '.outcomes | [.measures.worker_w_per_ticket, .measures.builder_w_per_ticket, .complete_tasks.without_ticket_done]')" \
+    '[null,null,{"count":1,"worker_w":1.25,"builder_w":0.5}]'
+  run_bin -0 team-tokens --until 2026-10-21T16:00Z --since 2026-10-20T11:05Z
+  assert_contains "$output" "| Worker \$w per ticket done, over the tasks that logged one | - |"
+  assert_contains "$output" "| Tasks with no ticket done in the window, in neither per-ticket figure | 1 task: worker \$w 1.2, builder \$w 0.50 |"
 }
 
 @test "the report gives each reviewer launch model's reviews and \$w per review, a launch with no model on the default" {
