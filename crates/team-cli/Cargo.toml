@@ -29,6 +29,8 @@ serde_json.workspace = true
 clap.workspace = true
 jiff.workspace = true
 getrandom.workspace = true
+tree-sitter.workspace = true
+tree-sitter-html.workspace = true
 
 # Each OS takes its own Platform adapter alone, the one main.rs's `platform` picks there.
 [target.'cfg(target_os = "linux")'.dependencies]

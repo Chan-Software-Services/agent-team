@@ -204,7 +204,7 @@ pub enum ReviewWord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists."
+    description = "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists. confirmed holds each path of the brief's Files outside the approved scope that the approved change needs, with the reason in one line."
 )]
 pub struct ReviewVerdict {
     pub verdict: ReviewWord,
@@ -223,8 +223,20 @@ pub struct ReviewVerdict {
     pub widening: Vec<u32>,
     #[serde(default)]
     pub checks: Vec<String>,
+    #[serde(default)]
+    pub confirmed: Vec<Confirmed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "A changed path outside the approved scope that the approved change needs, and why, in one line."
+)]
+pub struct Confirmed {
+    pub path: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -178,9 +178,9 @@
 #   roll-up         a failed or cancelled check R beside a check of the same workflow run (the run
 #                   id in their Actions links), failed, cancelled, stuck or queued, whose name is R
 #                   then "-shard" or " shard" (test beside test-shards (2), e2e beside e2e shard
-#                   3/6), or, for a check named test, one named future-clock or future-clock and
-#                   " (<shard>)" (rollup_needs below, since agent-team's test needs the job and its
-#                   matrix of shards): "roll-up: R, of <its shards>, left out";
+#                   3/6), or, for a check named test, one named shard-plan or future-clock, alone or
+#                   with " (<shard>)" after (rollup_needs below, since agent-team's test needs
+#                   those two jobs beside its shards): "roll-up: R, of <its shards>, left out";
 #                   a failed or cancelled check with none of those beside it is no roll-up
 #   infrastructure  never started: a failed or cancelled check whose job has no runner and no step
 #                   that ran (none concluded but skipped); setup: a failed check whose first
@@ -638,7 +638,7 @@ tick() {
 CLASSES='
   def ids: (.link | capture("/actions/runs/(?<run>[0-9]+)/job/(?<job>[0-9]+)")
     | {run_id: (.run | tonumber), job_id: (.job | tonumber)}) // {run_id: null, job_id: null};
-  def rollup_needs: {"test": ["future-clock"]};
+  def rollup_needs: {"test": ["shard-plan", "future-clock"]};
   def unpassed:
     [.checks[] | select(.bucket == "fail" or .bucket == "cancel" or (.name | IN($stuck[], $queued[]))) | . + ids] as $c
     | $c[] | . as $r

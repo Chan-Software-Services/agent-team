@@ -35,6 +35,12 @@ The coordinator's short statement of a task when it opens it, `plan.md` today.
 **Plan**:
 A build task's spec and tickets, in versions; an approval names a version.
 
+**Scope**:
+The files and directories an approved plan says its change touches.
+
+**Confirmed path**:
+A changed file outside the scope that the review which stands for the head says the approved change needs, with its reason.
+
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
@@ -303,6 +309,12 @@ A task held on Daniel's answer at a PR's 3rd, 6th or later third review with fin
 
 **ADR**:
 One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
+
+**Guide**:
+The document that explains the whole team, made in editions.
+
+**Edition**:
+One dated version of the guide, true of one commit and never changed once merged.
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.

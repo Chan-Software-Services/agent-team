@@ -1911,6 +1911,8 @@ dependencies = [
  "team-platform-macos",
  "team-vcs",
  "tempfile",
+ "tree-sitter",
+ "tree-sitter-html",
  "vcs-github",
 ]
 

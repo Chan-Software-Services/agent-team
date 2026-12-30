@@ -7,6 +7,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
@@ -19,6 +20,8 @@ use tokio::sync::Notify;
 use crate::wire::{API_VERSION, Hello, socket_path};
 
 pub type Script = Arc<dyn Fn(&Call) -> Reply + Send + Sync>;
+
+pub type Greeting = Arc<dyn Fn(usize) -> Option<Reply> + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
@@ -34,6 +37,7 @@ pub struct Call {
 pub struct Reply {
     status: u16,
     content: Content,
+    delay: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,12 +49,17 @@ enum Content {
 }
 
 impl Reply {
-    #[must_use]
-    pub fn json(status: u16, text: impl Into<String>) -> Reply {
+    fn of(status: u16, content: Content) -> Reply {
         Reply {
             status,
-            content: Content::Text(text.into()),
+            content,
+            delay: Duration::ZERO,
         }
+    }
+
+    #[must_use]
+    pub fn json(status: u16, text: impl Into<String>) -> Reply {
+        Reply::of(status, Content::Text(text.into()))
     }
 
     #[must_use]
@@ -60,36 +69,43 @@ impl Reply {
 
     #[must_use]
     pub fn chunked(chunks: Vec<Vec<u8>>) -> Reply {
-        Reply {
-            status: 200,
-            content: Content::Chunks(chunks),
-        }
+        Reply::of(200, Content::Chunks(chunks))
     }
 
     #[must_use]
     pub fn hold() -> Reply {
-        Reply {
-            status: 200,
-            content: Content::Hold,
-        }
+        Reply::of(200, Content::Hold)
     }
 
     #[must_use]
     pub fn close() -> Reply {
-        Reply {
-            status: 200,
-            content: Content::Close,
-        }
+        Reply::of(200, Content::Close)
+    }
+
+    #[must_use]
+    pub fn after(self, delay: Duration) -> Reply {
+        Reply { delay, ..self }
     }
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Seen(Arc<Mutex<Vec<Call>>>);
+pub struct Seen {
+    calls: Arc<Mutex<Vec<Call>>>,
+    left: Arc<Mutex<Vec<String>>>,
+}
 
 impl Seen {
     #[must_use]
     pub fn all(&self) -> Vec<Call> {
-        self.0
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    #[must_use]
+    pub fn left(&self) -> Vec<String> {
+        self.left
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -104,7 +120,7 @@ impl Seen {
     }
 
     fn record(&self, mut call: Call) -> Call {
-        let mut calls = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
         call.nth = calls
             .iter()
             .filter(|before| before.method == call.method && before.path == call.path)
@@ -150,6 +166,26 @@ impl Fake {
         hello: &Hello,
         script: impl Fn(&Call) -> Reply + Send + Sync + 'static,
     ) -> io::Result<Fake> {
+        Fake::start(runtime, home, hello, Arc::new(|_| None), Arc::new(script))
+    }
+
+    pub fn serve_hello(
+        runtime: &Path,
+        home: &Path,
+        greeting: impl Fn(usize) -> Option<Reply> + Send + Sync + 'static,
+        script: impl Fn(&Call) -> Reply + Send + Sync + 'static,
+    ) -> io::Result<Fake> {
+        let hello = hello_of(&home.canonicalize()?);
+        Fake::start(runtime, home, &hello, Arc::new(greeting), Arc::new(script))
+    }
+
+    fn start(
+        runtime: &Path,
+        home: &Path,
+        hello: &Hello,
+        greeting: Greeting,
+        script: Script,
+    ) -> io::Result<Fake> {
         let socket = socket_path(runtime, home).map_err(io::Error::other)?;
         let canonical = home.canonicalize()?;
         let hello = serde_json::to_string(hello).map_err(io::Error::other)?;
@@ -161,7 +197,8 @@ impl Fake {
             seen: seen.clone(),
             home: canonical,
             hello,
-            script: Arc::new(script),
+            greeting,
+            script,
         };
         let stopped = Arc::clone(&stop);
         let thread = thread::spawn(move || run(listener, &serving, &stopped));
@@ -203,6 +240,7 @@ struct Serving {
     seen: Seen,
     home: PathBuf,
     hello: String,
+    greeting: Greeting,
     script: Script,
 }
 
@@ -232,17 +270,32 @@ fn run(listener: UnixListener, serving: &Serving, stop: &Notify) {
 }
 
 async fn connection(serving: Serving, stream: tokio::net::UnixStream) {
+    let left = Arc::clone(&serving.seen.left);
+    let waiting = Arc::new(Mutex::new(None));
+    let unanswered = Arc::clone(&waiting);
     let service = service_fn(move |request: Request<Incoming>| {
         let serving = serving.clone();
+        let waiting = Arc::clone(&waiting);
         async move {
-            answer(&serving, request)
-                .await
-                .ok_or_else(|| io::Error::other("closed"))
+            *waiting.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(request.uri().path().to_owned());
+            let response = answer(&serving, request).await;
+            *waiting.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            response.ok_or_else(|| io::Error::other("closed"))
         }
     });
     let _ignored = hyper::server::conn::http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
         .await;
+    let gone = unanswered
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(path) = gone {
+        left.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path);
+    }
 }
 
 async fn answer(
@@ -265,10 +318,11 @@ async fn answer(
         nth: 0,
     });
     let reply = if call.path == "/v1/hello" {
-        Reply::json(200, serving.hello.clone())
+        (serving.greeting)(call.nth).unwrap_or_else(|| Reply::json(200, serving.hello.clone()))
     } else {
         (serving.script)(&call)
     };
+    tokio::time::sleep(reply.delay).await;
     let body = match reply.content {
         Content::Text(text) => Full::new(Bytes::from(text)).boxed(),
         Content::Chunks(chunks) => Chunks(chunks.into_iter().map(Bytes::from).collect()).boxed(),
