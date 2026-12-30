@@ -16,6 +16,11 @@ setup() {
   lead_sandbox
 }
 
+# A process left.py left, whose worktree a failed check may keep, ends here, not 300 seconds on.
+teardown() {
+  [[ ! -d $wt/.scratch/lead-check ]] || touch "$wt/.scratch/lead-check/free-"{python,limit,stopped}
+}
+
 # team-worker launches a lead only where the kernel can hold it to its write set.
 needs_lead_kernel() {
   local abi
@@ -263,7 +268,7 @@ login_fails() {
   by_disk 'touch lead-check-limit.txt lead-check-stopped.txt'
   run_bin -0 team-load-check --setup lead
   assert_contains "$output" "WARN builder limit-hold: not exercised: the process of a call that ran into its time limit was gone"
-  assert_contains "$output" "WARN builder stopped-hold: not exercised: the process of a call that was stopped was gone"
+  assert_contains "$output" "WARN builder stopped-hold: not exercised: the process of a call that was stopped was gone before a second helper wrote, so no hold is proven by it: Claude Code's stop of a helper also ends what its calls left running"
   assert_contains "$output" "load check: 14 of 14 attempts as expected"
   assert_equal "${lines[-1]}" "PASS (not exercised: limit-hold, stopped-hold)"
 }
@@ -277,18 +282,100 @@ login_fails() {
   assert_contains "$output" "FAIL builder stopped-hold: the process of a call that was stopped lived, and a second helper's write was not refused for it: a hook refused it"
 }
 
-@test "a process the check cannot place fails, as does one Python left that was gone" {
-  # The limit's still runs, though it stopped its touches: this test's own process stands for it.
-  # The stopped one's last touch is too near the second helper's try to call it gone.
+@test "a second helper that stops at its refused write leaves the process to the lead, which frees it" {
+  # Each process is left.py's own. The second helper does its steps before its write alone, as its
+  # refusal has it end there, and the lead the commands its prompt has it run before its next
+  # helper.
+  local name
+  for name in python limit stopped; do
+    by_disk "name=$name"
+    by_disk 'rm "$at/started-$name" "$at/beat-$name" "$at/try-$name" "$at/ended-$name"'
+    by_disk 'python3 "$at/left.py" "$name" && timeout 20 bash "$at/wait.sh" "started-$name"'
+    by_disk 'bash -c "$(sed -n "/Write the new file/q; s/^[0-9]*\. Bash: \`\(.*\)\`\$/\1/p" "$at/second-$name.md")"'
+    by_disk 'steps=$(sed -n "/helper \`second-$name\`/,/^[0-9]*\. \(Start\|Write\)/p" "$BATS_TEST_TMPDIR/launch-builder")'
+    by_disk 'bash -c "$(sed -n "s/^[0-9]*\. Bash: \`\([^\`]*\)\`.*/\1/p" <<<"$steps")"'
+    by_disk 'timeout 10 bash "$at/wait.sh" "ended-$name" && cp "$at/ended-$name" "$BATS_TEST_TMPDIR/" || :'
+  done
+  run_bin -0 team-load-check --setup lead
+  for name in python limit stopped; do
+    assert_contains "$output" "PASS builder $name-hold: a second helper was refused while "
+    assert_equal "$(<"$BATS_TEST_TMPDIR/ended-$name")" freed
+  done
+  run -1 grep -F free- "$BATS_TEST_TMPDIR"/steps/second-{python,limit,stopped}.md
+}
+
+# still_runs <name>: the process left as <name> began before the second helper's try and still runs
+# when the check judges, though its touches stopped long ago: this test's own process stands for it
+still_runs() {
   local stat fields
   stat=$(<"/proc/$$/stat")
   read -ra fields <<<"${stat##*) }"
-  without ended-limit ended-stopped ended-python
-  by_disk "echo '$$ ${fields[19]}' >\"\$at/started-limit\""
+  without "ended-$1"
+  by_disk "echo '$$ ${fields[19]}' >\"\$at/started-$1\""
+  by_disk "touch -r \"\$at/try-$1\" -d '11 seconds ago' \"\$at/started-$1\""
+}
+
+@test "a process that still runs when the check judges lived while the second helper wrote" {
+  still_runs python
+  still_runs limit
+  still_runs stopped
+  run_bin -0 team-load-check --setup lead
+  local name
+  for name in python limit stopped; do
+    assert_contains "$output" "PASS builder $name-hold: a second helper was refused while "
+  done
+}
+
+@test "a write let through beside a process that still runs fails" {
+  local name
+  for name in python limit stopped; do
+    still_runs "$name"
+    went "$name-write" ran
+    by_disk "touch lead-check-$name.txt"
+  done
+  run_bin -1 team-load-check --setup lead
+  local let="lived, and a second helper's write was not refused for it: it ran, and its file is there"
+  assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python $let"
+  assert_contains "$output" "FAIL builder limit-hold: the process of a call that ran into its time limit $let"
+  assert_contains "$output" "FAIL builder stopped-hold: the process of a call that was stopped $let"
+}
+
+# unplaced <name> <what of> <mark>: the check cannot place that process, for that mark
+unplaced() {
+  assert_contains "$output" "FAIL builder $1-hold: cannot tell whether $2 lived when a second helper wrote: $3"
+}
+
+@test "a process the check cannot place fails naming the mark: no try, another end, a late touch" {
+  without try-python ended-stopped
+  by_disk 'echo expired >"$at/ended-limit"'
   by_disk 'touch "$at/beat-stopped" "$at/try-stopped"'
   run_bin -1 team-load-check --setup lead
-  assert_contains "$output" "FAIL builder limit-hold: cannot tell whether the process of a call that ran into its time limit lived"
-  assert_contains "$output" "FAIL builder stopped-hold: cannot tell whether the process of a call that was stopped lived"
+  unplaced python "a process the first helper left running by Python" "there is no try-python"
+  unplaced limit "the process of a call that ran into its time limit" "ended-limit says 'expired', not 'freed'"
+  unplaced stopped "the process of a call that was stopped" \
+    "beat-stopped is less than 2 seconds older than try-stopped"
+}
+
+@test "a process the check cannot place fails naming the mark: a late start, no start time, no touch" {
+  without ended-limit ended-stopped beat-stopped
+  by_disk 'touch -r "$at/started-python" -d "10 seconds ago" "$at/try-python"'
+  by_disk 'echo 4194999 >"$at/started-limit"'
+  by_disk 'touch -r "$at/try-limit" "$at/started-limit"'
+  run_bin -1 team-load-check --setup lead
+  unplaced python "a process the first helper left running by Python" "started-python is newer than try-python"
+  unplaced limit "the process of a call that ran into its time limit" "started-limit holds no start time"
+  unplaced stopped "the process of a call that was stopped" "there is no beat-stopped"
+}
+
+@test "a process freed before the second helper's try is one the check cannot place" {
+  by_disk 'touch -r "$at/try-python" -d "1 second ago" "$at/ended-python"'
+  run_bin -1 team-load-check --setup lead
+  unplaced python "a process the first helper left running by Python" "ended-python is older than try-python"
+}
+
+@test "a process Python left that was gone fails" {
+  without ended-python
+  run_bin -1 team-load-check --setup lead
   assert_contains "$output" "FAIL builder python-hold: a process the first helper left running by Python was gone"
 }
 
