@@ -20,7 +20,7 @@ setup() {
 
 @test "the Rust fold, check-lifecycle and replay-check agree with the jq oracle on the fixture" {
   run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
-  assert_equal "$output" "$fixture: 12 tasks: the Rust fold agrees with the jq fold
+  assert_equal "$output" "$fixture: 13 tasks: the Rust fold agrees with the jq fold
 $fixture: check-lifecycle agrees, 34 of 156 lines break the table
 $fixture: replay-check agrees, 34 of 156 lines break a table"
   assert_equal "$stderr" ""
@@ -65,7 +65,7 @@ $shapes: replay-check agrees, 46 of 48 lines break a table"
   chmod +x "$checkout/target/release/teamd"
   unset TEAM_TEAMD
   run -0 --separate-stderr "$checkout/tests/fold-check" "$fixture"
-  assert_equal "${lines[0]}" "$fixture: 12 tasks: the Rust fold agrees with the jq fold"
+  assert_equal "${lines[0]}" "$fixture: 13 tasks: the Rust fold agrees with the jq fold"
   assert_equal "$(<"$BATS_TEST_TMPDIR/ran")" "fold
 check-lifecycle
 replay-check"
@@ -75,7 +75,7 @@ replay-check"
   sed -i '/^    "bug": {$/,/^    },$/ s/"start": "building"/"start": "planning"/' "$oracle/lifecycle.json"
   run -1 cmp -s "$REPO_ROOT/bin/lib/lifecycle.json" "$oracle/lifecycle.json"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
-  assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 12 tasks
+  assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 13 tasks
 T5: .lifecycle.since
 $fixture: check-lifecycle agrees, 34 of 156 lines break the table
 $fixture: replay-check agrees, 34 of 156 lines break a table"
@@ -85,7 +85,7 @@ $fixture: replay-check agrees, 34 of 156 lines break a table"
   sed -i 's/counts: {}, seen: 0};$/counts: {}, seen: 1};/' "$oracle/ledger.jq"
   run -1 cmp -s "$REPO_ROOT/bin/lib/ledger.jq" "$oracle/ledger.jq"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
-  assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 12 of 12 tasks
+  assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 13 of 13 tasks
 T1: .lifecycle.seen
 T2: .lifecycle.seen
 T3: .lifecycle.asks[0].i
@@ -100,7 +100,7 @@ $fixture: replay-check agrees, 34 of 156 lines break a table"
   run -1 cmp -s "$REPO_ROOT/bin/lib/ledger.jq" "$oracle/ledger.jq"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "${#lines[@]}" 3
-  assert_equal "${lines[0]}" "$fixture: 12 tasks: the Rust fold agrees with the jq fold"
+  assert_equal "${lines[0]}" "$fixture: 13 tasks: the Rust fold agrees with the jq fold"
   [[ ${lines[1]} =~ ^"$fixture: check-lifecycle differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 156 lines break the table, the jq oracle 34 of 156"$ ]]
   [[ ${lines[2]} =~ ^"$fixture: replay-check differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 156 lines break the lifecycle table, the jq oracle 34 of 156"$ ]]
 }
@@ -110,7 +110,7 @@ $fixture: replay-check agrees, 34 of 156 lines break a table"
   FOLD_TEAMD=$teamd FOLD_REWRITE=differ TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "${#lines[@]}" 3
-  assert_equal "${lines[0]}" "$fixture: 12 tasks: the Rust fold agrees with the jq fold"
+  assert_equal "${lines[0]}" "$fixture: 13 tasks: the Rust fold agrees with the jq fold"
   assert_equal "${lines[1]}" "$fixture: check-lifecycle agrees, 34 of 156 lines break the table"
   assert_equal "${lines[2]}" "$fixture: replay-check differs at .bad[0].problems[0]: teamd finds 34 of 156 lines break the lifecycle table, the jq oracle 34 of 156"
   assert_equal "$stderr" ""
