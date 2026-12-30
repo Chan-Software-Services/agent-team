@@ -53,7 +53,9 @@
 # bin/lib/launch.sh). Once claude --bg has started it, the launch appends what it runs on to the
 # team home's sessions.jsonl, {ts, machine, name, category, model, model_from, effort,
 # effort_from} with the session's id, which team-checkpoint commits; a failed write is a warning
-# (launch_log).
+# (launch_log). Then it places the session (team-capacity place <id>), on Linux into the lead
+# slice where team-capacity install wrote it; a failed placement is a warning, and the launch
+# stands (launch_place).
 #
 # Its starting context, which every reply carries and every compaction starts from, holds only
 # what it uses. Its settings deny, by bare name, the tools it never calls (Artifact and its two
@@ -203,4 +205,5 @@ out=$(claude --bg --name coordinator \
 # A start of Daniel's own ends their stop; one the heartbeat made leaves a marker --stop wrote
 # during it.
 ((status != 0)) || [[ -n $unless_stopped ]] || rm -f "$marker"
+((status != 0)) || launch_place coordinator "$out"
 exit "$status"

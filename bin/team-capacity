@@ -64,10 +64,11 @@
 #          in a cgroup under agent-team.slice (a heavy run's scope). A lead goes, its processes
 #          taken the same way, into agent-lead-<id>.scope in agent-lead.slice; without that
 #          slice's file, as install writes it, no lead is moved and nothing is said of it. What
-#          follows of a session's scope holds for both kinds. With ids, as team-worker
-#          runs it right after a launch, an id the list does not hold yet, holds with no pid or
-#          with a pid that has no process is read again from a fresh list once a second until
-#          TEAM_CAPACITY_PLACE_SECONDS (30) have passed since its wait began, then is a failure
+#          follows of a session's scope holds for both kinds. With ids, as team-worker and the
+#          lead launchers run it right after a launch, an id the list does not hold yet, holds
+#          with no pid or with a pid that has no process is read again from a fresh list once a
+#          second until TEAM_CAPACITY_PLACE_SECONDS (30) have passed since its wait began, then
+#          is a failure
 #          ("no live session has that id", "its process <pid> is gone"); an id listed as neither a
 #          team session nor a lead is one at once. It asks the user manager through busctl --user
 #          call org.freedesktop.systemd1 ... StartTransientUnit with the PIDs and CollectMode
