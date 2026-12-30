@@ -92,7 +92,7 @@ No cap drops by itself when a host limits the machine, by Daniel's decision.
 
 ## The budget
 
-With `T` the memory total, `C` the cores, `s` the level's share (0 for none), and `O_m` and `O_c` what the other programs use (Daniel's own, the coordinator and the claude daemon's spare sessions among them):
+With `T` the memory total, `C` the cores, `s` the level's share (0 for none), and `O_m` and `O_c` what the other programs use (Daniel's own and the claude daemon's spare sessions among them):
 
 - the memory budget is `max(0, min(s * T, T - O_m - reserve_gib))`, from the newest reading;
 - the CPU budget is `max(0, min(s * C, C - O_c - reserve_cores))`, from the newest reading with CPU, or `s * C` when none has.
@@ -247,7 +247,7 @@ It does nothing for them until `install` has written the slice.
 Linux moves no memory already allocated, so what a session held before it was placed is not protected; its CPU weight counts at once.
 A session that grew before it was placed gets its protection by being started again with its launcher.
 
-The leads are not team processes in a reading: they count among the other programs, so no budget changes for them, and their kill priority is not raised.
+The lead slice changes nothing in a reading: the coordinator and the assistant, started in the team home, count among the team's processes, as before, so no budget changes for them, and their kill priority is not raised.
 
 ### The root step
 
