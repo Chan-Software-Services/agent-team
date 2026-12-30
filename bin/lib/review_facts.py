@@ -16,13 +16,16 @@ rename by both names) with a directory segment test, tests, __tests__, spec or e
 *_test.go. A .rs file is one wherever it lies, since Rust keeps tests beside the code. Its
 language is its extension's: .bats is bats; .js, .jsx, .ts, .tsx and their .c and .m forms are
 JavaScript and TypeScript; .py is Python; .go is Go; .rs is Rust; a test file of any other
-extension has no declarations or markers to read. Rust is read with each comment, string and
-character literal left out, so none of them declares or marks anything: a test is a function under
-an attribute whose path ends in the segment test (#[test], #[tokio::test(...)], not #[cfg(test)]),
-named by the fn that follows it, on its line or after further attributes, comments and blank
-lines. So a test a macro names, one under an attribute whose path ends otherwise (#[rstest]) and
-one that a #[cfg(..)] added keeps from running are not seen. In the other languages a test is
-declared by a line matching, by language:
+extension has no declarations or markers to read, save that a test file renamed to one is read at
+its base by its old extension and as holding nothing at the head, so its tests are listed as
+removed. Rust is read with each comment, string and character literal left out, so none of them
+declares or marks anything: a test is a function under an attribute whose path ends in the segment
+test (#[test], #[tokio::test(...)], not #[cfg(test)]), named by the fn that follows it, on its
+line or after further attributes, comments and blank lines. No macro is expanded, so a test whose
+name a macro fills in ($name) is not seen, nor are the tests that a dropped use of a macro wrote;
+neither is one under an attribute whose path ends otherwise (#[rstest]) or one that a #[cfg(..)]
+added keeps from running. In the other languages a test is declared by a line matching, by
+language:
   bats        ^\s*@test\s+(["'])(.+)\1, the name the quoted text;
   JavaScript  ^\s*(it|test)(\.(only|skip|todo|concurrent|each\(.*?\)))?\s*\(\s*(["'`])(.+?)\4,
               the name the quoted text;
@@ -358,12 +361,16 @@ def dropped_tests(worktree, base_ref, head):
         if not (TEST_PATH.search(old) or TEST_PATH.search(new)):
             continue
         lang = language(new)
+        # A test file renamed to an extension with no language is read at its base by its old one.
+        renamed_unread = status == "R" and lang is None and TEST_PATH.search(old)
+        if renamed_unread:
+            lang = language(old)
         if lang is None:
             continue
         # A copy leaves its old path as it was, so its base text is none; an added file has none.
         files.append({"status": status, "path": old if status == "D" else new, "lang": lang,
                       "base": (merge_base, old) if status not in "AC" else None,
-                      "head": (head_sha, new) if status != "D" else None})
+                      "head": (head_sha, new) if status != "D" and not renamed_unread else None})
     texts = texts_at(worktree, [file[side] for file in files for side in ("base", "head") if file[side]])
     for file in files:
         for side in ("base", "head"):

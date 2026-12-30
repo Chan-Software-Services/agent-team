@@ -1064,7 +1064,7 @@ if deriving dropped_tests; then
         elif .kind == "skip" or .kind == "focus" then "\(markers(.more; .kind)), the first \(.first | span)"
         else "cannot be read at `\(.at)`: read its diff by hand" end);
     if length == 0 then
-      "`\($shown)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python), `func Test` (Go) or `#[test]` function (Rust) is gone, and no changed test file holds more skip or focus markers than before."
+      "`\($shown)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python), `func Test` (Go) or `#[test]` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test a macro writes is not read, so look for one by hand."
     else
       (.[30:] | map(.file) | unique) as $rest
       | "`\($shown)` drops these tests:\n\n" + (.[:30] | map(item) | join("\n"))
