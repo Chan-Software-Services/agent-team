@@ -257,7 +257,7 @@ TABLE
     '[{"project":"string","message":"id","channel":"id"},{"project":"string","message":"id","channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","message":"id","channel":"id"},true],[{"scope":"string","message":"id","channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","user":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","user":"numbers","guarded":"array","widening":"numbers","checks":"array","confirmed":"array","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending","conflict"],{"failed":"array","look":"boolean"}]'
@@ -298,7 +298,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), user \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held where the project'"'"'s design_watch or notes_look is true, for the architecture review'"'"'s triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, .*; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), user \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), confirmed \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held where the project'"'"'s design_watch or notes_look is true, for the architecture review'"'"'s triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, .*; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; confirmed: the changed paths outside the approved plan.s scope that the reviewer confirms .*; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -2094,6 +2094,37 @@ null'
   run_bin -1 team-log T14 pre-merge-check url=https://github.com/owner/proj/pull/5 head=abc1234 command=bin/check exit=0
   assert_contains "$output" "pre-merge-check events are written by team-merge, not team-log"
   assert_ledger_empty
+}
+
+@test "a review names the files outside the scope it confirms, each once with a reason of one line, with either verdict" {
+  opened_task T14
+  local one='[{"path": "docs/a.md", "reason": "the page documents the flag"}]'
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "confirmed=$one"
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "confirmed=$one"
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d confirmed=none
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d
+  assert_equal "$(logged_after 2 | jq -c '.confirmed')" "$(jq -c . <<<"$one")
+$(jq -c . <<<"$one")
+[]
+null"
+  run_bin -0 team-log --check
+
+  local refusal="confirmed lists the changed paths outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:"
+  local shape
+  for shape in '"docs/a.md"' '{"path": "docs/a.md"}' '{"path": "", "reason": "r"}' '{"path": "a", "reason": "r", "by": "b"}'; do
+    run_bin -1 team-log T14 review verdict=pass head=a1b2c3d "confirmed=[$shape]"
+    assert_equal "$output" "team-log: $refusal
+  $(jq -c . <<<"$shape"): not {path, reason}"
+  done
+  for shape in '""' '"  "' '"a\nb"' 7; do
+    run_bin -1 team-log T14 review verdict=pass head=a1b2c3d "confirmed=[{\"path\": \"docs/a.md\", \"reason\": $shape}]"
+    assert_equal "$output" "team-log: $refusal
+  \"docs/a.md\": its reason is not one line of text"
+  done
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d \
+    'confirmed=[{"path": "a", "reason": "r"}, {"path": "a", "reason": "s"}]'
+  assert_equal "$output" "team-log: $refusal
+  \"a\": named 2 times"
 }
 
 @test "a review lists the checks it passed as distinct commands on one line with no backtick" {

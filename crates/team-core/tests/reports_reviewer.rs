@@ -42,6 +42,10 @@ fn facts() -> Facts {
     Facts {
         reviewers: vec![reviewer()],
         heads: BTreeMap::from([("brief-review".to_owned(), HEAD.to_owned())]),
+        outside_scope: BTreeMap::from([(
+            "brief-review".to_owned(),
+            vec!["src/a.rs".to_owned(), "docs/b c.md".to_owned()],
+        )]),
         apps: Vec::new(),
         pr_project: String::new(),
     }
@@ -208,6 +212,60 @@ fn an_empty_change_before_design_user_or_widening_list_is_left_out_of_the_review
             "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 0, "note-before": 0},
             "guarded": []
         })
+    );
+}
+
+#[test]
+fn a_review_with_either_verdict_carries_the_paths_it_confirms_with_their_reasons() {
+    let confirmed = json!({"confirmed": [
+        {"path": "docs/b c.md", "reason": " it names the renamed flag "},
+        {"path": "src/a.rs", "reason": "the change calls it"},
+    ]});
+    let kept = json!([
+        {"path": "docs/b c.md", "reason": "it names the renamed flag"},
+        {"path": "src/a.rs", "reason": "the change calls it"},
+    ]);
+    let pass = with(clean("pass", "abc1234"), confirmed.clone());
+    let reviewed = verdict(&reviewer(), &facts(), &report(pass)).unwrap();
+    assert_eq!(pending(&reviewed)["confirmed"], kept);
+    assert_eq!(reviewed.events[0]["review"]["confirmed"], kept);
+    let mut findings = with(clean("findings", "f.md"), confirmed);
+    findings["findings"]["blocking"] = json!(1);
+    let reviewed = verdict(&reviewer(), &facts(), &report(findings)).unwrap();
+    assert_eq!(pending(&reviewed)["confirmed"], kept);
+    let none = with(clean("pass", "abc1234"), json!({"confirmed": []}));
+    let reviewed = verdict(&reviewer(), &facts(), &report(none)).unwrap();
+    assert!(pending(&reviewed).get("confirmed").is_none());
+}
+
+#[test]
+fn a_confirmed_path_is_one_of_the_briefs_list_once_with_a_reason_of_one_line() {
+    let confirmed = json!({"confirmed": [
+        {"path": "src/a.rs", "reason": "one\ntwo"},
+        {"path": "src/a.rs", "reason": "the change calls it"},
+        {"path": "docs/b c.md", "reason": " "},
+        {"path": "src/other.rs", "reason": "the change calls it"},
+    ]});
+    assert_eq!(
+        refusal(
+            &reviewer(),
+            &facts(),
+            with(clean("pass", "abc1234"), confirmed)
+        ),
+        [
+            "confirmed lists the paths of the brief's Files outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:\n  \"src/other.rs\": not in the brief's list\n  \"src/a.rs\": its reason is not one line of text\n  \"docs/b c.md\": its reason is not one line of text\n  \"src/a.rs\": named 2 times"
+        ]
+    );
+    let unlisted = Facts {
+        outside_scope: BTreeMap::new(),
+        ..facts()
+    };
+    let one = json!({"confirmed": [{"path": "src/a.rs", "reason": "the change calls it"}]});
+    assert_eq!(
+        refusal(&reviewer(), &unlisted, with(clean("pass", "abc1234"), one)),
+        [
+            "confirmed lists the paths of the brief's Files outside the approved scope that the change needs, each once as {path, reason} with a reason of one line:\n  \"src/a.rs\": not in the brief's list"
+        ]
     );
 }
 

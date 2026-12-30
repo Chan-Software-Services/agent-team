@@ -313,7 +313,7 @@ What the CPU seconds above the bound are made of (`gap.py`):
 - **Before, the price is that of another profile.**
   The same five builds cost 1,037 to 1,069 CPU seconds with the release profile, 4.7 to 4.8 times the bound's.
   The bound's prices are the quick profile's, so the ratios before are the distance to this bound and not to one for release builds.
-  On `dev`, a release build that changes a library can also make the next build compile the three programs again; how much of these figures that is was not measured.
+  At `317a42b69`, a release build that changes a library could also make the next build compile the three programs again; how much of these figures that is was not measured.
 
 **What was tried to make one run cheaper.**
 The last part of the gap is the price itself, which is not proved least.

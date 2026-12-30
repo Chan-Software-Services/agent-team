@@ -743,7 +743,7 @@ mcp_report() {
   run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    jq -cn --argjson arguments "$4" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
+    jq -c '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: .}}' <<<"$4"
   )
   # shellcheck disable=SC2154 # lines is bats' run's
   assert_equal "${#lines[@]}" 2
@@ -2535,4 +2535,11 @@ assert_regex() {
     printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
     return 1
   fi
+}
+
+# tool_env_of <name>: the env that keeps a session's tool caches in <name>'s folder on disk, as
+# JSON, as bin/lib/temp-files.sh session_tool_env gives it.
+tool_env_of() {
+  jq -cn --arg tools "$HOME/.cache/agent-team/sessions/$1/tools" '{NODE_COMPILE_CACHE: "\($tools)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($tools)/playwright-transform", PUPPETEER_TMP_DIR: $tools}'
 }
