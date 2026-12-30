@@ -2,10 +2,11 @@
 #
 #   source "$TEAM_LIB/stow.sh"
 #
-# The caller sets machine (machine_name), err (a file each sibling's stderr goes to), NET_ERR and
-# NET_TIMEOUT (origin_git's), and defines team <script> <arguments...> (a sibling of this
-# checkout run with TEAM_HOME) and first_error (the first line of $err without its "<script>: "
-# prefix). It provides:
+# team-resume sources it for STOW_ROLES alone, the rule for a stow's roles, and calls none of the
+# functions. For them, the caller sets machine (machine_name), err (a file each sibling's stderr
+# goes to), NET_ERR and NET_TIMEOUT (origin_git's), and defines team <script> <arguments...> (a
+# sibling of this checkout run with TEAM_HOME) and first_error (the first line of $err without its
+# "<script>: " prefix). It provides:
 #   stow_open [T<n>...]          STOW_OPEN, one {task, worktrees: [{project, branch, worktree,
 #                                ticket}]} per open task in task number order: the named ones, or
 #                                all; ticket is a ticket worktree's NN, else null.
