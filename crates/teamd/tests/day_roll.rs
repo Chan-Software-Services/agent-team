@@ -30,6 +30,7 @@ use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::ids::{DoorKind, DoorRef};
 use team_platform::Platform;
+use teamd::background::{Asked, Background};
 use teamd::{day_roll, doors};
 
 const SAT: &str = "2026-12-05";
@@ -278,6 +279,7 @@ struct Setup {
     assistant: bool,
     holder: Option<&'static str>,
     zone: Option<&'static str>,
+    asked: Option<Asked>,
 }
 
 struct Town {
@@ -392,6 +394,9 @@ impl Town {
         parts.clock = Arc::clone(&clock) as _;
         if setup.assistant {
             parts.observe = Arc::new(|| Ok(vec![assistant()]));
+        }
+        if let Some(asked) = &setup.asked {
+            parts.asked = asked.clone();
         }
         let served = layout.serve(parts);
         let platform = Arc::clone(served.platform());
@@ -1463,10 +1468,11 @@ fn held_by_box_2(mut line: Value) -> Value {
     line
 }
 
-fn on_box_2(lines: Vec<Value>, now: &str) -> Town {
+fn on_box_2(lines: Vec<Value>, now: &str, asked: Asked) -> Town {
     let lines: Vec<Value> = lines.into_iter().map(held_by_box_2).collect();
     let setup = Setup {
         holder: Some("box-2"),
+        asked: Some(asked),
         ..Setup::default()
     };
     Town::set_up(&lines, now, &setup)
@@ -1478,7 +1484,7 @@ fn a_takeover_posts_no_second_head_over_the_last_holders() {
     lines.extend(posted(TUE));
     lines.push(surfaced("a1", 1, &head_of(TUE)));
     lines.push(surfaced("b2", 2, &head_of(TUE)));
-    let town = on_box_2(lines, &at(TUE, "00:05"));
+    let town = on_box_2(lines, &at(TUE, "00:05"), support::only([]));
     town.beat();
     assert_eq!(town.jobs(), []);
 
@@ -1511,7 +1517,11 @@ fn a_head_the_last_holder_claimed_and_left_open_is_not_posted_over_the_claim() {
 fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
     let mut lines = monday_and(archived(MON));
     lines.push(post_claim(TUE));
-    let town = on_box_2(lines, &at(TUE, "00:05"));
+    let town = on_box_2(
+        lines,
+        &at(TUE, "00:05"),
+        support::only([Background::LateNotices]),
+    );
     town.beat();
     assert_eq!(town.jobs(), []);
 

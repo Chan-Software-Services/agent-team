@@ -97,7 +97,8 @@
 # task's park, paused cause=<cause> role=<role> reason=<the admission's line>, with brief when the
 # prompt named one, which the sweep's level-launch finding names once the role fits (a log that
 # fails is a warning, and the exit stays 75): cause limit, the usage limit's, for the week's
-# refusal, and room for any other. A failure of the admission itself stops the launch with its
+# refusal, and room for any other, an admission that judged nothing included (capacity.lock still
+# held, or held past its bound), whose reason says so. A failure of the admission stops it with its
 # reason (exit 1). What a successful admission says on stderr, as that the week is not known and so
 # holds no reserve, is passed on. T0 and ops are never asked. The launch logs the admission's id,
 # admit's first line, as admission, which pairs the admission with its session; until that launch
@@ -233,6 +234,11 @@
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
+# Every session's env but a confined builder's, which may not delete or rename there, also holds
+# NODE_COMPILE_CACHE, PWTEST_CACHE_DIR and PUPPETEER_TMP_DIR, which keep what Node, Playwright and
+# the puppeteer package would leave in /tmp in ~/.cache/agent-team/sessions/<task>/tools, mode 700,
+# on disk. A confined planner's, reviewer's or topic's shell has its own values of the three,
+# inside its write set (bin/lib/confine-writes).
 # A planner's, builder's or reviewer's session, T0's aside, of a project that lists test commands
 # (team project <name> test_commands) has the test route: every shell call passes
 # bin/lib/test-router, which runs a call that starts with one of them through team-heavy test. Its
@@ -1186,6 +1192,10 @@ browser=$(axi_browser)
 [[ -z $browser ]] ||
   browser_env=$(jq -cn --arg path "$browser" '{CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: $path}')
 
+# See the header on the tools' caches.
+tool_env='{}'
+[[ $confine == on ]] || tool_env=$(session_tool_env "$HOME" "$task")
+
 # Role settings layered on the shared worker settings (layered in bin/lib/role-settings.jq). On
 # the worker login, env gains its variables and autoMode.environment its line, after the
 # placeholders are filled. T0's planner, builder and reviewer get Remote Control off (see the
@@ -1194,6 +1204,7 @@ settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
   --argjson route_env "$route_env" \
+  --argjson tool_env "$tool_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1202,6 +1213,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
+  | .env += $tool_env
   | .env += $write_env
   | .env += $stack_env
   | .env += $browser_env

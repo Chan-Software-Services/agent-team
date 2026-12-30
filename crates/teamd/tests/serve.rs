@@ -48,6 +48,7 @@ use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::paths::Environment;
 use teamd::api::{Job, Shared, Snapshot};
+use teamd::background::Background;
 use teamd::words::{self, Recheck, Rechecks};
 use tokio::sync::{mpsc, watch};
 
@@ -155,12 +156,7 @@ impl Home {
     }
 
     fn write_probe(&self, probe: &Probe) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        fs::write(
-            self.state().join(PROBE),
-            serde_json::to_vec(probe).expect("the probe's bytes"),
-        )
-        .expect("the probe");
+        common::write_probe(&self.state(), probe);
     }
 
     fn lease_record(&self, holder: &str, state: State) {
@@ -193,7 +189,13 @@ impl Home {
     }
 
     fn serving(&self, idle_exit: &str) -> Command {
-        let mut command = self.command(&["serve", "--no-inbox", "--idle-exit", idle_exit]);
+        let mut command = self.command(&[
+            "serve",
+            "--no-inbox",
+            "--no-lease-watch",
+            "--idle-exit",
+            idle_exit,
+        ]);
         command.stdin(Stdio::null());
         command
     }
@@ -6857,6 +6859,7 @@ fn a_cut_off_post_whose_settle_the_ledger_refused_at_a_start_stays_claimed_and_o
     platform.fail_next_append(&home.ledger());
     let mut parts = support::parts(&platform, home.records(), home.root.clone());
     parts.identity.started_at = ago(FRESH);
+    parts.asked = support::only([Background::OwnNotices]);
     let Home {
         root,
         _removed_on_drop: directory,

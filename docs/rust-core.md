@@ -211,6 +211,9 @@ An opened proposal leaves the queue once its task merges whole or closes, but on
 A finding still pending 14 days after its review expires at a heartbeat mark too, whoever was to triage it, and the next architecture review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
 A project's registry entry says who triages its plain notes, the architecture review (`design_watch`), the notes look (`notes_look`) or nobody, and in a project with the look a note marked as a fault a user would hit waits for no triage.
 
+A queue audit, a task of the path `queue-audit`, reads every item of the queue in full, none skipped as unchanged (T1113 Q2), and one is due each week, once the allowance's weekly reset has passed since the last was opened, or 7 days after it with no reading of the reset (T1113 Q1).
+`team queue audit` says whether one is due, lists every item for its readers and checks their rows, and writes nothing.
+
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
 From step 4, `team-close` runs `team memory collect`, which opens one proposal per memory of the task's `memory.md` files, `rule` for a `feedback` memory and `fact` otherwise; the coordinator approves a fact at the close (T738 Q8), and a rule waits for its project's memory review, due by its own age (T1011 Q1); the coordinator's `team memory approve` content-scans a memory, stamps it with the day of the approval and files it as `memory/<project>/<name>.md` with its line in the topic note `--topic` names, `memory/<project>/topic-<name>.md`, or with `--standalone` in `MEMORY.md`, which a project that keeps topic notes must choose and which is refused past the index's headroom ([ADR 2026-12-18-a-memory-index-lists-topic-notes](adr/2026-12-18-a-memory-index-lists-topic-notes.md)), a `rule` only with `--rule`, the memory review's word, and `team memory ticket` turns a `rule` into a `work` proposal.
 `team memory approve --replace` files a correction over the memory of its name, rewriting that memory's line where it is listed, and refuses a memory that carries `word` or `asked`.
@@ -270,7 +273,7 @@ Each word has its own validity rule:
 | Word | Validity rule |
 | - | - |
 | The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits and merges of the base alone reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, each head's latest review passed, the new head's after the word, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds, and the default merge word is not withdrawn |
-| The approved plan a PR merges on | The plan's digest, with the PR inside its scope |
+| The approved plan a PR merges on | The plan's digest, with each path of the PR inside its scope or confirmed by the review that stands for the head |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
 | The lease handoff and the steal | Single use |
@@ -337,6 +340,7 @@ So `team-guard` is to carry no shell parsing, as [ADR 0014](adr/0014-guard-fixes
 
 From step 8 the kernel is to hold a session's files and its signals: what its shell and all it starts may write, read and delete, by its role's write set and read set, and which processes it may signal.
 It judges what a process does, however the command is spelled.
+The gate's own agents are to come under kernel limits earlier, in stages of their own ([The gate's agents](#the-gates-agents)).
 
 On Linux a session's whole process, and not its shell alone, is to enter its domain from step 8a, through the launcher Claude Code starts its sessions with ([Harness](#harness)):
 
@@ -350,6 +354,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
   Step 8's confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
+  On Linux the gate's agents are to be refused the same from step 5c, so a machine that runs the gate needs that kernel then.
   In a team account on Linux, Docker acts as that account, not as root, and is still outside a session's confinement.
   A session's containers are to come through a `stack` verb, built at step 5c, which checks the config Docker would run, never the file the session wrote.
 - **A login**: whoever holds one acts with it.
@@ -373,6 +378,129 @@ These have no home at step 8, and are known gaps:
 - A deny rule's and auto mode's refusals name none either, so `sops/denials.md` lists the standing ways a worker takes in their place: the same act in a form the guards read structurally (T955 Q1), or, after a refusal that gives no reason, the same command once more.
 
 On macOS the text guards, with what they run on, stay until how its workers are confined is decided ([Open](#open)).
+
+## The gate's agents
+
+The gate's daemon starts agents of its own, on Claude Code or OpenCode, and runs a project's own commands beside them.
+They are no sessions of `teamd`'s: no launch names them, no role's write set is theirs, and no supervisor of Claude Code's stands above them, so the daemon's child is the whole agent.
+Until the first stage below is switched on, the kernel holds neither.
+The text guards and the instructions are an agent's alone, and hold only a part.
+The kernel is to hold them in three stages, and everything in this section is a plan until its stage says it is built.
+
+### The launcher
+
+- **The agents**: a launcher of the team's, which the gate's config names under `agent_path_override`, is to set the limits on itself and then become the agent (T1148 Q1).
+  It is to refuse to start the agent when it cannot set them, and a kernel that holds removes and not writes counts as one that cannot.
+  `team-doctor` is to check that the config names it, and the launcher, the gate's config and the agent's settings file are to stay outside the agent's write set.
+  This way the limits are the team's code, tested with it, and the gate's fork needs no code of its own for them.
+  Rejected: the limits inside the gate's fork, a close second that would win only if the launcher could not cover a project's commands, which it does; and limits on the daemon's service.
+- **A project's commands**: the gate runs a project's prepare, test, lint and format commands itself, with no agent, and they are to go through the same launcher (T1148 Q2).
+  They run the branch's own code, so they need the limits an agent needs.
+  The fork is to get one setting for it, read from the machine's gate config alone and never from a project's, is to refuse a command when the launcher is missing, and is to hold by a test that every such command goes through it.
+  Rejected: leaving them outside the limits as a known gap; and naming the launcher in each project's own config with the branch's commands off.
+
+The launcher's command line is fixed here, but for what it calls open, so that on Linux step 5c swaps the program and every setting stays as it is:
+
+- The launcher is to be installed in the gate's own folder of programs under one name for each thing it starts: `gate-launch-claude`, `gate-launch-opencode` and `gate-launch-command`.
+  The name it is started by tells it what to start, since the setting holds one path for each agent and no arguments.
+- `agent_path_override` is to name the first two, each under its agent, by full path, and the fork's new setting the third.
+- Every word after the name is the agent's own argument, passed on unchanged and in order, so the launcher has no option of its own there.
+  After `gate-launch-command` the words are the program and the arguments the gate would have started without it.
+- The gate is to start it in the run's worktree, and the launcher takes the run from that directory.
+  A start may belong to no run: the gate's setup wizard asks an agent for a branch name and a commit subject in the user's own checkout, before a run exists, and a version probe runs where its agent does.
+  Where the directory is no run's worktree, the launcher is to give the agent, or the probe, no run's place to write; what else it does there is [open](#open).
+- When the limits are set it is to run the program in its own place, so the process id, the streams, the signals and the exit status are the program's.
+- When it refuses, it is to start nothing, print nothing on standard output, name what is missing in one line on standard error and exit with a status that is not 0.
+  The fork is to tell a refusal of `gate-launch-command` from a failure of the command itself, and how it does is [open](#open).
+- `gate-launch-opencode` is to start `bin/lib/opencode-gate`, which then becomes OpenCode.
+
+### What it allows
+
+- **Writes**: a run's own places, which are its worktree, its evidence folder, a temporary directory of its own and package caches kept apart from the builders' (T1148 Q3).
+  In the gate's bare repository only the four directories a commit writes are to be open: `objects`, `refs/heads`, `logs/refs/heads` and the run's own `worktrees/<id>`; the shared config and hooks are to be closed.
+  In the fork, git in a run's worktree is to run inside the limits with no login, and git with the login only from the gate's bare repository, by commit id, since git runs programs that a repository's config or hooks name.
+  Rejected: opening the whole of the gate's repository; and opening none of it, with which an agent could not commit.
+- **The agent's own folder**: the gate's Claude is to have a `CLAUDE_CONFIG_DIR` and a browser login of its own, which Daniel makes once, and `~/.claude` is to be closed to it (T1148 Q4).
+  A project's commands are to get neither.
+  A session's domain must leave `~/.claude` writable for the supervisor and the session list, and the gate uses neither.
+  Rejected: a token of one year in the environment, a close second that stays the fallback; and `~/.claude` as the sessions have it, with a check of each file tool's path.
+- **Reads**: only a named list, inside the home directory and outside it (T1148 Q5).
+  On it are the run's own places, the project's repository in the gate, the system's programs, libraries and configuration, the toolchains and test browsers, and the gate's rules and settings; an agent alone also reads the gate's Claude folder.
+  Off it is all else: every other login, `~/.ssh`, `~/.config`, `~/.claude`, the team's records, other worktrees and runs, and the gate's own config and database.
+  The launcher is to pass on only the environment variables it names, and never a GitHub login; which part of that comes before step 5c is [open](#open).
+  Rejected: reading everything; and reading everything outside the home directory but `/tmp`, with a list inside it, a close second that stays the fallback.
+- **Sockets and containers**: Docker's socket is to be closed, with the service manager's, D-Bus's, tmux's, 1Password's and the gate's own control socket, and the network stays open (T1148 Q6).
+  An agent is to get a container through `teamd`'s checked `stack` verb, for which the launcher tells `teamd` the run and its worktree, and a server a project needs is one the project declares.
+  A test that still cannot get its container is to be reported "untested", never passed.
+  Rejected: closed sockets with no containers at all; and Docker's socket open.
+- **The text rules**: on Linux two stay for good, the instructions of `bin/lib/gate-rules.md`, cut to what the limits cannot hold, and a list of tools by name, since no kernel limit stops a tool that starts work elsewhere or publishes something (T1148 Q7).
+  The command guard and the deny rules are to go once a drill shows the kernel refusing what each of them guarded.
+  On macOS every text rule stays until the gate's limits are proven there.
+  Rejected: keeping every text rule beside the limits; and keeping the instructions alone.
+
+### The stages
+
+The limits come in stages, writes first, and no text guard goes before the last (T1148 Q8):
+
+| Stage | The kernel is to hold | Not yet held by the kernel |
+| - | - | - |
+| Before step 5c, on Linux, a launcher in Python on `bin/lib/confine.py` | The writes of an agent and of a project's commands | Reads, logins, containers and the other sockets |
+| Step 5c, on Linux, a launcher in Rust behind the same settings | Writes, reads and the sockets, with containers through `stack` | The gaps that [What the limits leave](#what-the-limits-leave) names |
+| Step 8a, on Linux | The same | The same |
+
+An agent's text guards and instructions stay beside the limits until step 8a, which on Linux leaves the instructions, cut, and the list of tools.
+Until step 5c the limits stop mistakes and not a determined agent, since the reads, the logins and the containers come with that step, on Linux.
+Rejected: all of it at step 8a; and the fork's changes first with the launcher built at step 5c, which stays the fallback.
+
+The first stage is built in this order: the fork's changes and the gate's own Claude folder, then the launcher, which needs both.
+When a trial shows that `confine.py` cannot hold a whole gate agent, that fallback is taken, and the kernel holds nothing of a gate run before step 5c.
+From step 5c the closed sockets need the kernel that step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), on each Linux machine that runs the gate.
+Step 5c ends with the Python launcher retired on Linux, and deleted unless a Mac's gate still runs it.
+Which launcher a Mac's gate runs, if any, before step 5c and between steps 5c and 8 is [open](#open), since the macOS half of `confine.py` is ported only at step 8.
+How and when the command guard and the deny rules are retired, for the gate and the team's sessions together, is step 8a's own design.
+
+### What each stage must show
+
+A stage is switched on only after a drill of its limits and whole gate runs under them.
+
+Before step 5c:
+
+- `npm ci`, `uv run` and the browser tests work under the write limits.
+- A merge and the fix of a conflict work with only the four directories of the bare repository open.
+- The gate's Claude login refreshes over weeks and with several agents at once, and Claude Code runs, `--resume` included, with `~/.claude` closed to its writes.
+- An OpenCode gate starts its own service inside the limits.
+- The instructions name the allowed way for each act the limits refuse, since a kernel refusal names none.
+
+With step 5c, for the reads:
+
+- `/proc`, `/dev` and the parts of `/run` that a run needs, name lookup among them, are on the list by narrow names, and `/tmp` never is.
+- Git works with the user settings it can still read.
+- Whole gate runs pass before the list is switched on; when they cannot, the fallback above is taken.
+
+With step 5c, for the containers:
+
+- Only the launcher registers a run with `teamd`, and a registration from inside an agent is refused.
+- A run's placement and its stack go at the run's end.
+- Each bind is checked against the agent's own limits.
+- The fork's prompt for its test agent names the verb in place of Docker.
+
+At step 8a, a drill for each deny rule and each thing the command guard refuses, which shows the kernel refusing the same act.
+
+### What the limits leave
+
+These are known gaps of the design, beside those of [What the kernel cannot hold](#what-the-kernel-cannot-hold):
+
+- The gate's runs of one project share a repository, so the limits part a run from the rest of the machine and not its branch and objects from another run's.
+- The network stays open, so what listens on the machine keeps itself by its own password.
+
+Nothing of this design has run yet, and these were not measured or checked:
+
+- whether an agent commits by itself beside the daemon's own commit; the four directories allow for both;
+- how often a gate run needs a container;
+- the size of the fork's change;
+- which built-in tools Claude Code offers a run the gate starts;
+- what each machine's gate config already sets for its agents, which the launcher's plan reads first;
+- how the launcher learns a run's evidence folder, since its command line has no argument for it.
 
 ## Effects and failure
 
@@ -527,6 +655,8 @@ Five kinds of process make up the running team:
 On `SIGTERM`, `SIGINT` or an idle exit it tells its service manager it is stopping and drains: it begins no effect and waits until those begun are settled, at most 240 seconds, while it goes on serving its socket, the doors' stream and answers, appends and reads, and runs no heartbeat.
 A second signal ends the drain at once, and so do the 240 seconds; an effect still unsettled then has its handler cut and keeps its claim, which the reconciler settles failed as interrupted, with its notice, at the next start or, on a machine that does not hold the lease, after it takes it.
 Then it stops with a bound on each part: the socket goes, its loops have 30 seconds together and are then cut, the writer has 35, the lease watch and the connections 5 each, and the runtime's end 5, which with the drain stay under `team_platform::STOP_LIMIT`, 330 seconds.
+Each background job, work `teamd` starts by itself and not to answer a request, the stall guard's thread apart, is an entry of one list, `teamd`'s `background`, which starts it and says how it stops: awaited with the loops, cut at once, left to the runtime's end, or after the writer.
+The shipped program asks for every job but those its flags leave out, and an engine that a test starts inside itself for only those the test names ([ADR 2026-12-28-a-tests-engine-runs-no-background-job-the-test-does-not-name](adr/2026-12-28-a-tests-engine-runs-no-background-job-the-test-does-not-name.md)).
 `teamd`'s service gives its manager that limit as the stop limit of its `ServiceSpec`, systemd's `TimeoutStopSec=330` and launchd's `ExitTimeOut` 330, so neither kills a draining `teamd`; the door's sets none, and the watchdog's `TimeoutAbortSec=30` stays.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325); before that it has `teamd` post the release line in #assistant, in the thread that asked when there is one (`team post --assistant --release [--thread <id>]`), which is the one post a released lease lets through, and only from the machine that released it: the post is a door post with no claim, settle or call id ([ADR 0005](adr/0005-effects-are-claimed-and-settled.md#the-one-exception)), so it leaves no ledger line, which the ledger writer refuses once the lease is released, and its scan and its door are the post's own.
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
@@ -911,10 +1041,11 @@ No number of 17 digits or more, single underscores between digits allowed, is wr
 `tests/rust-tree-rules`, a step of `tests/run rust`, names each such line, with no exception; a test that needs such a number builds it as it runs.
 
 The same check reads the text of three crates' sources, tests apart, for what the graph cannot show.
-It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly.
+It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly or start a task or a thread other than on a runtime, a handle or a `JoinSet`, since a background job starts through its list ([The engine and its processes](#the-engine-and-its-processes)).
 `team-model` does no I/O, so any such call there fails.
 The check also counts, in the files under every crate's `tests/`, the lines that open an `impl` of `Platform`, `Vcs` or `Harness`, since a test scripts the port's fake instead ([The template](#the-template)).
-What the other two and those tests still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
+In the files under `crates/teamd/tests/`, those of `crates/teamd/tests/home/` apart, it counts the lines that hold `CARGO_BIN_EXE_teamd`, `serve_on` or `struct Home`, since a test starts the engine from the test home there, with either of its two starts.
+What `team-core`, `teamd` and those tests still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
 A file with more lines than its count fails, and so does one with fewer until the list says so, so a count goes down as the calls leave.
 A new line of the list is a ticket's to name, as a new crate is.
 A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
@@ -929,6 +1060,7 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([the ADR](adr/2026-12-15-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
 The three release binaries bash runs are the exception: a linked worktree whose sources, toolchain and build settings are those of a stored build of the primary checkout's takes a copy of that build from a store on the machine, keyed by their content (`bin/lib/teamd.sh`, [the ADR](adr/2026-12-26-a-worktree-takes-the-primary-checkouts-build-of-the-same-sources.md)).
 Each binary holds its code directory in one slot of fixed size (`CODE_DIR_SLOT`, `crates/team-api/src/paths.rs`), so the copy is made to serve the worktree by writing the worktree's path there.
+Where the store has no such build, a bats run in a linked worktree builds with the profile `bats`, release unoptimised: `target/bats` holds cargo's output, from which the run puts `teamd`, `team` and `door-discord` in `target/release`, so a program's speed is measured there only after `teamd_build`.
 Where there is a systemd user manager, sccache's server runs in a user unit of its own in `agent-team.slice`, so that it is not in the session that first compiled, unless another server already holds the port or the unit does not come up; `bin/lib/sccache-server.sh` starts it, and `sops/resources.md` says how many compiles it runs at once.
 The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
 
@@ -961,7 +1093,7 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
-| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names, `teamd`'s direct file calls and the impls of `Platform`, `Vcs` and `Harness` under a crate's `tests/` to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
+| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names, `teamd`'s direct file calls and its starts of a task or a thread other than on a runtime, a handle or a `JoinSet`, the impls of `Platform`, `Vcs` and `Harness` under a crate's `tests/`, and the homes and engine starts of `teamd`'s test files to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Built at step 5a, in CI |
 | The doc's tables | `team check`: the Writers the contract allows and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
@@ -1046,13 +1178,13 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, the doc's bats file is deleted in favour of `team check`'s rules, and the port map holds no script row of step 5a | T768 |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
-| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
+| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch, and the gate's launcher in Rust, with its read list, its closed sockets and its containers ([The gate's agents](#the-gates-agents)) | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, the port map holds no script row of step 5c, and on Linux the gate's settings start the Rust launcher, with the one in Python retired there | - |
 | 5d | Merge and close in the engine: the merge gates and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
 | 5e | The manual holds judgment only: an engine check with a registry id for each mechanical rule of the coordinator's manual, the tier table for `teamd`'s own actions, the content scan as `team-guard`'s check of `teamd`'s outbound commands, judgment sessions woken by attention items | 5d | Every row of T662's inventory a script can decide has a registry id whose home is an engine check, `team check` finds each cited in the manual, and the port map holds no script row of steps 5a to 5e | - |
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5b, 5c | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
 | 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
 | 7b | Phase 3: `team handoff` and `team resume` in Rust, which call the stow step 5c's launch moves; then the drills on both machines | 5c, 7a | A handoff and a steal drill pass on the two machines, run again after the Rust handoff and resume | - |
-| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then on Linux the text guards turned off and the deny rules deleted ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | 5e, 7a, 7b | On Linux no session runs `bin/hooks/command-guard` or reads a command through `bin/lib/command_text.py`, once all six hold: **1** no session reaches a broker's socket, which step 8's confinement closes; **2** `teamd` takes a caller's session from its cgroup and gives a caller it cannot place no verbs, as step 5c builds, and no session's write set reaches the cgroup file system; **3** every role has a write set, the builder's and the gate's agents' too; **4** every role has a read set; **5** the kernel holds a session's signals, with step 5c's `process_stop` verb or one confinement for the whole session; **6** the verbs of steps 5c and 5d that [What the kernel cannot hold](#what-the-kernel-cannot-hold) names are in use and no session holds a GitHub login. macOS keeps its guards until how its workers are confined, [Open](#open)'s, is decided | - |
+| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then on Linux the text guards turned off and the deny rules deleted ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | 5e, 7a, 7b | On Linux no session runs `bin/hooks/command-guard` or reads a command through `bin/lib/command_text.py`, once all six hold: **1** no session reaches a broker's socket, which step 8's confinement closes; **2** `teamd` takes a caller's session from its cgroup and gives a caller it cannot place no verbs, as step 5c builds, and no session's write set reaches the cgroup file system; **3** every role has a write set, the builder's and the gate's agents' too; **4** every role has a read set, the gate's agents' too; **5** the kernel holds a session's signals, with step 5c's `process_stop` verb or one confinement for the whole session; **6** the verbs of steps 5c and 5d that [What the kernel cannot hold](#what-the-kernel-cannot-hold) names are in use and no session holds a GitHub login. The gate's command guard and deny rules go in the same step, on Linux, each once a drill shows the kernel refusing what it guarded. macOS keeps its guards until how its workers are confined, [Open](#open)'s, is decided | - |
 | 8b | A fresh machine's setup, one binary once the bash is gone | 6, 8a | `bin/` holds no script a fresh Linux machine needs | - |
 
 <!-- /data: steps -->
@@ -1124,7 +1256,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A merge is refused while the PR's body carries an agent attribution line, the lines no commit message may carry | Kept: T916, in `bin/team-merge` through `ATTRIBUTION_RE`, tested by `tests/team-merge.bats` |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by an old merge word on a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
-| 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-review-due`) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats` |
+| 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-audit-due`, `queue-review-due` and the findings of the queue answer that are not Daniel's) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats`, and T1113's `queue-audit-due`, made and passed on the same way just before it, tested by `tests/team-queue-audit.bats` |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5b | A memory review is due for a project by its memories' dates and ends and its waiting rules, as an attention item | Kept: T1011's `team memory due` and `memory-due` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
@@ -1147,14 +1279,17 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | `teamd` takes a caller's session from its process's cgroup, and a caller it cannot place has no verbs; Daniel's own shell, the coordinator, the assistant and the team's services and timers are placed by name first | New: T779 |
 | 5c | `launch` refuses a worktree handed on from another session that holds uncommitted changes, since a planner's and a reviewer's shell can change the code there | New: T779 |
 | 5c | `process_stop` stops a process by its id or its listening port, only one in the caller's own cgroup and never the harness's own, through a pidfd; it exists before the kernel refuses signals between Bash calls | New: T779 |
-| 5c | `stack` is a session's only way to a container: `teamd` checks the config Docker would run, rendered into its own directory, so that each bind, build context, env file and secret file resolves inside the worktree and no service is privileged, takes a device, joins a namespace of the host or mounts a socket; `once` starts a one-off server the project declares | Ported with a check: T779 |
+| 5c | `stack` is the only way to a container for a session and for a gate agent: `teamd` checks the config Docker would run, rendered into its own directory, so that each bind, build context, env file and secret file resolves inside the worktree and no service is privileged, takes a device, joins a namespace of the host or mounts a socket; `once` starts a one-off server the project declares | Ported with a check: T779 |
 | 5c | `ops_record` records a production toolkit's typed call before and after it runs, and a call that cannot be recorded is refused | Ported from `bin/hooks/ops-log`: T779 |
 | 5c | Each report copies the task directory's files into the records, so a session that empties its directory loses only what it never reported | New: T779 |
+| 5c | On Linux the gate's launcher is a Rust program behind the settings the first one had, and holds an agent and a project's command to their write set and read list, with every broker's socket closed | New: T1148 |
+| 5c | Only the gate's launcher registers a gate run with `teamd`: a registration from inside an agent is refused, and the run's placement and stack go at its end | New: T1148 |
 | 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
+| 5c | The slice's MemoryHigh is worked out with the slice's own files in /tmp that no process maps (its memory.stat's shmem less file_mapped, kept in each reading as memory.team_tmpfs) out of the other programs' memory, since the kernel counts them as the slice's use; the budget and admission still count them | Kept: T1190, in `bin/lib/reading.sh` and `bin/lib/capacity.jq`'s `level_limits`, tested by `tests/team-level.bats` and `tests/team-capacity.bats` |
 | 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
 | 5c | New work (a new task, the first launch of a role in a task but a reviewer's, a stowed task's resume) waits while the machine's 5-minute load average per core is at or above load_per_core (1.5), on Linux and macOS alike; work in flight, stacks, heavy runs and test runs never do; a load that cannot be read admits by memory and says so; and cores full for 60 minutes are an alert | Kept: T979 |
 | 5c | A worker's shell routes a call that starts with one of its project's test commands, the project's `test_commands` or without it the team's default list, a leading load of the stack's environment passed over, and names no self-admitting command, through the run admission; every other call runs unrouted, and the route refuses nothing of its own | Kept: T968, T1088 |
@@ -1163,7 +1298,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-quota`, `bin/team-capacity`, `bin/team-level`, `bin/lib/capacity.jq`, `bin/team-stack`, `bin/team-janitor` and `bin/lib/nightly-suite`'s window and night key, tested by each script's bats file |
 | 5c | While the week's usage is out, each open task with unfinished work holds a paused of cause limit, logged by the heartbeat and ended once the week is back; the account's own usage reading is trusted over a session's status line | Kept: T981 |
 | 5c | No worker session is launched while the week's usage is at or over quota_reserve (95%) before its reset, the load check and ops apart, and stacks and heavy runs are not held; the refusal is a paused of cause limit with its role, named again once the launch would be admitted | Kept: T981 |
-| 5c | A new task is admitted by a kind of session its path sets: a topic as a topic session; `optimize`, `research`, `retro`, `architecture` and `memory-review` as a planner, a `research` task opened for an ops session too, since its path does not tell the two apart; a feature as a builder, since one soon follows its planner; and any other path as a builder | Kept: T1114, in `bin/team-open`'s room check, tested by `tests/team-open.bats` |
+| 5c | A new task is admitted by a kind of session its path sets: a topic as a topic session; `optimize`, `research`, `retro`, `architecture`, `memory-review` and `queue-audit` as a planner, a `research` task opened for an ops session too, since its path does not tell the two apart; a feature as a builder, since one soon follows its planner; and any other path as a builder | Kept: T1114, in `bin/team-open`'s room check, tested by `tests/team-open.bats` |
 | 5c | A fill relaunches a ticket's builder launched on this machine before its present boot and not running since, its work left in its worktree, and one that ended with no boot since is named for recovery | Kept, in `bin/team-next`, tested by `tests/team-next-tickets.bats` |
 | 5c | A stow of a task that is stowed and waits to resume with no launch but an ops one since that stow, names its roles that nothing ended since, from any machine, and one already stowed from this machine is stowed again only when its worktrees changed or it has unfinished work, as a builder a review brought back is | Kept, in `bin/lib/stow.sh`, tested by `tests/team-stow.bats` |
 | 5c | A handoff's and a level's stow wait for the `paused` `stowed` of each live worker of the tasks stowing, a topic's included, at most 10 minutes, and name each that did not answer | Kept, in `bin/team-stow --wait`, tested by `tests/team-stow.bats` |
@@ -1184,7 +1319,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check | Kept: T687's `bin/lib/review-app-repos` |
 | 5d, 8 | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
 | 5d | A PR's proofs are checked at its merge: each proof under `docs/proofs/` that it adds, changes or renames has its shape, its covered paths at the head and a holding audit bound to its blob at the head, and a split or reversed audit holds the merge | Kept: T895's `proof_check` in `bin/lib/team.sh` |
-| 5d | A PR merges by itself, on every project and path, once its gates pass: an approved plan unchanged since, every changed path inside that plan's scope and the PR from the task's branch, a passed review of the exact head, or of the head a clean catch-up of the base was made from, that counted no blocking, correctness, security or real-data finding, the required checks, the project's local checks and the reviewer App's, a holding audit of every proof the PR carries, and no stop of merges or hold of Daniel's | Kept: T1093, tested by `tests/merge-authority.bats`, `tests/team-merge-default.bats` and `tests/team-merge.bats` |
+| 5d | A PR merges by itself, on every project and path, once its gates pass: an approved plan unchanged since, every changed path inside that plan's scope, or confirmed by the review that stands for the head, and the PR from the task's branch, a passed review of the exact head, or of the head a clean catch-up of the base was made from, that counted no blocking, correctness, security or real-data finding, the required checks, the project's local checks and the reviewer App's, a holding audit of every proof the PR carries, and no stop of merges or hold of Daniel's | Kept: T1093 and T1184, tested by `tests/merge-authority.bats`, `tests/team-merge-default.bats` and `tests/team-merge.bats` |
 | 5d | A coordinator's plan approval is refused when its scope holds a path that Daniel's latest approval of the task does not cover | Kept: T1093, tested by `tests/team-log.bats` |
 | 5d | On the team's own project a revert of a merge no word of Daniel's named, within 7 days of it, stops the project's merges until Daniel gives them back | Kept: T938, tested by `tests/team-merge-default.bats` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
@@ -1223,6 +1358,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
 | 8 | One command starts a headless turn under each role's rendered permissions but the worker's, running no hook of the checkout, and fails on any permission-rule warning Claude Code gives at start | Kept: T732's `team-load-check --startup` |
 | 8a | A grant's secret reach is part of the launch's confinement, and render-config writes toolkits from their manifests | T764 ticket 06 |
+| 8a | On Linux the gate's command guard and each of its deny rules go only after a drill shows the kernel refusing what it guarded | New: T1148 |
 
 A proposal (H280):
 A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
@@ -1270,6 +1406,14 @@ Each choice still open, with the step that needs it and who decides:
 | Whether a harness can run on the Claude subscription | after 5c | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps, a shortlist they give before step 6 is planned | 6 | Daniel |
 | How the ledger is split by time, or read without a whole scan, at its growth of about 6 MB a month | after 4 | Daniel |
+| Whether `confine.py` holds a whole gate agent's writes, or the gate's launcher is built with step 5c instead | before 5c | The first stage's trial |
+| Which environment variables the gate's launcher passes on, and which part of that comes in the first stage | before 5c | The launcher's task |
+| What the gate's launcher does with an agent or a version probe started where no run is, beyond giving it no run's place to write | before 5c | The launcher's task |
+| How the gate's fork tells a refusal of `gate-launch-command` from a failure of the command itself | before 5c | The launcher's task |
+| Which launcher a Mac's gate runs, if any, before step 5c and between steps 5c and 8 | before 5c | The launcher's task |
+| Whether the gate's own Claude login lasts, or a token of one year takes its place | before 5c | The trial over weeks |
+| Whether a gate run works with the named read list, or with the wider one that is its fallback | 5c | Whole gate runs under it |
+| How and when the command guard and the deny rules are retired, for the gate and the team's sessions together | 8a | Daniel, on step 8a's design |
 
 ## The port map
 
@@ -1406,7 +1550,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5c | How the adapter puts a session's shell in its confinement |
 | `bin/lib/confine-shell` | `harness-claude-code` | `harness`, `platform` | 5c | |
 | `bin/lib/confine-writes` | `team-model`, `team-platform-linux` | `platform` | 5c | Config: each role's write set |
-| `bin/lib/confine.py` | `team-platform-linux`; its macOS (Seatbelt) half the macOS adapter, at step 8 | `platform` | 5c | Landlock on Linux: removes, and writes for a write set; on macOS the same write sets as a Seatbelt profile, behind each Mac's own switch |
+| `bin/lib/confine.py` | `team-platform-linux`; its macOS (Seatbelt) half the macOS adapter, at step 8 | `platform` | 5c | Landlock on Linux: removes, and writes for a write set; on macOS the same write sets as a Seatbelt profile, behind each Mac's own switch; on Linux the gate's first launcher is to run on it until step 5c |
 | `bin/lib/content-patterns.json` | `team-guard` | `none` | 5e | Config: the secret patterns, in a dialect grep and Rust's `regex` share |
 | `bin/lib/content-scan` | `team-guard` | `none` | 5e | The outbound content check the posting commands run |
 | `bin/lib/content-scan.sh` | `team-guard` | `none` | 5e | Its checks, which the reply hook shares |
@@ -1421,10 +1565,10 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/drills.json` | `team-model` | `none` | 5b | Config: the drill registry |
 | `bin/lib/error-view.sh` | `team-cli` | `api` | 5b | |
 | `bin/lib/fence_rules.py` | `retires` | `none` | 8 | On Linux, where each of `teamd`'s verbs is to read the lease itself; macOS keeps it until its confinement is decided. The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
-| `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
-| `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
+| `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings; on Linux its deny rules on commands and paths and its guard hook are to go at step 8a, and its denied whole tools stay |
+| `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | It reads and sets OpenCode's entry of `agent_path_override`, the setting that is to name the gate's launcher |
 | `bin/lib/gate-models.json` | `stays` | `none` | - | Config: the agent and models the gate runs on |
-| `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
+| `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read, on Linux to be cut at step 8a to what the limits cannot hold |
 | `bin/lib/git-tmp-objects` | `team-cli` | `vcs` | 8 | A write-confined session's git read that makes objects, its new objects in a temporary object directory |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5d | |
 | `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 5d | |
@@ -1445,7 +1589,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table, its paths included (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/op-ask` | `stays` | `none` | - | Asks `team-op-approve`, for the toolkits' servers, which stay in JavaScript, and for `team-secrets` |
-| `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
+| `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper, which the gate's launcher is to start |
 | `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone, and the list of the tools a gate agent may call (`tools.js`), every other name refused |
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call, and that its tool list has a row for each tool that OpenCode offers the model |
 | `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
@@ -1474,8 +1618,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does; held merge locks are found by one look at the processes, however many lock files there are, which step 5d keeps |
-| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, and keeps the store linked worktrees take a build from; goes with the bash |
-| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, and `session_cache_dir`, the name of the folder of its sessions' tool caches, are ported with their callers, `bin/lib/confine-session` the first, at 5c |
+| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included, with the profile the test helpers name for their own runs, and keeps the store linked worktrees take a build from; goes with the bash |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, and `session_cache_dir`, the name of the folder of its sessions' tool caches, are ported with their callers, `bin/lib/confine-session` the first, at 5c, and `session_tool_env`, the settings' env that keeps the tools' caches there, with the launchers that call it |
 | `bin/lib/test-names.jq` | `team-platform` | `none` | 5d | Whether a test command runs a whole test file or more, by the data of `test-names.json`, for `team-heavy test` |
 | `bin/lib/test-names.json` | `team-platform` | `none` | 5d | Config: a row per test runner of how its command names tests |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |
@@ -1680,7 +1824,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings, the reviewer's and planner's files holding `promptCacheTtl` `"5m"` over the shared `"1h"`: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
-| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
+| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, the release profile, whose `overflow-checks` makes an overflow a panic, and the profile `bats`, which inherits it unoptimised for a worktree's bats runs |
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
 | `.config/nextest.toml` | the code | the workspace | `none` | - | The `report-all` profile, which `rust-macos.yml` selects so its run lists every failing test, where nextest's default profile stops at the first |
@@ -1922,10 +2066,21 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T1011 Q3 | A memory is re-read every 14 days, a bound on how long a stale one stays in force, with 30 days the fallback if the first reviews run late | - | [The machines](#the-machines) |
 | T1034 verdict | The doc takes of built code only what another part relies on, and names no task or done step that added a thing | - | [How it is kept](#how-it-is-kept) |
 | T1093 | A PR merges by itself once its gates pass, on every project and path, and no merge reads a merge word of Daniel's | T938 Q3, T955 Q3, and for the merge words H262 Q4, T764 Q7, T895 Q2, T938 Q1 and T1010 Q1 | [ADR 2026-12-27-a-pull-request-merges-once-its-gates-pass](adr/2026-12-27-a-pull-request-merges-once-its-gates-pass.md) |
+| T1184 | A file outside the approved scope merges with no ask when the review that stands for the head confirms that the change needs it | T1093, for the scope gate alone | [ADR 2026-12-29-a-reviewer-confirms-a-file-outside-the-scope](adr/2026-12-29-a-reviewer-confirms-a-file-outside-the-scope.md) |
 | T1043 Q5 | Daniel's preferences are one record in the team home, a section per topic, each entry marked with the projects it covers | - | [ADR 2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes](adr/2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes.md) |
 | T1043 Q6 | An agent proposes a preference with the words of Daniel's it rests on, and it goes in or changes only on their yes | - | [ADR 2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes](adr/2026-12-25-daniels-preferences-are-one-record-entered-only-on-their-yes.md) |
+| T1113 Q1 | A queue audit comes due each week, after the allowance's reset | - | [The machines](#the-machines) |
+| T1113 Q2 | Each queue audit reads every item in full, none skipped as unchanged, with no limit on its cost, which the audit's ask and closing post give | - | [The machines](#the-machines) |
 | T1125 Q1 | The notes look drops a note by itself only within stated limits, never a fault a user would hit, a false statement in a doc or a test that misses its fault, and Daniel sees each drop and can call it back | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
 | T1125 Q2 | A notes look reads every waiting note, and tells the number of notes and the cost | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
 | T1125 Q3 | A search of the whole code starts by itself as far as a plan, at most one a look, and Daniel approves the plan before anything is fixed | - | [ADR 2026-12-27-plain-notes-wait-for-one-weekly-sorting](adr/2026-12-27-plain-notes-wait-for-one-weekly-sorting.md) |
+| T1148 Q1 | A launcher of the team's, named by the gate's `agent_path_override`, puts the kernel limits on a gate agent and refuses to start it without them | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q2 | A project's commands that the gate runs itself go through the same launcher, by one setting of the fork's read from the machine's gate config alone | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q3 | A gate run writes its own places alone, and in the gate's repository the four directories a commit writes | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q4 | The gate's Claude has a folder and a browser login of its own, and `~/.claude` is closed to it | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q5 | A gate agent reads a named list alone, and gets no GitHub login | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q6 | Docker's and every other broker's socket is closed to a gate agent, a container comes through `teamd`'s `stack` verb, and the network stays open | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q7 | On Linux the gate's instructions, cut, and a list of tools stay, and its command guard and deny rules go once a drill shows the kernel refusing what each guarded | - | [The gate's agents](#the-gates-agents) |
+| T1148 Q8 | The gate's limits start with the writes on `confine.py`, step 5c brings the rest in Rust, and the text guards stay until step 8a | - | [The gate's agents](#the-gates-agents) |
 
 <!-- /data: decisions -->

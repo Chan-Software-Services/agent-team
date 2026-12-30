@@ -1,11 +1,11 @@
 #![allow(dead_code, reason = "each test file uses its own part of this module")]
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use team_model::lease::Lease;
+use team_model::lease::{LOCK, Lease, PROBE, Probe};
 use team_platform::paths::Environment;
 use tempfile::TempDir;
 
@@ -35,6 +35,27 @@ pub fn runtime_dir(home: &Path) -> PathBuf {
         search_path: None,
     }
     .runtime_dir()
+}
+
+pub fn lock_lease(state: &Path) -> File {
+    fs::create_dir_all(state).expect("the state directory");
+    let lease_lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(state.join(LOCK))
+        .expect("the lease's lock opens");
+    lease_lock.lock().expect("the lease's lock");
+    lease_lock
+}
+
+pub fn write_probe(state: &Path, probe: &Probe) {
+    let _lease_lock = lock_lease(state);
+    fs::write(
+        state.join(PROBE),
+        serde_json::to_vec(probe).expect("the probe's bytes"),
+    )
+    .expect("the probe");
 }
 
 pub fn write_registry(records: &Path, projects: &[(&str, &str)]) {

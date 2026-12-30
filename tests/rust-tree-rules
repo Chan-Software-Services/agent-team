@@ -22,25 +22,35 @@
 #   clock    now of SystemTime, Instant, Timestamp or Zoned, TimeZone::system, SystemClock,
 #            .elapsed()
 #   names    discord, claude, github, opencode, systemd, launchd, macos or linux, in any case
+#   spawn    spawn or spawn_local as a whole word with no dot before it, JoinSet, thread::Builder
 # A word counts only when no letter, digit or underscore stands before it (a name of an outside
 # system, and a word that starts with a dot or ::, counts anywhere). team-core is held for every
-# kind, team-model for every kind but names, and teamd, which is the process, for files alone.
+# kind but spawn, team-model for every kind but names and spawn, and teamd, which is the process,
+# for files and spawn alone.
 # Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
 # the next ] in column 1 when a line of it in column 1 ends in [ (a table), to the next } in
 # column 1 when it opens a block, else to the line that its ; or {} ends. A line that starts or
 # ends inside a raw string closes no block or table.
 # It misses a module imported under another name, a macro that hides the call, a call through
 # another crate, a path that only a grouped import holds (use std::{os::fd::AsFd};), and a call of
-# a function imported by its own name (use std::fs::read;), counted at its use line alone. Nor does
-# it compare the list with the base's, so a raised count or a new line passes it. Where a test
-# item ends is read for the shapes above alone: code after a test-only call with a struct literal
-# in it (const CASES: Cases = Cases::new( ... Case { ... }, );) is not counted, and a plain string
-# of several lines with a } in column 1 ends a test module early. Those are review's to catch.
+# a function imported by its own name (use std::fs::read;), counted at its use line alone. Of spawn
+# it misses each start called on a runtime, a handle or a JoinSet (connections.spawn(job);), though
+# a line that names JoinSet is counted, and it leaves out spawn_blocking, whose caller waits for it.
+# Nor does it compare the list with the base's, so a raised count or a new line passes it. Where a
+# test item ends is read for the shapes above alone: code after a test-only call with a struct
+# literal in it (const CASES: Cases = Cases::new( ... Case { ... }, );) is not counted, and a plain
+# string of several lines with a } in column 1 ends a test module early. Those are review's to
+# catch.
 # Of "Ports and adapters", it counts as the kind stand-in, in each .rs file under a crate's tests/,
 # the lines that open an impl of Platform, Vcs or Harness, a port that has a fake to script instead:
 # impl, its generics if any, the port's name, a path before it or not, then for or the line's end.
 # It misses an impl that a macro writes, one of a port imported under another name, and one whose
 # generics or path break over lines, and it reads no test under src/. Those are review's to catch.
+# A test starts the engine from the test home of crates/teamd/tests/home/, so it counts as the kind
+# home, in each .rs file under crates/teamd/tests/ outside that directory, the lines that hold
+# CARGO_BIN_EXE_teamd, serve_on or struct Home, each as a whole word. It misses a layout under
+# another struct's name that finds the program some other way, and an engine started by a helper it
+# does not read. Those are review's to catch.
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with
@@ -129,6 +139,8 @@ counted_lines() {
       clock = start "((SystemTime|Instant|Timestamp|Zoned)::now([^A-Za-z0-9_]|$)|TimeZone::system|SystemClock)"
       clock = clock "|\\.elapsed\\(\\)"
       names = "discord|claude|github|opencode|systemd|launchd|macos|linux"
+      spawn = "(^|[^A-Za-z0-9_.])(spawn|spawn_local)([^A-Za-z0-9_]|$)"
+      spawn = spawn "|" start "(JoinSet([^A-Za-z0-9_]|$)|thread::Builder)"
     }
     function count(kind) { print FILENAME, kind, FNR }
     # Reads a line for raw strings, leaving in raw what closes the one still open after it, else "".
@@ -171,6 +183,7 @@ counted_lines() {
     skipping == "to its close" { if ($0 ~ closer) skipping = ""; next }
     /^#\[cfg\(test\)\]/ { skipping = "to its block"; next }
     $0 ~ files { count("files") }
+    daemon && $0 ~ spawn { count("spawn") }
     daemon { next }
     $0 ~ process { count("process") }
     $0 ~ env { count("env") }
@@ -217,6 +230,23 @@ if ((${#test_dirs[@]})); then
   ((${#tests[@]} == 0)) || counted+=$'\n'$(stand_ins "${tests[@]}") || die "could not read every test of $tree"
 fi
 
+# "<path> home <line>" for each line of the test files given that builds a home of its own or
+# starts the engine itself.
+own_homes() {
+  LC_ALL=C awk '
+    /(^|[^A-Za-z0-9_])(CARGO_BIN_EXE_teamd|serve_on|struct[[:space:]]+Home)([^A-Za-z0-9_]|$)/ {
+      print FILENAME, "home", FNR
+    }
+  ' "$@"
+}
+
+engine_tests=()
+for file in ${tests[@]+"${tests[@]}"}; do
+  [[ $file != crates/teamd/tests/* || $file == crates/teamd/tests/home/* ]] || engine_tests+=("$file")
+done
+((${#engine_tests[@]} == 0)) || counted+=$'\n'$(own_homes "${engine_tests[@]}") ||
+  die "could not read every test of $tree"
+
 # <a> sorts before <b> in the C locale.
 sorts_before() {
   local LC_ALL=C
@@ -240,7 +270,7 @@ if [[ -f $list ]]; then
     number=$((number + 1))
     ((!top)) || [[ $line != '#'* ]] || continue
     top=0
-    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|stand-in)\ (0|[1-9][0-9]*)$ ]]; then
+    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|spawn|stand-in|home)\ (0|[1-9][0-9]*)$ ]]; then
       broken+=("$list:$number: not \"<path> <kind> <count>\"")
       continue
     fi
@@ -267,6 +297,10 @@ while IFS= read -r key; do
   if ((found > may)); then
     case $kind in
       names) reason="the core names no outside system $cite" ;;
+      spawn)
+        reason="start a background job as an entry of the list in crates/teamd/src/background.rs $cite"
+        ;;
+      home) reason="start the engine from the test home of crates/teamd/tests/home/, which has both starts $cite" ;;
       stand-in)
         reason="a stand-in for ${ports[$key]}: script the port's fake instead, adding a switch to it if it lacks one $ports_cite"
         ;;

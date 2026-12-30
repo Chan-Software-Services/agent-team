@@ -203,6 +203,15 @@ def finding_numbers_problems:
 # How a review's guarded, a list, holds something other than guarded areas.
 def guarded_problems: .[] | select(IN(guarded_areas[]) | not) | "\(tojson): not a guarded area";
 
+# How a review's confirmed, a list, is not one of {path, reason}, each path named once and each
+# reason one line of text.
+def confirmed_problems:
+  (.[] | select((type == "object" and (keys == ["path", "reason"]) and (.path | type == "string" and . != "")) | not)
+    | "\(tojson): not {path, reason}"),
+  (.[] | objects | select(keys == ["path", "reason"] and (.reason | type == "string" and test("\\S") and (test("[\n\r]") | not) | not))
+    | "\(.path | tojson): its reason is not one line of text"),
+  (group_by(.path?)[] | select(length > 1 and (.[0].path? | type) == "string") | "\(.[0].path | tojson): named \(length) times");
+
 # How a scope entry is not a clean repository path, a file or a directory ending in /; nothing for
 # one that is.
 def path_problem:
@@ -1533,13 +1542,35 @@ def pr_project($url):
 # it, any other that path only.
 def in_scope($scope): . as $path | any($scope[]; . as $entry | if endswith("/") then $path | startswith($entry) else $path == $entry end);
 
-# Why the changed paths (the input, pr_file_reasons' PR_CHANGED: {path} and, for a rename's old
-# path, {path, renamed}) are not within the approved plan's scope $scope, one string per path
-# outside (in_scope), none when $scope is null.
-def scope_reasons($scope):
-  def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
-  select($scope != null) | .[] | select(.path | in_scope($scope) | not)
-  | "\(name) is outside the approved plan's scope: \($scope | join(", "))";
+# The changed paths (the input, pr_file_reasons' PR_CHANGED: {path} and, for a rename's old path,
+# {path, renamed}) outside the approved plan's scope $scope (in_scope), none when $scope is null.
+def outside_scope($scope): select($scope != null) | .[] | select(.path | in_scope($scope) | not);
+
+# A path as a message names it: as it is, or as a JSON string when it holds a control character.
+def shown_path: if test("[[:cntrl:]]") then tojson else . end;
+
+# Why the changed paths (the input, as outside_scope reads them) are not within the approved plan's
+# scope $scope: one string however many paths, naming the first 30, or nothing when each path
+# outside is one $confirmed names, the confirmed_paths of the head, or $scope is null.
+def scope_reasons($scope; $confirmed):
+  (reduce $confirmed[] as $c ({}; .[$c.path] = true)) as $needed
+  | [outside_scope($scope) | select($needed[.path] | not)] as $out
+  | ($out | length) as $n
+  | "outside the approved plan's scope (\($scope // [] | join(", "))), and the review that stands for the head does not confirm that the change needs" as $why
+  | "Have the builder take the change out, or put it to Daniel as a plan ask" as $ways
+  | if $n == 0 then empty
+    elif $n == 1 then $out[0]
+      | "\(.path | shown_path)\(if .renamed then ", renamed to \(.renamed | shown_path)," else "" end) is \($why) it. \($ways)"
+    else "\($n) changed paths are \($why) them: \($out[:30]
+        | map("\(.path | shown_path)\(if .renamed then " (renamed to \(.renamed | shown_path))" else "" end)") | join(", ")
+        )\(if $n > 30 then " and \($n - 30) more" else "" end). \($ways)"
+    end;
+
+# The changed paths (the input, as outside_scope reads them) outside the scope $scope that
+# $confirmed, the confirmed_paths of the head, names, each once, as {path, reason} in its order.
+def confirmed_outside($scope; $confirmed):
+  (reduce outside_scope($scope) as $c ({}; .[$c.path] = true)) as $out
+  | [$confirmed[] | select($out[.path])];
 
 # How the scope $scope (scope.txt's lines, or null for none) goes past the one Daniel approved, over
 # the task's events: {ts, paths}, ts their latest approval's (a voided one is not theirs) and paths
@@ -1555,13 +1586,12 @@ def scope_past_daniels($scope):
       | [$scope // [] | .[] | select(in_scope($approved) | not)]
       | if . == [] and $scope != null then null else {$ts, paths: .} end end;
 
-# The project the review at index $i of the task's events was made in, or null: the project of the
+# The launch of the reviewer who gave the review at index $i of the task's events, or null: the
 # launch of the session of its reviewer's done, the one teamd logged from the verdict report the
 # review names (its report, that done's report_id), or for a review from before reports, the one
 # logged after it with no other review between, as a verdict was logged before reports (its review,
-# then its reviewer's done). Null for a review logged by hand, with no such done, or whose
-# reviewer's launch names no project.
-def review_project($i):
+# then its reviewer's done). Null for a review logged by hand, with no such done.
+def review_launch($i):
   . as $events
   | $events[$i].report as $report
   | (if $report != null then
@@ -1571,7 +1601,16 @@ def review_project($i):
      end // null) as $d
   | if $d == null or $events[$d].event != "done" then null
     else $events[$d].session as $session
-      | ([$events[:$d][] | select(.event == "launch" and .session == $session)] | last | .project?) // null end;
+      | [$events[:$d][] | select(.event == "launch" and .session == $session)] | last end;
+
+# The project the review at index $i of the task's events was made in, its review_launch's, or null
+# when it has none or that names no project.
+def review_project($i): review_launch($i) | .project? // null;
+
+# Whether the review at index $i of the task's events is a guard review: its review_launch's brief
+# is a guard-review-<k>. One resumed on a brief of its own is known as one only while that brief's
+# name still ends so, as brief-resume-guard-review-1 does.
+def guard_review($i): review_launch($i) | (.brief? // "") | test("(^|-)guard-review-[0-9]+$");
 
 # The indexes of the task's reviews made in $project, in ledger order: every review when $project
 # is "" or null, else each whose review_project is $project or null, so a review whose project is
@@ -1597,6 +1636,26 @@ def reviewed_head_by($head; match):
     back($head; $ups | length);
 def reviewed_head($head): reviewed_head_by($head; same_head(.[0]; .[1]));
 def exact_reviewed_head($head): reviewed_head_by($head; exact_head(.[0]; .[1]));
+
+# The task's events without its guard reviews, which neither confirm a path nor take a confirmation
+# away.
+def without_guard_reviews:
+  . as $events
+  | [range(length) | select(. as $i | $events[$i].event != "review" or ($events | guard_review($i) | not)) | $events[.]];
+
+# The head whose review confirms paths for $head: its reviewed_head with no guard review counted, so
+# for a caught-up head only a guard review was made of, the head it was made from.
+def confirming_head($head): without_guard_reviews | reviewed_head($head);
+
+# The paths outside the approved plan's scope that the review standing for $head confirms the change
+# needs, as its confirmed list, {path, reason} each: the latest review of the confirming_head that
+# is no guard review, while it is a pass. None from a review with no such list, one logged before
+# reviews confirmed paths among them.
+def confirmed_paths($head):
+  without_guard_reviews
+  | reviewed_head($head) as $reviewed
+  | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last)
+  | if .verdict? == "pass" then .confirmed // [] else [] end;
 
 # A base's rules, from GitHub's answers for it: the branch's JSON as input (branches/<base>, whose
 # protection is classic protection, on unless it says enabled false), $rules the pages of

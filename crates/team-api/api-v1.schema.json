@@ -1690,6 +1690,13 @@
           },
           "default": []
         },
+        "confirmed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Confirmed"
+          },
+          "default": []
+        },
         "memory": {
           "type": [
             "string",
@@ -1703,7 +1710,7 @@
         "findings",
         "guarded"
       ],
-      "description": "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists."
+      "description": "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists. confirmed holds each path of the brief's Files outside the approved scope that the approved change needs, with the reason in one line."
     },
     "ReviewWord": {
       "type": "string",
@@ -1711,6 +1718,23 @@
         "pass",
         "findings"
       ]
+    },
+    "Confirmed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "description": "A changed path outside the approved scope that the approved change needs, and why, in one line."
     },
     "Gate": {
       "type": "object",
@@ -4474,6 +4498,13 @@
             "$ref": "#/$defs/QueueRoot"
           },
           "default": []
+        },
+        "audits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAudit"
+          },
+          "default": []
         }
       },
       "required": [
@@ -4518,6 +4549,12 @@
         "proposed": {
           "type": "string",
           "default": ""
+        },
+        "moved": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "priority": {
           "type": "number"
@@ -4857,6 +4894,35 @@
       "required": [
         "target",
         "proposals"
+      ]
+    },
+    "QueueAudit": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "opened",
+        "stage",
+        "done"
       ]
     },
     "QueueProposeRequest": {

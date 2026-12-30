@@ -1364,11 +1364,14 @@ pairs() {
     --args "$@"
 }
 
-@test "confine-writes: the checkout's file holds each role's rows, each block under its comment, and topic has no worktree, git, stack or cache row" {
+@test "confine-writes: the checkout's file holds each role's rows, each block under its comment, and topic has no worktree, git or stack row, and sets no path outside its tmp" {
   local rows
   rows=$(grep -v '^#' "$ROLE_FILE" | grep .)
   assert_equal "$rows" 'topic,planner,reviewer dir @SCRATCH@
 topic,planner,reviewer dir @SESSION_TMP@
+topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
+topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
+topic env PUPPETEER_TMP_DIR @SESSION_TMP@
 topic,planner,reviewer dir @JOB_TMP@
 topic,planner,reviewer file /dev/null
 topic,planner,reviewer tree /proc
@@ -1389,6 +1392,9 @@ planner,reviewer env GOMODCACHE @SESSION_CACHE@/go-mod
 planner,reviewer env CARGO_HOME @SESSION_CACHE@/cargo
 planner,reviewer env PIP_CACHE_DIR @SESSION_CACHE@/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
+planner,reviewer env NODE_COMPILE_CACHE @SESSION_CACHE@/node-compile-cache
+planner,reviewer env PWTEST_CACHE_DIR @SESSION_CACHE@/playwright-transform
+planner,reviewer env PUPPETEER_TMP_DIR @SESSION_CACHE@
 planner,reviewer env RUSTC_WRAPPER
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
 planner,reviewer env DO_NOT_TRACK 1
@@ -1397,7 +1403,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   # Each row is in a block whose first line is a comment saying why.
   run -0 awk '/^#/ { said = 1; next } /^$/ { said = 0; next } !said { print "no comment above: " $0 }' "$ROLE_FILE"
   assert_equal "$output" ""
-  run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|agent-team/ || $2 == "env")' "$ROLE_FILE"
+  run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|agent-team/ || ($2 == "env" && $4 !~ /^@SESSION_TMP@/))' "$ROLE_FILE"
   assert_equal "$output" ""
   # No role writes in the shared git directory, whose rows went with their placeholders.
   run -1 grep -c 'GIT_COMMON\|FETCH_HEAD' "$ROLE_FILE"
@@ -1419,8 +1425,9 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
     file "$HOME/.local/state/agent-team/heavy.lock" dir "$cache")"
   assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg c "$cache" --arg h "$HOME" '{XDG_CACHE_HOME: $c,
     npm_config_cache: "\($c)/npm", npm_config_store_dir: "\($c)/pnpm-store", GOMODCACHE: "\($c)/go-mod",
-    CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv", RUSTC_WRAPPER: "",
-    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", DO_NOT_TRACK: "1",PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv",
+    NODE_COMPILE_CACHE: "\($c)/node-compile-cache", PWTEST_CACHE_DIR: "\($c)/playwright-transform", PUPPETEER_TMP_DIR: $c, RUSTC_WRAPPER: "",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
@@ -1448,7 +1455,8 @@ $SFILE"
   role_write topic --task-dir "$OTHER1"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes, .env]' "$SFILE")" "[\"topic\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
-    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),{}]"
+    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-topic" dir "$TEAM_HOME/tasks/$TASK/ui"),$(jq -cn --arg t "$STMP" '{NODE_COMPILE_CACHE: "\($t)/node-compile-cache",
+    PWTEST_CACHE_DIR: "\($t)/playwright-transform", PUPPETEER_TMP_DIR: $t}')]"
   # A topic's session tmp is made, and no folder for caches, since no row of its names
   # @SESSION_CACHE@.
   [[ -d $STMP && ! -e $HOME/.cache/agent-team/sessions ]]
@@ -1460,7 +1468,7 @@ $SFILE"
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock" \
     dir "$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}")]"
-  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 12
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 15
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
   session_dir
@@ -1668,7 +1676,7 @@ await import(pathToFileURL('$SERVER').href);"
 
 @test "confine-session write --role: each tool cache of a planner and a reviewer is in a folder of its own session's on disk, and the owner's caches and another session's folder are refused" {
   needs_writes
-  local role program own other path names='XDG_CACHE_HOME npm_config_cache npm_config_store_dir GOMODCACHE CARGO_HOME PIP_CACHE_DIR UV_CACHE_DIR'
+  local role program own other path names='XDG_CACHE_HOME npm_config_cache npm_config_store_dir GOMODCACHE CARGO_HOME PIP_CACHE_DIR UV_CACHE_DIR NODE_COMPILE_CACHE PWTEST_CACHE_DIR PUPPETEER_TMP_DIR'
   local caches=$HOME/.cache/agent-team/sessions
   role_box
   mkdir -p "$HOME/.cargo/registry" "$HOME/.cache/sccache"
@@ -1681,7 +1689,7 @@ await import(pathToFileURL('$SERVER').href);"
     run --separate-stderr env -C "$WT" "$program" "for name in $names; do
       mkdir -p \"\${!name}\" && touch \"\${!name}/made\" && echo \"\${!name}\"; done"
     assert_equal "$status: $stderr" "0: "
-    assert_equal "$output" "$(printf '%s\n' "$own" "$own"/{npm,pnpm-store,go-mod,cargo,pip,uv})"
+    assert_equal "$output" "$(printf '%s\n' "$own" "$own"/{npm,pnpm-store,go-mod,cargo,pip,uv,node-compile-cache,playwright-transform} "$own")"
     [[ -e $own/cargo/made && ! -e $STMP/cache ]]
     assert_equal "$(stat -c %a "$own" "$caches/$TASK" "$caches" | tr '\n' ' ')" "700 700 700 "
   done

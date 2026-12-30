@@ -128,6 +128,16 @@ pub enum Stage {
     Closed,
 }
 
+impl Stage {
+    pub fn name(self) -> &'static str {
+        match self {
+            Stage::Open => "open",
+            Stage::WaitsOnDaniel => "waits-on-daniel",
+            Stage::Closed => "closed",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     pub task: TaskId,

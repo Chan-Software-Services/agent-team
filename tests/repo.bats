@@ -875,6 +875,22 @@ help_breaks() {
     echo "$1 --help opens with another line than its header's"
 }
 
+# command-guard knows a team script by its name, one starting team- or one LAUNCHERS names, so a
+# launcher left out of that list is judged as no team script.
+@test "every bin/claude-* script is named in command_rules.py's LAUNCHERS" {
+  local scripts
+  scripts=("$REPO_ROOT"/bin/claude-*)
+  [[ -f ${scripts[0]} ]]
+  run -0 python3 -I -B -c 'import os, sys
+sys.path.insert(0, sys.argv[1])
+import command_rules
+for script in sys.argv[2:]:
+    if os.path.basename(script) not in command_rules.LAUNCHERS:
+        print(os.path.basename(script) + " is not named in LAUNCHERS of bin/lib/command_rules.py")' \
+    "$REPO_ROOT/bin/lib" "${scripts[@]}"
+  assert_equal "$output" ""
+}
+
 @test "every executable in bin/ answers --help with its header and exit 0" {
   local script found=0
   while IFS= read -r script; do
@@ -3116,15 +3132,17 @@ YAML
 
 # The registry fixture is shaped like the team home's, whose required checks for agent-team are
 # the ones dev's protection requires: CI's job ids, each a check name on GitHub, but the jobs
-# another job waits for: the plan the shards split by (shard-plan), the shards themselves
-# (test-shards), future-clock and teamd, which test waits for.
+# another job waits for: shard-plan, which plans the shards and builds their programs, the shards
+# themselves (test-shards) and future-clock, which test waits for. No job has a name of its own,
+# which GitHub would show as the check's in place of the id.
 @test "CI's jobs but those another job waits for are exactly agent-team's required checks, and agent-team has no local checks" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team project agent-team
-  assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\nteamd\ntest-shards'
+  assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\ntest-shards'
   assert_equal "$(jq -c '[.required_checks, .local_checks]' <<<"$output")" \
     "[$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci" | grep -vxF -f <(ci_needed "$ci") | jq -R . | jq -cs .),[]]"
+  if sed '1,/^jobs:$/d' "$ci" | grep -nE '^    name:'; then echo "a job's name replaces its id as its check's" >&2; return 1; fi
 }
 
 # The jobs some job of the workflow <ci> needs, one per line, sorted: ci_needed <ci>
@@ -3133,8 +3151,9 @@ ci_needed() {
 }
 
 # A shard job is never a required check itself: the job of the required id waits for every shard,
-# for future-clock and for teamd, runs even when one failed, and passes only when all did.
-@test "each shard job is needed by the job its name begins with, beside future-clock and teamd, which always runs and passes only on their success" {
+# for future-clock and for shard-plan, runs even when one failed, and passes only when all did, so a
+# failed plan or build, which skips the shards, fails it.
+@test "each shard job is needed by the job its name begins with, beside future-clock and shard-plan, which always runs and passes only on their success" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id shards
   # Each job's block, from its "  <id>:" line to the next job's.
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
@@ -3144,12 +3163,12 @@ ci_needed() {
     job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
     job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
     job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/$SHARDS"' || { echo "$id-shards runs no shard" >&2; return 1; }
-    job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock, teamd\]" || { echo "$id does not need $id-shards, future-clock and teamd" >&2; return 1; }
+    job_block "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
     job_block "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
-    job_block "$id" | grep -qxF "          TEAMD_RESULT: \${{ needs.teamd.result }}" || { echo "$id reads no result of teamd" >&2; return 1; }
-    job_block "$id" | grep -qxF "        run: '[[ \$RESULT == success && \$CLOCK_RESULT == success && \$TEAMD_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
+    job_block "$id" | grep -qxF "          PLAN_RESULT: \${{ needs.shard-plan.result }}" || { echo "$id reads no result of shard-plan" >&2; return 1; }
+    job_block "$id" | grep -qxF "        run: '[[ \$PLAN_RESULT == success && \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
   done
 }
 
@@ -3168,7 +3187,7 @@ ci_needed() {
   plan=$(job_block shard-plan)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
   assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
-  grep -qxF '    needs: [shard-plan, teamd]' <<<"$block"
+  grep -qxF '    needs: shard-plan' <<<"$block"
   grep -qxF '      fail-fast: false' <<<"$block"
   grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}'
   grep -qxF '      SHARD: ${{ matrix.shard }}' <<<"$block"
@@ -3219,9 +3238,11 @@ ci_needed() {
 # Every shard splits by one timings file, which shard-plan writes from the merge queue's latest
 # successful CI run through the Actions API, else copies from the checkout, and which it alone may
 # read: its token reads the repository and its Actions runs, and no other job's token reads the
-# Actions API.
-@test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run that landed, and only shard-plan reads the Actions API" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards
+# Actions API. The job then compiles the change's own code, so of the steps that run that code
+# only the one that reads the timings is given the token, and the checkout leaves none in the
+# repository's git config.
+@test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run that landed, and only shard-plan's step that reads them is given a token for the Actions API" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards step
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   plan=$(job_block shard-plan | grep -v '^ *#')
   shards=$(job_block test-shards | grep -v '^ *#')
@@ -3229,8 +3250,16 @@ ci_needed() {
   assert_equal "$(sed -n '/^permissions:$/,/^[^ ]/p' "$ci" | sed '$d')" $'permissions:\n  contents: read'
   assert_equal "$(sed -n '/^    permissions:$/,/^    [^ ]/p' <<<"$plan" | sed '$d' | sed 's/ *#.*//')" $'    permissions:\n      contents: read\n      actions: read'
   grep -qx '    runs-on: ubuntu-24.04' <<<"$plan"
-  grep -qx '    timeout-minutes: 5' <<<"$plan"
-  grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$plan"
+  grep -qx '    timeout-minutes: 10' <<<"$plan"
+  # The token is named once in the job, in the env of the step that reads the timings, and not at
+  # all for the whole workflow; no step hands a later one a variable, and no YAML alias repeats it.
+  step=$(sed -n "/^      - name: Read the merge queue's latest successful run's timings\$/,/^        run: /p" <<<"$plan")
+  grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$step"
+  assert_equal "$(grep -ciE 'token|secrets|tojson' <<<"$plan")" 1
+  if sed '/^jobs:$/,$d' "$ci" | grep -v '^ *#' | grep -niE 'token|secrets'; then echo "the whole workflow is given a token" >&2; return 1; fi
+  if grep -nE 'GITHUB_(ENV|PATH)' <<<"$plan"; then echo "a step of shard-plan sets a later step's environment" >&2; return 1; fi
+  if grep -v '^ *#' "$ci" | grep -nE '(: |- |<<: *)[&*][A-Za-z]'; then echo "the workflow has a YAML anchor or alias" >&2; return 1; fi
+  assert_equal "$(grep -A3 'uses: actions/checkout@' <<<"$plan" | tail -n +2)" $'        with:\n          fetch-depth: 0\n          persist-credentials: false'
   # It writes the timings of the merge queue's latest successful run that landed, else warns and
   # copies the committed file, so it never fails the run, and uploads either as timings.
   grep -qF '::warning::' <<<"$plan"
@@ -3239,7 +3268,7 @@ ci_needed() {
   grep -qxF '          name: timings' <<<"$plan"
   grep -qxF '          path: timings/timings.tsv' <<<"$plan"
   # Every shard waits for it and downloads its timings over tests/timings.tsv before it runs.
-  grep -qx '    needs: \[shard-plan, teamd\]' <<<"$shards"
+  grep -qxF '    needs: shard-plan' <<<"$shards"
   grep -qx '      - uses: actions/download-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$shards"
   grep -qxF '          name: timings' <<<"$shards"
   grep -qxF '          path: ${{ runner.temp }}/timings' <<<"$shards"
@@ -3264,23 +3293,22 @@ ci_needed() {
   ids=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
   for id in $ids; do
     [[ $id != shard-plan ]] || continue
-    if job_block "$id" | grep -v '^ *#' | grep -nE 'permissions:|actions:|github\.token|GITHUB_TOKEN|GH_TOKEN|\bgh (run|api|workflow)\b'; then
+    if job_block "$id" | grep -v '^ *#' | grep -niE 'permissions:|actions:|token|secrets|tojson|\bgh (run|api|workflow)\b'; then
       echo "$id reads the Actions API or takes a permission" >&2
       return 1
     fi
   done
 }
 
-# The teamd, team and door-discord every bats job runs are built once per run, by the teamd job on
-# the pinned toolchain, and handed to each shard and to future-clock as an artifact they download,
-# make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD before they run bats, so
-# tests/helpers/common.bash builds nothing.
-@test "the teamd job builds teamd, team and door-discord once for every bats job, which runs them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
+# The teamd, team and door-discord that the shards and future-clock run are built once per run, by
+# shard-plan on the pinned toolchain once its plan is made, and handed to each of them as an
+# artifact they download, make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD
+# before they run bats, so tests/helpers/common.bash builds nothing in them.
+@test "shard-plan ends by building teamd, team and door-discord once for the shards and future-clock, which run them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job runs
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
-  block=$(job_block teamd)
-  grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
-  grep -qx '    timeout-minutes: [0-9]*' <<<"$block"
+  # The steps after the timings' upload, the last of the plan's own.
+  block=$(job_block shard-plan | sed '1,/^          retention-days: 30$/d')
   grep -qxF '          rustup toolchain install' <<<"$block"
   grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
@@ -3289,14 +3317,14 @@ ci_needed() {
     | diff - <(printf '            target/release/teamd\n            target/release/team\n            target/release/door-discord\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
-  # Every job that runs bats needs it, puts its binaries in the checkout's target/release/, where
-  # teamd service ensure finds them, and names them before the bats run.
+  # Every job that runs tests/run bats needs it, puts its binaries in the checkout's
+  # target/release/, where teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
     job=$(job_block "$id")
     # A job that only lists the files it would run (--list) runs none.
     runs=$(grep -v -e '--list' <<<"$job" || true)
     grep -q 'tests/run bats' <<<"$runs" || continue
-    grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
+    grep -qxE '    needs: (shard-plan|\[.*\bshard-plan\b.*\])' <<<"$job" || { echo "$id runs bats without needing shard-plan" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: target/release' <<<"$job"
     grep -qxF '          chmod +x target/release/teamd target/release/team target/release/door-discord' <<<"$job"
@@ -4614,10 +4642,14 @@ tests/repo.bats"
 # changed_checkout with a library, bin/lib/zzlib.sh, the library that sources it by a directive,
 # bin/lib/zzmid.sh, the script that sources that one beside itself, bin/team-zzgamma, the bats file
 # that sources zzlib.sh with ., and bin/team-zzdelta, which only names it; committed as the base.
-# Its shellcheck is a stub, version 9.9.9, which logs its arguments.
+# Its shellcheck is a stub, version 9.9.9, which logs its arguments. CI is set to true, so that each
+# run checks every script it picks, whatever an earlier one passed (tests/shellcheck-passes.bats
+# has the runs that reuse a pass).
 shellcheck_checkout() {
   local copy=$1
+  export CI=true
   changed_checkout "$copy"
+  link_shared tests-shellcheck-passes "$REPO_ROOT/tests/shellcheck-passes" "$copy/tests/shellcheck-passes"
   echo 'zzlib() { true; }' >"$copy/bin/lib/zzlib.sh"
   printf '%s\n' '# shellcheck source=bin/lib/zzlib.sh' 'source "$TEAM_LIB/zzlib.sh"' >"$copy/bin/lib/zzmid.sh"
   printf '%s\n' '#!/usr/bin/env bash' 'source "$(dirname "${BASH_SOURCE[0]}")/lib/zzmid.sh" "$@"' >"$copy/bin/team-zzgamma"
@@ -4847,7 +4879,7 @@ SH
   git -C "${copy:?}" switch -qc work
   git -C "${copy:?}" commit -qam 'change team-zzalpha'
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
-  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
+  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts\ picked,\ 0\ reused,\ 1\ checked$ ]]
   assert_equal "$(sed -n 2p <<<"$output")" "  bin/team-zzalpha"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/team-zzalpha"]'
@@ -4855,7 +4887,7 @@ SH
   git -C "${copy:?}" update-ref refs/remotes/origin/dev base
   echo 'exit 1' >>"$STUB_FIXTURES/shellcheck.sh"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
-  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ origin/dev:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
+  [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ origin/dev:\ 1\ of\ [1-9][0-9]+\ scripts\ picked,\ 0\ reused,\ 1\ checked$ ]]
 }
 
 # A changed library is checked where it is read: by each script that sources it, with source or .
@@ -6893,14 +6925,20 @@ LIMITS
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
 # the registry fixture or bats, and an expression that begins with at least 6 literal characters
 # and holds no |, so no alternation widens it past that beginning, and none is a name another
-# program makes: mktemp's default, systemd's, Claude Code's or pytest's. Says the first line it
-# refuses on stderr and fails: leftovers_hold <file>
+# program makes: mktemp's default, systemd's, Claude Code's, pytest's, Node's, a browser's or
+# Go's. The three lines sops/tmp.md argues for, a tool's own name each, are excepted as written.
+# Says the first line it refuses on stderr and fails: leftovers_hold <file>
 leftovers_hold() {
   local file=$1 names line maker expression name count=0
   names=$(sed -n 's/^\[\([a-z0-9-]*\)\]$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
   while IFS= read -r line; do
     [[ -n $line && $line != '#'* ]] || continue
     count=$((count + 1))
+    case $line in
+      'go go-build[0-9]+') continue ;;
+      'node-gyp node-gyp-tmp-[A-Za-z0-9]{6}') continue ;;
+      'puppeteer puppeteer_dev_chrome_profile-[A-Za-z0-9]{6}') continue ;;
+    esac
     [[ $line =~ ^([a-z0-9-]+)\ ([^[:space:]]+)$ ]] || { echo "bin/lib/tmp-leftovers: '$line' is not <maker> <expression>" >&2; return 1; }
     maker=${BASH_REMATCH[1]} expression=${BASH_REMATCH[2]}
     [[ $maker == bats ]] || grep -Fxq -- "$maker" <<<"$names" ||
@@ -6909,7 +6947,9 @@ leftovers_hold() {
       { echo "bin/lib/tmp-leftovers: '$expression' does not begin with 6 literal characters" >&2; return 1; }
     [[ $expression != *'|'* ]] ||
       { echo "bin/lib/tmp-leftovers: '$expression' holds a |, which would widen the names it removes" >&2; return 1; }
-    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user; do
+    for name in tmp.AbCdEfGhIj systemd-private-x claude-1000 pytest-of-user node-compile-cache \
+      node-gyp-tmp-AbC123 playwright-transform-cache-1000 playwright_chromiumdev_profile-AbC123 \
+      puppeteer_dev_chrome_profile-AbC123 go-build123456789; do
       if [[ $name =~ ^($expression)$ ]]; then
         echo "bin/lib/tmp-leftovers: '$expression' matches $name, which is not the team's" >&2
         return 1
@@ -6921,6 +6961,16 @@ leftovers_hold() {
 
 @test "every line of bin/lib/tmp-leftovers is a maker and an expression that begins with 6 literal characters, holds no | and matches no other program's name" {
   leftovers_hold "$REPO_ROOT/bin/lib/tmp-leftovers"
+}
+
+@test "the leftovers' check refuses a line for a tool's own name other than the three excepted" {
+  local line
+  for line in 'agent-team node-compile-cache' 'agent-team go-build[0-9]+' 'conventioner puppeteer_dev_chrome_profile-.*'; do
+    { cat "$REPO_ROOT/bin/lib/tmp-leftovers"; echo "$line"; } >"$BATS_TEST_TMPDIR/tmp-leftovers"
+    run leftovers_hold "$BATS_TEST_TMPDIR/tmp-leftovers"
+    assert_equal "$status" 1
+    [[ $output == *"matches "*", which is not the team's" ]]
+  done
 }
 
 @test "the leftovers' check refuses a line whose expression widens itself with an alternation" {

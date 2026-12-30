@@ -1,5 +1,5 @@
-// Build a prototype page from a project's own styles, take pictures of it, keep the ones Daniel
-// picks and set the built screen beside them.
+// Build a prototype page from a project's own styles, take pictures of it, open it for Daniel to
+// click around in, keep the ones they pick and set the built screen beside them.
 //
 // Usage: node servers/look.mjs <subcommand> [--dir <directory>] ...
 //
@@ -28,6 +28,18 @@
 //     pick.json hashes, then compare.json and compare.md, the text for the thread. A difference is
 //     {"option": "B2", "view": "phone", "words": "...", "reason": "..."}, the reason null when
 //     nobody gave one, in a JSON list.
+//   open [--dir <directory>]... [--option <option>]
+//     Opens the pages of a round's directories behind one link for Daniel's devices on the private
+//     network, http://<this host's name there>/#<key>, with a button for each option; the one named
+//     is drawn first, else the first of the latest round. It closes an earlier prototype, and gives
+//     no link while the walk view runs or its `check` does not pass. It closes by itself after four
+//     hours in which no option was loaded. The coordinator's and Daniel's, as close is.
+//   close
+//     Closes it.
+//   status
+//     Whether one is open, never its key.
+//   serve [--dir <directory>]... [--option <option>]
+//     What open's unit, agent-team-look, runs: the server alone, in the foreground.
 //
 // The directory is .scratch/task/proto unless --dir names another. page.html is markup alone: no
 // script, no handler and no address, and what a click does is data-set="tab=two",
@@ -35,16 +47,26 @@
 //
 // Exits 0 when done, 1 with each problem named on stderr (shoot still writes a picture that has
 // one, to look at, but no "taken" one over 700 KB), and 2 for a malformed command line.
+//
+// Test seams of open: LOOK_RUNTIME_DIR, the directory of state.json, which holds the key;
+// LOOK_PORT (7979; 0 a free one); LOOK_POLL_MS, the minute of which 240 are the four hours; and
+// LOOK_START_MS, how long open waits for the server.
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 
 import { Problem } from "./look/common.mjs";
 import { page } from "./look/build.mjs";
 import { compare } from "./look/compare.mjs";
+import { close, open, serve, status } from "./look/open.mjs";
 import { drop, pick, takeOver } from "./look/pick.mjs";
 import { shoot } from "./look/shoot.mjs";
 
 class Usage extends Error {}
+
+const ROUND = {
+  dir: { type: "string", multiple: true, default: [".scratch/task/proto"] },
+  option: { type: "string" },
+};
 
 const SUBCOMMANDS = {
   page: {
@@ -92,6 +114,10 @@ const SUBCOMMANDS = {
       }) });
     },
   },
+  open: { options: ROUND, run: ({ dir, option }) => open({ directories: dir, option }) },
+  close: { run: () => close() },
+  status: { run: () => status() },
+  serve: { options: ROUND, run: ({ dir, option }) => serve({ directories: dir, option }) },
 };
 
 const needed = (name, value) => {

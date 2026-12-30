@@ -163,9 +163,11 @@ wait_until() {
 @test "its settings are the checkout's, with the hooks of the same checkout" {
   run_bin -0 claude-coordinator
   local settings=$HOME/.local/state/agent-team/coordinator.settings.json
-  # All but the servers denied, which the launch adds (the toolkit's tests below).
+  # All but the servers denied (the toolkit's tests below) and the tools' folders, which the launch
+  # adds.
   assert_equal "$(jq -c 'del(.deniedMcpServers)' "$settings")" \
-    "$(jq -c --arg code "$REPO_ROOT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end)' \
+    "$(jq -c --arg code "$REPO_ROOT" --argjson tools "$(tool_env_of coordinator)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end) | .env += $tools' \
       "$REPO_ROOT/coordinator.settings.json")"
   assert_equal "$(jq -r '[.hooks[][].hooks[].command] | .[]' "$settings")" \
     "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/team\" guard fence"$'\n'"\"$REPO_ROOT/bin/team\" guard fence --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
@@ -577,6 +579,21 @@ JSON
   [[ -f $lock ]]
 }
 
+@test "its settings keep the tools' caches on disk, emptied at each launch, but never while a coordinator runs" {
+  local settings=$HOME/.local/state/agent-team/coordinator.settings.json
+  local tools=$HOME/.cache/agent-team/sessions/coordinator/tools
+  mkdir -p "$tools/node-compile-cache"
+  touch "$tools/node-compile-cache/last"
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  run_bin -1 claude-coordinator
+  [[ -e $tools/node-compile-cache/last ]]
+  echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -0 claude-coordinator
+  assert_equal "$(jq -c '.env | {NODE_COMPILE_CACHE, PWTEST_CACHE_DIR, PUPPETEER_TMP_DIR}' "$settings")" "$(tool_env_of coordinator)"
+  [[ ! -e $tools/node-compile-cache ]]
+  assert_equal "$(stat -c %a "$tools")" 700
+}
+
 @test "a second launch while the lock is held exits 1 at once, without asking claude anything" {
   mkdir -p "${lock%/*}"
   exec {held}>"$lock"
@@ -709,7 +726,8 @@ login_refusal() {
   worker_login_off
   run_bin -0 claude-coordinator
   assert_equal "$(jq -c 'del(.deniedMcpServers, .skillOverrides)' "$settings")" \
-    "$(jq -c --arg code "$CODE_CHECKOUT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end) | del(.skillOverrides)' \
+    "$(jq -c --arg code "$CODE_CHECKOUT" --argjson tools "$(tool_env_of coordinator)" \
+      'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end) | del(.skillOverrides) | .env += $tools' \
       "$CODE_CHECKOUT/coordinator.settings.json")"
   assert_equal "$(jq -c '.env | keys | map(select(test("^(GH_|GITHUB_)")))' "$settings")" '[]'
 }
@@ -848,9 +866,10 @@ user_settings() {
   assert_equal "$(stub_calls claude | tail -n 1)" "$(argv_with --model sonnet --effort high)"
   assert_equal "$(jq -c '.env | {CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_EFFORT}' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
     '{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku","CLAUDE_CODE_SUBAGENT_EFFORT":"low"}'
-  # The template's env stays as it is beside them.
+  # The template's env stays as it is beside them and the tools' folders.
   assert_equal "$(jq -c '.env | del(.CLAUDE_CODE_SUBAGENT_MODEL, .CLAUDE_CODE_SUBAGENT_EFFORT)' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
-    "$(jq -c --arg code "$REPO_ROOT" '.env | map_values(gsub("@TEAM_CODE@"; $code))' "$REPO_ROOT/coordinator.settings.json")"
+    "$(jq -c --arg code "$REPO_ROOT" --argjson tools "$(tool_env_of coordinator)" \
+      '(.env | map_values(gsub("@TEAM_CODE@"; $code))) + $tools' "$REPO_ROOT/coordinator.settings.json")"
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"coordinator","category":"coordinator","model":"sonnet","model_from":"config","effort":"high","effort_from":"config","id":"7c3e9a10","subagent_model":"haiku","subagent_effort":"low"}'
 }
