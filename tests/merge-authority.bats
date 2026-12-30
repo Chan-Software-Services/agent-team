@@ -31,13 +31,13 @@ launches() {
     branch: \"feat/T14-tooling\"}"
 }
 
-# passes: r0000001's verdict report, a pass of $head with no guarded area and every findings count
-# 0, sent through team mcp over the socket of a fresh teamd serve that reads the ledger the case
-# wrote, as the session's report tool sends it; leaves the report's id in id, for team-next T14
-# --report "$id".
+# passes [<session>]: the verdict report of reviewer <session> (r0000001 by default), a pass of
+# $head with no guarded area and every findings count 0, sent through team mcp over the socket of a
+# fresh teamd serve that reads the ledger the case wrote, as the session's report tool sends it;
+# leaves the report's id in id, for team-next T14 --report "$id".
 passes() {
   teamd_test_stop
-  mcp_report T14 r0000001 T14-reviewer "$(jq -cn --arg h "$head" '{kind: "verdict",
+  mcp_report T14 "${1:-r0000001}" T14-reviewer "$(jq -cn --arg h "$head" '{kind: "verdict",
     fields: {verdict: "pass", target: $h, guarded: [],
       findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}')"
 }
@@ -361,11 +361,62 @@ own_case() {
   done
 }
 
-@test "a head that changes a guarded path: the gates hold for every reader, and it merges" {
+# own_case whose head changes a guarded path, with what the guard review's launch reads: the head a
+# real commit in the task's worktree, a real one too, and the code checkout's roles, settings,
+# templates and toolkits; the launch's session is c0000001.
+guarded_case() {
+  local dir
+  proj_checkout
+  rm -r "${BATS_TEST_TMPDIR:?}/wt"
+  git -C "${primary:?}" worktree add -q "$BATS_TEST_TMPDIR/wt" feat/T14-tooling
+  head=$(git -C "${primary:?}" rev-parse feat/T14-tooling)
+  green_pr
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
   own_case
   files src/tooling.py bin/team-merge
   scope src/ bin/
-  readers holds '[]' default
+  for dir in roles settings templates toolkits; do ln -s "$REPO_ROOT/$dir" "$CODE_CHECKOUT/$dir"; done
+  stub_script claude <<<'if [[ $* == "agents --json" ]]; then echo "[]"; else echo "Started background session c0000001 (x)."; fi'
+}
+
+@test "a head that changes a guarded path: the review's pass launches the guard review, whose pass every reader takes as the gates holding, and it merges" {
+  guarded_case
+  passes
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_equal "$(jq -r 'select(.event == "launch" and .session == "c0000001") | "\(.role) \(.brief)"' "$TEAM_HOME/ledger.jsonl")" \
+    "reviewer brief-guard-review-1"
+  passes c0000001
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_equal "${lines[-1]%%:*}" "checks"
+  reader_lines holds '[]' again
+  merged_by_team_merge '[]' default
+}
+
+@test "a guarded path the review did not name, its checks over first: team-merge logs its refusal, and the guard review's pass merges the PR with no other step" {
+  local reason
+  guarded_case
+  passes
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  reason="the change is guarded (guardrails) and no guard review has passed ${head:0:7}: run team-next T14 --report $id"
+  REAL_TEAM_MERGE=1 ci_wait_ends passed "$head"
+  run_bin -1 --separate-stderr team-next T14 --ci
+  assert_contains "$output$stderr" "$reason"
+  assert_equal "$(word_refusals | jq -c '[.word, .head, .reasons]')" \
+    "$(jq -cn --arg h "$head" --arg r "$reason" '["default", $h, [$r]]')"
+  assert_equal "$(merged_events)" ""
+
+  # Nobody is asked to clear what the guard review at work will.
+  stub_script claude <<<"echo '$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" \
+    '[{id: "c0000001", sessionId: "c0000001-1111-4222-8333-444455556666", kind: "background", pid: 4242,
+      startedAt: 1761098400000, name: "T14-reviewer", cwd: $wt, status: "busy", state: "working"}]')'"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+
+  passes c0000001
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
+  assert_equal "${lines[-1]%%:*}" "checks"
+  run_bin -0 --separate-stderr team-next T14 --ci
+  assert_equal "$(merged_events | jq -r .approval)" default
 }
 
 @test "a split proof audit: the ledger says merge until team-merge's refusal is logged, then every reader names the audit, and the plan approved again ends the refusal" {
