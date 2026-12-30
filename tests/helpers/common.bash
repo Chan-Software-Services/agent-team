@@ -2434,6 +2434,28 @@ declare -gA DENY_TEXT=() DENY_RULES=()
 # redirection for each rule costs many times the matching.
 denied_in() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced denied_in "$@"; return; }
+  local new=0 old=0
+  denied_in_new "$@" || new=$?
+  denied_in_old "$@" || old=$?
+  if [[ $new == "$old" ]]; then
+    { echo "# denied-both $new" >&3; } 2>/dev/null || :
+  else
+    { printf '# denied-DIFF new %s old %s: %s | %q\n' "$new" "$old" "$1" "$2" >&3; } 2>/dev/null || :
+    exit 1
+  fi
+  return "$new"
+}
+denied_in_old() {
+  local pattern form forms
+  forms=$(deny_forms "$2")
+  while IFS= read -r pattern; do
+    while IFS= read -r form; do
+      rule_text_matches "$pattern" "$form" && return 0
+    done <<<"$forms"
+  done < <(command jq -r '.permissions.deny[] | select(startswith("Bash(")) | .[5:-1]' "$1")
+  return 1
+}
+denied_in_new() {
   local text rules pattern form patterns forms
   text=$(<"$1") || return 1
   if [[ ${DENY_TEXT[$1]-} != "$text" ]]; then
