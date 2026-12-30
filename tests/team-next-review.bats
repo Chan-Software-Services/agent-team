@@ -49,7 +49,7 @@ launched T7-reviewer c0000001"
   assert_equal "$(record review | jq -cS .)" \
     "$(jq -cnS --arg url "$url" --arg h "$sha" '{template: "reviewer", values: {checks: "1. team-next launches the reviewer.", head: $h, pr: $url,
       instruction_files: "`origin/main...\($h)` changes no instruction or session-settings file: no `CLAUDE.md`, `AGENTS.md` or `CLAUDE.local.md` at any depth, and no path under a `.claude/` directory.",
-      dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added.",
+      dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python), `func Test` (Go) or `#[test]` function (Rust) is gone, and no skip or focus marker is added.",
       dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.",
       proofs: "`origin/main...\($h)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.",
       outside_scope: "The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report."}}')"

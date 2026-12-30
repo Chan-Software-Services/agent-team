@@ -12,10 +12,17 @@ working tree; it prints one JSON list on stdout.
 
 tests: the tests the diff drops. A test file is a changed path (git diff --name-status -M, a
 rename by both names) with a directory segment test, tests, __tests__, spec or e2e, a name ending
-.bats, a name matching [._-](test|spec).[cm]?[jt]sx?, test_*.py, *_test.py or *_test.go. Its
+.bats or .rs, a name matching [._-](test|spec).[cm]?[jt]sx?, test_*.py, *_test.py or
+*_test.go. A .rs file is one wherever it lies, since Rust keeps tests beside the code. Its
 language is its extension's: .bats is bats; .js, .jsx, .ts, .tsx and their .c and .m forms are
-JavaScript and TypeScript; .py is Python; .go is Go; a test file of any other extension has no
-declarations or markers to read. A test is declared by a line matching, by language:
+JavaScript and TypeScript; .py is Python; .go is Go; .rs is Rust; a test file of any other
+extension has no declarations or markers to read. Rust is read with each comment, string and
+character literal left out, so none of them declares or marks anything: a test is a function under
+an attribute whose path ends in the segment test (#[test], #[tokio::test(...)], not #[cfg(test)]),
+named by the fn that follows it, on its line or after further attributes, comments and blank
+lines. So a test a macro names, one under an attribute whose path ends otherwise (#[rstest]) and
+one that a #[cfg(..)] added keeps from running are not seen. In the other languages a test is
+declared by a line matching, by language:
   bats        ^\s*@test\s+(["'])(.+)\1, the name the quoted text;
   JavaScript  ^\s*(it|test)(\.(only|skip|todo|concurrent|each\(.*?\)))?\s*\(\s*(["'`])(.+?)\4,
               the name the quoted text;
@@ -31,6 +38,8 @@ head against base, by its language:
          Python @pytest\.mark\.(skip|skipif|xfail)\b and
          @unittest\.(skip|skipIf|skipUnless|expectedFailure)\b; Go \bt\.Skip(Now|f)?\s*\(;
          bats a line ^\s*skip(\s|$);
+         Rust an attribute #[ignore], with or without a reason, listed as #[ignore], and a
+         cfg_attr that sets ignore, listed as #[cfg_attr(.., ignore)];
   focus  JavaScript \b(it|test|describe)\.only\s*\( and \bf(it|describe)\s*\(.
 Each item is an object with the file's path (a rename's new one, a deletion's old one) and its
 kind, in the order of the paths, then within a file its removed tests in their base order, its
@@ -40,7 +49,8 @@ skip markers, its focus markers:
   {"file", "kind": "skip" | "focus", "more", "first"}
                                                  more such markers at the head than at the base,
                                                  and the first one at the head beyond the base's
-                                                 count of its text, as matched, blanks trimmed
+                                                 count of its text: as matched, blanks
+                                                 trimmed, or for Rust as listed above
   {"file", "kind": "unreadable", "at"}           a file whose text cannot be read (not a blob,
                                                  or not UTF-8) at the commit "at", the first 8
                                                  characters of its sha, listed instead of its tests
@@ -99,6 +109,7 @@ line on stderr, 2 a malformed command line.
 """
 import collections
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -110,11 +121,12 @@ class GitError(Exception):
     """A git command that failed, with the first line of what it said."""
 
 
-def git(worktree, *args):
-    """The bytes git prints for args in worktree, or GitError with its first line of stderr."""
+def git(worktree, *args, said=b""):
+    """The bytes git prints for args in worktree, said its stdin, or GitError with its first line of
+    stderr."""
     done = subprocess.run(
         ["git", "-C", worktree, "-c", "core.quotePath=false", *args],
-        stdin=subprocess.DEVNULL,
+        input=said,
         capture_output=True,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     )
@@ -159,9 +171,37 @@ def text_at(worktree, rev, path):
         return None
 
 
+def texts_at(worktree, names):
+    """text_at for each of names, its (rev, path), from one git cat-file, since a diff can change
+    many files and each git costs more than its read. A path with a newline, which the batch cannot
+    be asked for, is read by itself."""
+    asked = [name for name in names if "\n" not in name[1]]
+    said = "".join(f"{rev}:{path}\n" for rev, path in asked).encode("utf-8", "surrogateescape")
+    printed = git(worktree, "cat-file", "--batch", said=said) if asked else b""
+    texts, at = {}, 0
+    for name in asked:
+        end = printed.index(b"\n", at)
+        header, at = printed[at:end], end + 1
+        texts[name] = None
+        # "<oid> <kind> <size>" before an object's bytes; any other header has no object after it.
+        fields = header.rsplit(b" ", 2)
+        if len(fields) != 3 or not fields[2].isdigit():
+            continue
+        data, at = printed[at:at + int(fields[2])], at + int(fields[2]) + 1
+        if fields[1] == b"blob":
+            try:
+                texts[name] = data.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+    for name in names:
+        if name not in texts:
+            texts[name] = text_at(worktree, *name)
+    return texts
+
+
 TEST_PATH = re.compile(
     r"(^|/)(test|tests|__tests__|spec|e2e)/"
-    r"|\.bats$"
+    r"|\.(bats|rs)$"
     r"|[._-](test|spec)\.[cm]?[jt]sx?$"
     r"|(^|/)test_[^/]*\.py$"
     r"|_test\.py$"
@@ -179,6 +219,8 @@ def language(path):
         return "python"
     if path.endswith(".go"):
         return "go"
+    if path.endswith(".rs"):
+        return "rust"
     return None
 
 
@@ -205,8 +247,86 @@ MARKERS = {
 }
 
 
+# What of a Rust source is no code: a comment, a string or a character literal (a lifetime, 'a, has
+# no closing quote). A block comment nests, so only its opening is matched here. A raw string's b or
+# c is left as code, which reads the same. Each alternative starts with its own character, so the
+# search skips to those.
+RUST_NOT_CODE = re.compile(
+    r"//[^\n]*"
+    r"|/\*"
+    r'|r(#*)"[\s\S]*?"\1'
+    r'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"'
+    r"|'(?:\\[^\n][^'\n]*|[^'\\\n])'"
+)
+RUST_COMMENT_EDGE = re.compile(r"/\*|\*/")
+RUST_ATTRIBUTE = re.compile(r"#!?\[")
+RUST_BRACKET = re.compile(r"[\[\]]")
+RUST_SPACE = re.compile(r"\s*")
+# What an attribute's brackets hold: one that makes its function a test, and the two that skip it.
+RUST_TEST = re.compile(r"\s*(\w*\s*::\s*)*test\s*($|\()")
+RUST_IGNORE = re.compile(r"\s*ignore\s*($|=)")
+RUST_CFG_ATTR_IGNORE = re.compile(r"\s*cfg_attr\s*\([\s\S]*,\s*ignore\s*[=,)]")
+RUST_FN = re.compile(r'(pub(\s*\([^)]*\))?\s*)?((const|async|unsafe|extern(\s*"")?)\s+)*fn\s+(r#)?(?P<name>\w+)')
+
+
+def rust_code(text):
+    """text with each comment made a blank and each string or character literal an empty string."""
+    code, at = [], 0
+    while found := RUST_NOT_CODE.search(text, at):
+        code.append(text[at:found.start()])
+        at = found.end()
+        if found[0] == "/*":
+            depth = 1
+            while depth:
+                edge = RUST_COMMENT_EDGE.search(text, at)
+                if edge is None:
+                    at = len(text)
+                    break
+                depth += 1 if edge[0] == "/*" else -1
+                at = edge.end()
+        code.append(" " if found[0].startswith("/") else '""')
+    code.append(text[at:])
+    return "".join(code)
+
+
+def rust_attributes(code):
+    """Each attribute of code by where it starts: where it ends and what its brackets hold."""
+    attributes = {}
+    for opening in RUST_ATTRIBUTE.finditer(code):
+        depth = 0
+        for bracket in RUST_BRACKET.finditer(code, opening.end() - 1):
+            depth += 1 if bracket[0] == "[" else -1
+            if depth == 0:
+                attributes[opening.start()] = (bracket.end(), code[opening.end():bracket.start()])
+                break
+    return attributes
+
+
+@functools.lru_cache(maxsize=None)
+def rust_facts(text):
+    """A Rust source's tests, counted by name, and its skip markers in order."""
+    code = rust_code(text)
+    attributes = rust_attributes(code)
+    names, skips = collections.Counter(), []
+    for end, inner in attributes.values():
+        if RUST_IGNORE.match(inner):
+            skips.append("#[ignore]")
+        elif RUST_CFG_ATTR_IGNORE.match(inner):
+            skips.append("#[cfg_attr(.., ignore)]")
+        elif RUST_TEST.match(inner):
+            at = RUST_SPACE.match(code, end).end()
+            while at in attributes:
+                at = RUST_SPACE.match(code, attributes[at][0]).end()
+            function = RUST_FN.match(code, at)
+            if function:
+                names[function["name"]] += 1
+    return names, skips
+
+
 def declared(lang, text):
     """How many tests text declares by each name, the names in their first one's order."""
+    if lang == "rust":
+        return rust_facts(text)[0]
     pattern, group = DECLARATIONS[lang]
     names = collections.Counter()
     for line in text.splitlines():
@@ -217,7 +337,10 @@ def declared(lang, text):
 
 
 def markers(kind, lang, text):
-    """The markers of kind in text, in the order they appear, each as matched, blanks trimmed."""
+    """The markers of kind in text, in the order they appear: each as matched, blanks trimmed, or for
+    Rust as rust_facts names it."""
+    if lang == "rust":
+        return rust_facts(text)[1] if kind == "skip" else []
     patterns = MARKERS[kind].get(lang, [])
     found = []
     for number, line in enumerate(text.splitlines()):
@@ -238,10 +361,13 @@ def dropped_tests(worktree, base_ref, head):
         if lang is None:
             continue
         # A copy leaves its old path as it was, so its base text is none; an added file has none.
-        base = text_at(worktree, merge_base, old) if status not in "AC" else ""
-        after = text_at(worktree, head_sha, new) if status != "D" else ""
         files.append({"status": status, "path": old if status == "D" else new, "lang": lang,
-                      "base": base, "head": after})
+                      "base": (merge_base, old) if status not in "AC" else None,
+                      "head": (head_sha, new) if status != "D" else None})
+    texts = texts_at(worktree, [file[side] for file in files for side in ("base", "head") if file[side]])
+    for file in files:
+        for side in ("base", "head"):
+            file[side] = texts[file[side]] if file[side] else ""
     # Each name's count over the changed test files, so a move between files lists nothing and a
     # test removed while another of its name stays lists its file.
     lost = collections.Counter()
