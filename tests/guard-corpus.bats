@@ -65,6 +65,7 @@ passes() {
       continue
     fi
     status=0
+    guard_probe_now
     # A here-string, written before the hook starts: a hook that ends without reading its input
     # leaves no writer to fail on a closed pipe.
     err=$(bash -c "$line" 2>&1 >/dev/null <<<"$payload") || status=$?

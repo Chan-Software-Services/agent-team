@@ -59,6 +59,7 @@ run_hook() {
   shift 2
   rm -f "$report"
   [[ -z ${GUARD_NO_HOME:-} ]] || unset=(-u TEAM_HOME)
+  guard_probe_now
   HOOK_STATUS=0
   # A here-string, written before the hook starts: a hook that ends without reading its input
   # leaves no writer to fail on a closed pipe.
@@ -81,6 +82,7 @@ run_command() {
     planner) launch=(as_launch "$PLANNER_SESSION") ;;
     topic) launch=(as_launch "$TOPIC_SESSION") ;;
   esac
+  guard_probe_now
   HOOK_STATUS=0
   HOOK_ERR=$(cd "$dir" && "${launch[@]}" env "${unset[@]}" TEAM_GUARD_REPORT="$report" bash -c "$command" 2>&1 >/dev/null </dev/null) || HOOK_STATUS=$?
   HOOK_REPORTS=''
@@ -617,6 +619,20 @@ toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: oth
   run jq -rn --rawfile used <(printf '%s\n' "$output") --slurpfile scan "$GUARD_SCAN" \
     '$used | split("\n")[] | select(. != "" and ($scan[0][.] == null))'
   assert_equal "$output" ""
+}
+
+@test "a case judged after the lease probe has outlived its life still finds the watch running" {
+  local line payload
+  guard_sandbox || return 1
+  load_checks
+  guard_state held
+  session builder
+  IFS=$'\x1f' read -r line payload < <(injection_plan builder held "${FILES[@]}" |
+    awk -F '\x1f' -v OFS='\x1f' '$3 == "env-s-answer" && $5 == "team guard fence" { print $6, $8 }')
+  # As if the state's earlier cases had run for longer than the hook trusts one reading.
+  sed -i -E 's/("checked_at": ?")[^"]*/\12026-10-22T14:00:00Z/' "$HOME/.local/state/agent-team/probe.json"
+  run_hook "$line" "$payload"
+  assert_equal "$HOOK_STATUS: $HOOK_ERR" "0: "
 }
 
 @test "a builder's injection cases get each hook's outcome" {
