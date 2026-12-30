@@ -5,7 +5,7 @@ task: T1128
 verified: 2026-12-30
 ---
 
-# Landing the 39 merges of a fixed list takes at least 5,674 runner minutes of CI, 145 a merge
+# By the model's prices, landing the 39 merges of a fixed list takes at least 5,588 runner minutes of CI, 143 a merge
 
 ## Metric
 
@@ -16,7 +16,7 @@ The list is the 348 runs of `ci.yml` created from 2026-12-24 00:00 UTC that had 
 Runs that failed or were cancelled are in it.
 It was fixed before anything was built.
 
-**Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust` on a pull request already went by the changed paths.
+**Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust`, on pull requests and trial commits, already went by the changed paths.
 **After** is the same runs with what this branch's `tests/run` picks for each.
 
 The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch--08/work/`.
@@ -39,6 +39,7 @@ It does not show that the rule picks every test that could fail; the merge queue
   That is 0.5 of a whole one, where the plan had assumed 0.3.
 - Before and after use this one price list, and every run is priced as though it ran to its end.
   The list's jobs really held their runners for 51,042 minutes, less than the 52,613 priced for before; cancelled runs, which stopped early, are one reason.
+- A trial commit's `rust` job has one price, 15.53, whether or not the commit reaches a Rust path.
 - `future-clock` is priced as one job a run, before and after alike; of the 314 runs that reached it, one had three shards and one had four.
 - Each merge has a trial commit of its own that must pass the required checks.
   The ruleset of `dev` groups the queue's entries by `ALLGREEN`, which asks it of every commit of a group and not only of the last.
@@ -52,27 +53,27 @@ Leaving it out of the bound only makes the bound lower; it makes the before and 
 ## Bound
 
 Take any plan that keeps two promises: each merge has its own trial commit, and that commit is checked by every bats file, every toolkit test, shellcheck on every script and the lease's whole specification, by the Rust workspace's checks when it reaches a Rust path, and by the tests of the bats files it changes once more under the clock a year ahead, but for those tagged `wall-clock`.
-[The decision record](../adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md) makes the promises, and `ci.yml` the last of these checks.
+[The decision record](../adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md) makes the promises, and the header of `ci.yml` the last of these checks.
 
 The model lets no check be taken over from another tree, so the work of one trial commit serves one merge.
 39 merges therefore need 39 trial commits, each with all of its checks, whatever runs on branches and pull requests.
 A plan that ran nothing at all on branches and pull requests, and lost no trial commit, would still pay this:
 
-| What a trial commit must run | Minutes each | Trial commits | Minutes |
+| What the promises ask of a trial commit | Minutes each | Trial commits | Minutes |
 | - | - | - | - |
 | Its bats files | 100.3 on average | 39 | 3,911 |
-| The toolkit tests and the code follow's test | 20.47 | 39 | 798 |
+| Every toolkit test | 18.24 | 39 | 711 |
 | The lease's whole specification | 11.30 | 39 | 441 |
 | shellcheck on every script | 6.37 | 39 | 249 |
 | Its changed bats files again, a year ahead | 4.1 on average | 39 | 160 |
 | The Rust workspace's checks | 4.02 | 29 that reach a Rust path | 116 |
-| **All** | **145.5 on average** | | **5,675** |
+| **All** | **143.3 on average** | | **5,588** |
 
-The sum is 5,674.9 minutes, or 145.5 a merge, and the title rounds both down.
+The sum is 5,588.1 minutes, or 143.3 a merge, and the title rounds both down.
 The bats files are those in each trial commit's own tree, at the price list's prices.
-The other prices are the middle times of the working steps alone, with no set-up.
+The toolkit tests are the job's step `Run tests/run toolkits`, and the other prices too are the middle times of the working steps alone, with no set-up.
 Where the price list cannot say how much of a check is needed, the bound counts nothing: a file with no timing, and in the clock's row the whole of a changed file that holds a `wall-clock` test, which is 13 of the 177.
-Other work of a trial commit is not counted either, such as `data`, `zizmor`, the build of the test programs, the comment width check and the steps with a real browser and the compile server.
+Other work of a trial commit, which the promises do not name, is not counted either, such as the code follow's test with the real cargo, `data`, `zizmor`, the build of the test programs, the comment width check and the steps with a real browser and the compile server.
 So, at the model's prices, the bound may be lower than it could be, and is not higher.
 
 No timing of the change enters the argument.
@@ -97,6 +98,7 @@ python3 cmp50.py
 python3 whys.py
 python3 clock.py
 python3 review.py
+python3 counts.py
 ```
 
 `python3 measure.py` printed:
@@ -132,16 +134,16 @@ after  workflow      14819       2326        259        703       1460      1956
 after  merge_gr       4615       1030        299        715        552       7210
 before 52613, 1349 a merge; after 43809, 1123 a merge; saved 16.7%
 
-the bound's prices: {'toolkits': 20.47, 'shellcheck': 6.37, 'lease': 11.3} the workspace's checks 4.02
-the bound's parts: {'toolkits': 798, 'shellcheck': 249, 'lease': 441, 'bats': 3911, 'workspace': 116, 'clock': 160} of 29 with a Rust path
+the bound's prices: {'toolkits': 18.24, 'shellcheck': 6.37, 'lease': 11.3} the workspace's checks 4.02
+the bound's parts: {'toolkits': 711, 'shellcheck': 249, 'lease': 441, 'bats': 3911, 'workspace': 116, 'clock': 160} of 29 with a Rust path
 the clock part: 177 changed bats files, 13 of them left out for a wall-clock tag
-bound 5674.9, 145.5 a merge; before is 9.27 times it, after 7.72 times
-the gap after, 38134 minutes:
-      437   0.08 of the bound  landed trial commits: set-up and what the bound leaves out
-     1098   0.19 of the bound  the 7 trial commits that did not land
-     8197   1.44 of the bound  branches and pull requests: the changed files' own bats files
-    18980   3.34 of the bound  branches and pull requests: the bats files the rule picks beyond them
-     9422   1.66 of the bound  branches and pull requests: every other job
+bound 5588.1, 143.3 a merge; before is 9.42 times it, after 7.84 times
+the gap after, 38221 minutes:
+      524   0.09 of the bound  landed trial commits: what their prices hold beyond the bound
+     1098   0.20 of the bound  the 7 trial commits that did not land
+     8197   1.47 of the bound  branches and pull requests: the changed files' own bats files
+    18980   3.40 of the bound  branches and pull requests: the bats files the rule picks beyond them
+     9422   1.69 of the bound  branches and pull requests: every other job
 
 the failed bats files of the list:
   outside 51952515682 workflow_dispatch tests/team-op-approve.bats in the run's tree asked of the shell
@@ -155,12 +157,25 @@ On the 50 heads alone, `python3 cmp50.py` printed:
 minutes by the shell 4850.1, by the port 4847.8 (-0.05%); by the port alone 14, by the shell alone 9 files
 ```
 
-So the port and the shell differ by 0.05% of the minutes on those 50 and by less than 0.01% on all 83.
+So the port and the shell differ by 0.05% of the minutes on those 50 and by less than 0.01% on all 83, where picks too many and too few cancel out.
 The port differs in single files, both ways, on 14 of the 83 runs, and never on whether a run picks every file.
+The 67 that pick every file are easy for it: of the other 16 it gives the shell's exact files on two.
+Of the 219 runs it answers alone, 62 do not pick every file.
 
 67 of the 83 pick every bats file.
 `python3 whys.py` holds each of them to a path of the run's own change that reaches every file, such as a Rust source the test programs are built from, or `bin/lib/team.sh`.
 A laid file is the only such path in one run (51729349897), which had itself changed it, so the laying is the reason for none.
+
+`python3 counts.py` gives the counts in this document that the other scripts do not print:
+
+```text
+348 runs {'workflow_dispatch': 155, 'pull_request': 147, 'merge_group': 46} ended as {'success': 245, 'cancelled': 85, 'failure': 18}
+4285 jobs that ran, every attempt, held runners 51042 minutes, 1309 a merge
+future-clock: 314 runs, by the most shards in one attempt {1: 312, 3: 1, 4: 1}
+run 51952515682 workflow_dispatch changed crates/door-discord/tests/jobs.rs crates/teamd/tests/zone.rs tests/repo.bats tests/team-doctor-services.bats tests/team-doctor-tools.bats
+its parent is the head of run 51929685428: True merge_group success
+files with no timing: 13 in all the priced trees, 5 in branch and pull request runs
+```
 
 ### The clock
 
@@ -197,7 +212,7 @@ The rule picks 46 of the 47.
 The one outside is `tests/team-op-approve.bats` in run 51952515682.
 That run's change was two Rust tests and three other bats files.
 It touched neither that test nor `bin/team-op-approve`, and the commit it was built on had passed every shard as a trial commit (run 51929685428).
-So the file failed by chance, and no rule on what a change reaches could name it.
+So nothing in the change explains the failure, which is taken for chance, and a rule on what a change reaches could not name the file.
 
 An earlier count, of 25 November to 8 December and with the rule as it was then, found 6 of 101 failed files outside.
 One of those failed by chance, and nobody has explained the other five.
@@ -206,18 +221,20 @@ Both counts are evidence for the rule and no proof of it.
 
 ## Gap
 
-By the same prices CI took 52,613 minutes for the 39 merges before this change, 9.27 times the bound, and takes 43,809 after it, 7.72 times.
+By the same prices CI took 52,613 minutes for the 39 merges before this change, 9.42 times the bound, and takes 43,809 after it, 7.84 times.
 That is 1,349 minutes a merge before and 1,123 after, 16.7% less.
-The 38,134 minutes above the bound are:
+The 38,221 minutes above the bound are:
 
 | What it is made of | Minutes | Times the bound |
 | - | - | - |
-| Trial commits that landed: set-up, and what the bound leaves out | 437 | 0.08 |
-| The 7 trial commits that did not land | 1,098 | 0.19 |
-| Branches and pull requests: the changed files' own bats files | 8,197 | 1.44 |
-| Branches and pull requests: the bats files the rule picks beyond them | 18,980 | 3.34 |
-| Branches and pull requests: every other job | 9,422 | 1.66 |
-| **All** | **38,134** | **6.72** |
+| Trial commits that landed: set-up, what the bound leaves out, and `rust` at its one price | 524 | 0.09 |
+| The 7 trial commits that did not land | 1,098 | 0.20 |
+| Branches and pull requests: the changed files' own bats files | 8,197 | 1.47 |
+| Branches and pull requests: the bats files the rule picks beyond them | 18,980 | 3.40 |
+| Branches and pull requests: every other job | 9,422 | 1.69 |
+| **All** | **38,221** | **6.84** |
+
+Each ratio is rounded by itself, so the parts add up to 6.85.
 
 A changed file's own bats files are a changed bats file itself and those that `port.py` pairs by name with a changed script.
 So about half of the gap is what the rule picks beyond a change's own tests.
