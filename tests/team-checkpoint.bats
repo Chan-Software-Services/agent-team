@@ -1676,7 +1676,7 @@ after a pipe: REST"
   echo "asked team.owner@$provider, then team.owner@$provider" >"$dir/owner.md"
   echo "bo@example.com, git@github.com and logo@2x.png" >"$dir/fixture.md"
   echo "ann.applicant@$provider" >"$dir/server.pem"
-  # An @ with no domain after it.
+  # No @ here has a domain and its ending after it.
   echo "ssh git@localhost, at 3 @ 5" >"$dir/at.md"
   logs_calls grep tr
   run -0 bash -c 'set -euo pipefail
@@ -1690,7 +1690,7 @@ $(printf 'email at a public provider|mail%s.md\n' {1..5})
 email at a public provider|sub/aac.bin
 email at a public provider|sub/last.md"
   assert_equal "$(address_looks)" 1
-  # Only the ten files with an @ and a domain are read again, one process each.
+  # Only the ten files with an @, a domain and its ending are read again, one process each.
   assert_equal "$(stub_calls tr | grep -cF '["-cs",')" 10
   assert_equal "$(sort "$BATS_TEST_TMPDIR/judged")" "ann.applicant
 bo
@@ -1729,7 +1729,7 @@ email at a public provider|z.md"
   assert_equal "$output" "email at a public provider|log.json"
 }
 
-@test "the archive's list and the refused addresses of long lines are those one grep of each file finds" {
+@test "the archive's list names long lines' files, and text_emails finds in them what one grep does" {
   # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
   local dir=$BATS_TEST_TMPDIR/task provider=gmail.com ann bo long all=$BATS_TEST_TMPDIR/all file
   ann=ann.applicant@$provider bo=bo.applicant@$provider
