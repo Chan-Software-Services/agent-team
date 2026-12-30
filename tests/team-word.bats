@@ -137,11 +137,11 @@ read_word() {
   daniel_said "$word" "$COORDINATOR"
   # 1579500000000000701 and ...703 were sent in the word's own second, the one before it and the one
   # after.
-  read_word 0 "$word" merge --task T14 --since 1579500000000000701
-  read_word 1 "$word" merge --task T14 --since 1579500000000000703
+  read_word 0 "$word" plan --task T14 --since 1579500000000000701
+  read_word 1 "$word" plan --task T14 --since 1579500000000000703
   assert_equal "$output" "message $word was sent before message 1579500000000000703"
-  read_word 0 "$word" merge --task T14 --since 2026-12-07T14:09:05Z
-  read_word 1 "$word" merge --task T14 --since 2026-12-07T14:09:06Z
+  read_word 0 "$word" plan --task T14 --since 2026-12-07T14:09:05Z
+  read_word 1 "$word" plan --task T14 --since 2026-12-07T14:09:06Z
   assert_equal "$output" "message $word was sent before 2026-12-07T14:09:06Z"
   assert_equal "$(message_reads | grep -c "^$COORDINATOR $word\$")" 4
 }
