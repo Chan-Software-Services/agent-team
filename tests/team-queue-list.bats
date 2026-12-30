@@ -398,6 +398,22 @@ schema room summary roots ready waiting opened unranked problems findings"
     '{"proposal":null,"problem":true}'
 }
 
+@test "of ready proposals equal in priority, unblocking and size, the one approved first is listed first" {
+  local id
+  for id in quince-jam apple-press; do
+    printf '# %s\n' "$id" >"$BATS_TEST_TMPDIR/body.md"
+    run_bin -0 team queue propose "$id" --project proj --summary "$id" --body "$BATS_TEST_TMPDIR/body.md" \
+      --priority 2 --size M
+  done
+  list_event team proposal-approved 2026-01-01T00:00:00Z '{proposal: "quince-jam", by: "coordinator", note: "first"}'
+  list_event team proposal-approved 2026-01-02T00:00:00Z '{proposal: "apple-press", by: "coordinator", note: "later"}'
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -r '.ready[] | "\(.rank) \(.proposal)"' <<<"$output")" '1 quince-jam
+2 apple-press'
+  run_bin -0 team queue list
+  assert_output --partial $'## Ready, ranked\n\n1. quince-jam'
+}
+
 # The findings of list --json, one compact line each.
 findings() {
   listed | jq -c '.findings[]'
