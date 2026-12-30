@@ -93,10 +93,10 @@
 # parallel (team-log), its entry for that phase, the last entry for a later phase, and 1 when the
 # latest plan-approved has none, so a later approval without it builds one ticket at a time again.
 # Before a project's first launch of a phase after a merged part, or its first ask for a built
-# ticket there (no ticket of the phase in that project running or done, and the project's latest
-# merged naming the phase among its phases_left with no ticket of the project in a phase before it
-# there), it fetches origin's base into that project's task worktree (with no credential prompt, at
-# most 60 seconds) and fast-forwards the task branch to it when the branch is its ancestor, "brought
+# ticket there (no ticket of the phase in that project running or done, the project's latest merged
+# naming the phase among its phases_left, and every phase before it merged there, as said below), it
+# fetches origin's base into that project's task worktree (with no credential prompt, at most 60
+# seconds) and fast-forwards the task branch to it when the branch is its ancestor, "brought
 # phase <p>'s task branch to origin/<base>: <branch> <old8>..<new8> in <worktree>", so the phase's
 # ticket worktrees, and at cap 1 the task worktree, hold what merged into the base since; a branch
 # that holds the base already is left as it is, and a project's phase already started is never
@@ -1936,22 +1936,22 @@ changed_files() {
 }
 
 # base_due <project> <phase> <the tickets as JSON>: before the project's first launch of <phase>,
-# when the project's latest merged names it among its phases_left and no phase before it there has a
-# ticket of the project (the project's next phase after a merged part), fetches origin's base,
-# through origin_git, into the task worktree in <project> and, when the task branch is its ancestor
-# and not at it, adds "<worktree> <branch> <base> <head> <base's tip>", tab-separated, to moves, for
-# move_to_base; a branch that holds the base already adds nothing. Its git runs with the worktree's
-# git directory taken from the repository's record (wt_git and wt_run). Refused, having moved no
-# branch, when no repository's record names the worktree, the worktree is off its branch or has
-# uncommitted changes, or the branch has commits the base does not hold (exit 1), or the base cannot
-# be fetched (exit 75).
+# when the project's latest merged names it among its phases_left and every phase before it has
+# merged there, as phase_busy says (the project's next phase after a merged part), fetches origin's
+# base, through origin_git, into the task worktree in <project> and, when the task branch is its
+# ancestor and not at it, adds "<worktree> <branch> <base> <head> <base's tip>", tab-separated, to
+# moves, for move_to_base; a branch that holds the base already adds nothing. Its git runs with the
+# worktree's git directory taken from the repository's record (wt_git and wt_run). Refused, having
+# moved no branch, when no repository's record names the worktree, the worktree is off its branch or
+# has uncommitted changes, or the branch has commits the base does not hold (exit 1), or the base
+# cannot be fetched (exit 75).
 base_due() {
-  local project=$1 p=$2 ticket_list=$3 line wt branch base on dirty head onto why stop mine rc=0 NET_ERR
-  mine=$(jq -c --arg proj "$project" '[.[] | select(.project == $proj) | .phase // 1] | unique' <<<"$ticket_list")
+  local project=$1 p=$2 ticket_list=$3 line wt branch base on dirty head onto why stop unmerged rc=0 NET_ERR
   ledger_jq '[.[] | select(.event == "merged" and (.project // $proj) == $proj)] | last
-      | . != null and (.phases_left | type) == "array" and any(.phases_left[]; . == $p)
-        and all(.phases_left[] | select(. < $p); IN($mine[]) | not)' \
-    -e --arg proj "$project" --argjson p "$p" --argjson mine "$mine" <<<"$events" >/dev/null || return 0
+      | . != null and (.phases_left | type) == "array" and any(.phases_left[]; . == $p)' \
+    -e --arg proj "$project" --argjson p "$p" <<<"$events" >/dev/null || return 0
+  unmerged=$(phase_busy "$project" "$p" "$ticket_list" unmerged) || exit
+  [[ -z $unmerged ]] || return 0
   line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $proj and .ticket == null)] | last
       | select(. != null) | .worktree, .branch' -r --arg proj "$project" <<<"$events")
   { IFS= read -r wt; IFS= read -r branch; } <<<"$line"
@@ -2010,15 +2010,17 @@ merge_holds() {
   return 1
 }
 
-# phase_busy <project> <phase> <the tickets as JSON>: why the task branch in <project> takes no
-# ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of the
-# project has not merged there, nor, the project having an earlier phase and no ticket of this one
-# done, while a PR of its repo is open. The header says when a phase has not merged; merge_holds is
-# asked only of a ticket logged done after that merge and not built now. phases_left alone does not
-# show it: it counts every project's tickets, and it leaves out a phase whose tickets were all done
-# by then, whose PR is still to merge.
+# phase_busy <project> <phase> <the tickets as JSON> [unmerged]: why the task branch in <project>
+# takes no ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of
+# the project has not merged there, nor, the project having an earlier phase and no ticket of this
+# one done, while a PR of its repo is open. With a fourth argument, as base_due gives, it answers
+# for the unmerged phase alone and says nothing of an open PR. The header says when a phase has not
+# merged; merge_holds is asked only of a ticket logged done after that merge and not built now.
+# phases_left alone does not show it: it counts every project's tickets, and it leaves out a phase
+# whose tickets were all done by then, whose PR is still to merge.
 phase_busy() {
-  local project=$1 p=$2 ticket_list=$3 repo lines kind q n commit done_at merged_at head base
+  local project=$1 p=$2 ticket_list=$3 only=${4:-} repo lines kind q n commit done_at merged_at head
+  local base
   repo=$(team_project "$project" repo) || exit 1
   # One line a fact, in the order they hold the branch: "wait <q>", a phase that has not merged;
   # "late <q> <NN> <commit> <done at> <merged at> <merged head>", a ticket done after the merge; and
@@ -2038,17 +2040,20 @@ phase_busy() {
                | [$short[] | select(IN($built[]) | not) as $t
                    | [$since[] | select(.event == "ticket-done" and .ticket == $t)] | last | values] as $late
                | if ($late | length) < ($short | length) then ["wait", $q], break $held
-                 else $late[] | ["late", $q, .ticket, .head // (.commits | last) // "-", .ts,
-                     $merged.value.ts, $merged.value.head // "-"]
+                 else $late[] | ["late", $q, .ticket,
+                     ((.head // (.commits | last)) | select(. != "")) // "-", .ts, $merged.value.ts,
+                     $merged.value.head // "-"]
                  end]
          end) as $unmerged
       | $unmerged[],
-        (if any($unmerged[]; .[0] == "wait") or any($mine[]; ph == $p and .state == "done") then empty
+        (if $only != "" or any($unmerged[]; .[0] == "wait") or any($mine[]; ph == $p and .state == "done")
+         then empty
          else first(lifecycle | lifecycle_open_prs[] | select((.repo | same) == ($repo | same)) | .url) // empty
            | ["open", .]
          end)
       | @tsv' \
-    -r --arg proj "$project" --argjson p "$p" --argjson tickets "$ticket_list" --arg repo "$repo" <<<"$events") ||
+    -r --arg proj "$project" --argjson p "$p" --argjson tickets "$ticket_list" --arg repo "$repo" \
+    --arg only "$only" <<<"$events") ||
     return
   while IFS=$'\t' read -r kind q n commit done_at merged_at head; do
     case $kind in
@@ -2057,7 +2062,7 @@ phase_busy() {
       late)
         ! merge_holds "$project" "$commit" "$head" || continue
         base=$(team_project "$project" base) || exit 1
-        echo "phase $q has not merged whole in $project: ticket $n was marked done at $done_at, after the merge at $merged_at, and git shows its commit neither in that merge nor in origin/$base as last fetched, so the phase holds the branch until a PR with that work merges"
+        echo "phase $q has not merged whole in $project: ticket $n was marked done at $done_at, after the merge at $merged_at, and git shows its commit neither in that merge nor in origin/$base as last fetched, so the phase holds the branch until a PR with that work merges, or ticket-done $n is logged again with a commit the merge holds"
         ;;
       *) continue ;;
     esac

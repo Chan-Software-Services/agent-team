@@ -17,6 +17,17 @@ teardown() {
   teamd_test_stop
 }
 
+# brought_then_launched <the task branch's tip before the fill>: the fill brought it for phase 2 to
+# origin's main, then launched the phase's first ticket.
+brought_then_launched() {
+  local tip
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  assert_equal "$(head -n 1 <<<"$output")" \
+    "brought phase 2's task branch to origin/main: feat/T7-toil ${1:0:8}..${tip:0:8} in $wt"
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  assert_equal "$(task_tip)" "$tip"
+}
+
 # --fill: a phase's ready tickets launched up to its cap, each in a ticket worktree of its own
 # (team-open --task T7 --ticket NN) at a cap above 1, in the task worktree at cap 1.
 
@@ -277,7 +288,7 @@ into_main() {
 # late_held: the refusal of phase 2 over ticket 03, done after the merge with work nothing shows in
 # it.
 late_held() {
-  echo "phase 2 waits: phase 1 has not merged whole in proj: ticket 03 was marked done at 2026-11-01T10:02:00Z, after the merge at 2026-11-01T10:00:00Z, and git shows its commit neither in that merge nor in origin/main as last fetched, so the phase holds the branch until a PR with that work merges; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+  echo "phase 2 waits: phase 1 has not merged whole in proj: ticket 03 was marked done at 2026-11-01T10:02:00Z, after the merge at 2026-11-01T10:00:00Z, and git shows its commit neither in that merge nor in origin/main as last fetched, so the phase holds the branch until a PR with that work merges, or ticket-done 03 is logged again with a commit the merge holds; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
 }
 
 @test "cap 1's --fill counts a ticket marked done after its phase's merge as merged when the merge holds its commit" {
@@ -286,18 +297,21 @@ late_held() {
   into_main "$late"
   merged_then_done "$late" "[\"$late\"]"
   run_bin -0 --separate-stderr team-next T7 --fill
-  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  brought_then_launched "$late"
 }
 
 @test "cap 1's --fill counts a late ticket whose commit only the merged head holds, as after a squash merge" {
-  local late
+  local late base
   late_ticket
   git -C "${primary:?}" merge -q --squash "$late"
   git -C "${primary:?}" commit -q -m "feat: phase 1 (#9)"
   git -C "${primary:?}" push -q origin main
-  # The task branch takes the squash, as the refusal of a branch with commits its base lacks says.
-  git -C "${wt:?}" merge -q --no-edit main
+  base=$(git -C "${primary:?}" rev-parse HEAD)
   merged_then_done "$late" "[\"$late\"]"
+  refused "phase 2 starts after a merged part, but feat/T7-toil at ${late:0:8} holds commits origin/main at ${base:0:8} does not, so it is not brought to origin/main and no ticket of phase 2 is launched: have a builder merge origin/main into feat/T7-toil in $wt (a merge commit, never a rebase), then run team-next T7 --fill again" \
+    T7 --fill
+  # The task branch takes the squash, as that refusal says.
+  git -C "${wt:?}" merge -q --no-edit main
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
 }
@@ -308,7 +322,18 @@ late_held() {
   into_main "$late"
   merged_then_done "$sha" "[\"$late\"]"
   run_bin -0 --separate-stderr team-next T7 --fill
-  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  brought_then_launched "$late"
+}
+
+@test "cap 1's --fill tells a late ticket's commit by its head before its commits" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" '[]'
+  event ticket-done "$(jq -cn --arg h "$late" \
+    '{ticket: "03", commits: ["0123456"], head: $h, ts: "2026-11-01T10:02:00Z"}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
 }
 
 @test "cap 1's --fill holds a later phase over a late ticket with a commit made after the merge, until that merges" {
@@ -323,7 +348,7 @@ late_held() {
   event merged "$(jq -cn --arg url "$url" --arg h "$after" '{pr: 10, url: $url, merge: "m2", head: $h, by: "team-merge",
     project: "proj", phases_left: [2]}')"
   run_bin -0 --separate-stderr team-next T7 --fill
-  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  brought_then_launched "$after"
 }
 
 @test "cap 1's --fill holds a later phase over a late ticket with no commit git can tell by" {
@@ -332,11 +357,16 @@ late_held() {
   into_main "$late"
   merged_then_done "$late" '[]'
   refused "$(late_held)" T7 --fill
-  # Marked done again, with a commit the repository does not hold, then with a name that is no sha.
-  for commits in '["0123456"]' '["main"]'; do
+  # Marked done again, with a commit the repository does not hold, then with a name that is no sha,
+  # then with an empty one.
+  for commits in '["0123456"]' '["main"]' '[""]'; do
     event ticket-done "$(jq -cn --argjson c "$commits" '{ticket: "03", commits: $c, ts: "2026-11-01T10:02:00Z"}')"
     refused "$(late_held)" T7 --fill
   done
+  # Logged again with a commit the merge holds, as the refusal says, it counts.
+  event ticket-done "$(jq -cn --arg c "$late" '{ticket: "03", commits: [$c], ts: "2026-11-01T10:02:00Z"}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  brought_then_launched "$late"
 }
 
 @test "cap 1's --fill starts no later phase beside an open PR of an earlier one, but adds a ticket to the open PR's own phase" {
@@ -387,8 +417,11 @@ late_held() {
   event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
     project: "proj", phases_left: [1, 2]}')"
   event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  local old
+  old=$(task_tip)
+  into_main "$old"
   run_bin -0 --separate-stderr team-next T7 --fill
-  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+  brought_then_launched "$old"
 }
 
 @test "cap 1's --fill checks the task worktree of the ticket it would launch, past a project whose built ticket keeps its tickets back" {
