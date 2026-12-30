@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use team_model::event::FindingFate;
+use team_model::event::{FindingFate, ProposalKind};
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
 
 use crate::findings::Listed;
@@ -118,7 +118,7 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
     let mut looks: Vec<LookNumbers> = opened
         .iter()
         .filter(|task| on_look_path(replay, task))
-        .filter_map(|task| look(replay, &notes, task, openings.get(task)?.1, until))
+        .filter_map(|task| Some(look(replay, &notes, task, openings.get(task)?.1, until)))
         .collect();
     looks.sort_by(|one, other| (&one.opened, &one.task).cmp(&(&other.opened, &other.task)));
 
@@ -144,16 +144,11 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
     }
 }
 
-fn look(
-    replay: &Replay,
-    notes: &[Listed],
-    task: &TaskId,
-    opened: &Ts,
-    until: &Ts,
-) -> Option<LookNumbers> {
+fn look(replay: &Replay, notes: &[Listed], task: &TaskId, opened: &Ts, until: &Ts) -> LookNumbers {
     let proposals = replay.queue.proposals().proposals();
     let causes: Vec<&ProposalId> = proposals
         .iter()
+        .filter(|proposal| proposal.kind == ProposalKind::Work)
         .map(|proposal| &proposal.id)
         .filter(|id| replay.queue.from(id).contains(task))
         .filter(|id| replay.queue.proposed_at(id).is_some_and(|at| at <= until))
@@ -163,7 +158,7 @@ fn look(
         .filter(|id| replay.queue.opened_at(id).is_some_and(|at| at <= until))
         .filter_map(|id| replay.queue.opened_by(id))
         .collect();
-    Some(LookNumbers {
+    LookNumbers {
         task: task.clone(),
         opened: opened.clone(),
         causes: causes.len(),
@@ -172,7 +167,7 @@ fn look(
             .iter()
             .filter(|note| tasks.contains(&note.task))
             .count(),
-    })
+    }
 }
 
 struct Chains<'h, 'a> {

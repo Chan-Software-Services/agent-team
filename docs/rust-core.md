@@ -214,8 +214,9 @@ A project's registry entry says who triages its plain notes, the architecture re
 A queue audit, a task of the path `queue-audit`, reads every item of the queue in full, none skipped as unchanged (T1113 Q2), and one is due each week, once the allowance's weekly reset has passed since the last was opened, or 7 days after it with no reading of the reset (T1113 Q1).
 `team queue audit` says whether one is due, lists every item for its readers and checks their rows, and writes nothing.
 
-A notes look, a task of the path `notes-look`, sorts the waiting notes of a project whose `notes_look` is true, and one is due for it when a note that can be read has a review older than the allowance's last weekly reset and its last look was opened before that reset, or there is none; with no reading of the reset, 7 days after the later of the last look's opening and the oldest such review.
+A notes look, a task of the path `notes-look`, sorts the waiting notes of a project whose `notes_look` is true and `design_watch` is not, and one is due for it when a note that can be read has a review older than the allowance's last weekly reset and its last look was opened before that reset, or there is none; with no reading of the reset, 7 days after the later of the last look's opening and the oldest such review.
 A note can be read once its task has a merge later than its review, or has closed.
+An open look holds the next one back unless it waits on Daniel, and a closed one whose planner never reported `done` does not count as the last.
 `team findings look` says whether a project's look is due.
 
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).

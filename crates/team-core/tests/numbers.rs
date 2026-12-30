@@ -502,6 +502,15 @@ fn each_look_opened_in_the_window_counts_its_causes_and_what_their_tasks_left() 
     for cause in ["one", "two", "three"] {
         ledger.cause(cause, "T3", DAY3);
     }
+    ledger.event(
+        "team",
+        "proposal-proposed",
+        DAY3,
+        &json!({
+            "proposal": "lesson", "kind": "fact", "project": "proj", "summary": "s",
+            "priority": 3, "size": "S", "body": "0".repeat(64), "from": ["T3"],
+        }),
+    );
     ledger.task("T5", "one cause", DAY3);
     ledger.opens("T5", "one", DAY3);
     ledger.task("T6", "another cause", DAY3);

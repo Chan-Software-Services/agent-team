@@ -127,7 +127,7 @@ due() {
   assert_equal "$output" '[]'
 }
 
-@test "an open look is named, and a closed one that reported done is the last look of a due line" {
+@test "an open look is named, and a closed one is the last look of a due line only if it reported done" {
   quota_reset_ago 10
   held proj T1 12
   local before
@@ -144,6 +144,11 @@ due() {
   assert_equal "$output" "notes look open: T9, opened $now"
   run -0 due
   assert_equal "$output" '[]'
+  closed T9 "$(ago 0)"
+  run_bin -0 team findings look proj
+  assert_regex "$output" "^notes look due since [0-9T:-]+Z: 1 notes wait \\(last look T8, opened $before\\)\$"
+  run -0 due
+  assert_equal "$(jq -c '[.[].session]' <<<"$output")" '["proj"]'
 }
 
 @test "each project that sets notes_look has a look of its own, and only the due one has a finding" {
@@ -161,6 +166,9 @@ due() {
   assert_contains "$output" 'plain does not set notes_look'
   run_bin -1 team findings look nobody
   assert_contains "$output" 'nobody'
+  project_of both 'notes_look = true' 'design_watch = true' >>"$TEAM_HOME/projects.toml"
+  run_bin -1 team findings look both
+  assert_contains "$output" 'both sets design_watch beside notes_look'
 }
 
 @test "team-sweep --json prints the look's finding as the list gives it" {
