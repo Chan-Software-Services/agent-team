@@ -129,6 +129,9 @@ It ends in one list of what waits on Daniel.
 The weekly task that reads every item of the queue in full and gives each a verdict with its evidence.
 It changes nothing: the coordinator applies its fixes, and Daniel answers its choices.
 
+**Dependabot check**:
+The weekly pass, after the allowance's weekly reset, over every registered project's open Dependabot PRs: each one is taken by a task or a proposal, or held with its reason.
+
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
 
