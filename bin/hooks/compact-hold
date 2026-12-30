@@ -28,7 +28,8 @@
 # it is; it runs with the stowed instructions when a stow stands since the session's last release,
 # else the unstowed ones. An event with no usable session_id runs with the unstowed ones too.
 # The instructions, its stdout on exit 0, which Claude Code gives the compaction's summary. Both
-# have it name what is on disk and leave the text out, and carry over from an earlier summary
+# have it name by file or id, and leave the text out of, what came before the last stow (the
+# unstowed ones only what an earlier summary carried from before it), and carry over from that
 # nothing the ledger, tasks/ or the memory holds (no finished task, merged PR or lesson):
 #   stowed    "The coordinator stowed at <HH:MM> UTC (team-stowed), so the disk holds what came
 #             before then. Copy word for word only what came after the stow: ..." (Daniel's

@@ -28,7 +28,7 @@ For each decision, answer, wait and lesson in it, write it to its one home:
 
 Write notes that point at the source of truth (the ledger, a PR URL, a file), never temp paths, versions or ids that rot.
 Writing them is the whole step: the heartbeat's checkpoint commits every record within five minutes, so never commit one by hand; `team-checkpoint --force` when one must be durable now.
-Every promise to Daniel still open needs its `team owe add` or `team-current add` line by now, since a compaction's summary copies no promise made before the stow.
+Every promise to Daniel still open needs its `team owe add` or `team-current add` line by now, since a stowed compaction's summary is told to copy no promise made before the stow.
 Then run `team-stowed`, which records the stow, so an auto-compaction `compact-hold` is holding runs.
 
 ## When an auto-compaction is held

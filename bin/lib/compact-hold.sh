@@ -24,7 +24,7 @@
 #   compact_hold_session <id>     whether <id> may name a record: letters, digits and dashes.
 #   compact_hold_read <session>   prints the session's record, the empty one (every time null,
 #                                 blocks 0, summary_due false) with no file; fails, saying so on
-#                                 stderr, for a file that is not one JSON object.
+#                                 stderr, for a file that is not JSON or holds no JSON object.
 #   compact_hold_update <session> <program> [jq arguments...]
 #                                 under the lock, runs the jq <program> on the record as
 #                                 compact_hold_read prints it, with $now the time in epoch seconds
