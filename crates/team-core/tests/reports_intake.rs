@@ -325,6 +325,7 @@ fn verdict_problems(role: Role) -> Vec<String> {
     let facts = Facts {
         reviewers: Vec::new(),
         heads: BTreeMap::new(),
+        outside_scope: BTreeMap::new(),
         apps: Vec::new(),
         pr_project: String::new(),
     };

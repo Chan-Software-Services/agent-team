@@ -49,7 +49,9 @@ A resume on another machine has the notebook and no file: `team-thread wait` wit
 ## Show Daniel a prototype
 
 Draw a question of looks before you ask it, and whatever Daniel asks to see, by the `draw-options` skill: it says what is drawn and what is asked in words, and how a question of behaviour is drawn over the real app.
-Something Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
+When Daniel asks to open one and click around in it, report `blocked` with `what` `open-prototype` and `why` `<each prototype directory of the round, by its full path> <option>`, and go on waiting in the thread: the coordinator posts the link there.
+A picture taken over the real app has no page to open: say so in the thread, offer more pictures of it, and send no report.
+What such a page cannot do and Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
 
 1. Post the pictures with `{{team_bin}}/team post --interview {{task}} --file <file> --attach <picture> --attach <picture>`, one `--attach` per picture, with each picture's name and caption in its text.
    A message takes at most 10 images and 25 MiB in all, and any more go on the next ids it prints, in order, so post ten or fewer at a time.
@@ -75,7 +77,7 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
    When the task fixes a bug, its first ticket starts by reproducing the bug end to end, as its user meets it, with `/diagnosing-bugs`, as a failing test before any code changes, and no ticket ends with that test failing: the one that adds it also makes it pass.
    With more than eight tickets, or when another open or queued task waits on files this one changes, group them into phases in `spec.md`: each phase ends in its own PR that leaves `{{base}}` working, and the phase that changes the files others wait on comes first; give each ticket of a phase after the first a `Phase: <n>` line, which `team-next` reads to hand a phase's last ticket on to that phase's deliverer.
    Give each ticket one `Touches:` line, the paths of `scope.txt` it changes joined by ", " (`Touches: bin/team-next, tests/team-next.bats`), and keep tickets that may build at once disjoint: where two must share a file, such as a test helper or the manual, block one on the other; when a phase has tickets that may build at once, propose its cap with one `Parallel:` line in `spec.md`, a cap from 1 to 3 per phase (`Parallel: 2` or `Parallel: 2, 1`), 1 where they share too much to gain.
-3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, whose approval may let the PR merge with no second ask when it changes nothing outside it.
+3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, and the PR merges with a file outside it only when the review that stands for the head confirms that file.
 4. Post in the interview thread that the plan is written and goes to the coordinator now.
 5. Run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 {{> invented-examples}}

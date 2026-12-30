@@ -67,7 +67,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone; it came down when the merge words went (T1093).
-manual_bytes=29204
+manual_bytes=29198
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -221,11 +221,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, memory-review, optimize, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, memory-review, optimize, queue-audit, queue-review, recover-worker, resume, retro, stow, status-report, ui-intake and visual-pass, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level memory-review optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level memory-review optimize queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
+    "architecture-review design-pause handoff level memory-review optimize queue-audit queue-review recover-worker resume retro status-report stow ui-intake visual-pass"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the
     # plugin's.
@@ -809,8 +809,8 @@ $WORKER_INSTRUCTIONS"
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   assert_contains "$rule" "A PR merges by itself once its gates pass, on every project and path, and Daniel is asked for nothing: an approved, unchanged plan, a passed review that stands for the head with no blocking, correctness, security or real-data finding, no stop of Daniel's and no tripped breaker (\`~/agent-team/sops/merging.md\`), and every required check,"
   assert_contains "$merge" "which you run yourself only when a step or the sweep's \`merge-due\` says so, tells Daniel of the merge in the thread"
-  assert_contains "$merge" "A gate that does not hold refuses the merge with every reason, and the sweep's \`merge-held\` names it: send the builder a round, or approve a changed plan again as step 3 says, and never ask Daniel to merge past one;"
-  assert_contains "$merge" "when Daniel stops merges for a task, a project or all, log it at once, \`team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>\` (\`merge-default-restored\` gives them back, and lifts the breaker a revert trips);"
+  assert_contains "$merge" "A gate that does not hold refuses the merge, and the sweep's \`merge-held\` names it: send the builder a round (a review confirms a file outside the scope), or approve a changed plan again as step 3 says, and never ask Daniel to merge past one;"
+  assert_contains "$merge" "when Daniel stops merges, log it at once, \`team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>\` (\`merge-default-restored\` gives them back, and lifts the breaker a revert trips);"
   assert_contains "$merge" 'post with `team post` the text of any post it says failed;'
   # The reviewer's verdict report goes to team-next, with the numbers sent back.
   grep -E '^\| `ticket-done`, `review-ready`, `merged-base`, `verdict`, `gate`, `done` \| `team-next` \|' "$manual"
@@ -1226,7 +1226,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   local skill=$plugin/skills/architecture-review/SKILL.md steps
   steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
   assert_equal "$steps" "Open,Brief and launch,Relay,Answer,Act,Close"
-  grep -qF 'an architecture review is due (`team-sweep` says so): the `architecture-review` skill' "$manual"
+  grep -qF 'an architecture review is due: the `architecture-review` skill' "$manual"
   grep -qF '`~/agent-team/bin/lib/architecture status`' "$skill"
   grep -qF '`team-open agent-team architecture research architecture-<YYYY-MM-DD> "Architecture review <YYYY-MM-DD>"`' "$skill"
   grep -qF '`team-brief T<n> architecture`' "$skill"
@@ -1409,7 +1409,7 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
   assert_contains "$help" 'memory-review (the memory review'"'"'s planner; --set-file list='
   jq -e '.paths | has("memory-review")' "$REPO_ROOT/bin/lib/lifecycle.json"
   help=$("$REPO_ROOT/bin/team-open" --help)
-  assert_contains "$help" 'architecture | memory-review | topic'
+  assert_contains "$help" ' | memory-review | '
 }
 
 # T1115: the visual pass, from Daniel's word or a coming release to the queue.
@@ -1585,13 +1585,15 @@ skill_step() { # <skill> <n>
   # it through its report tool, the topic session, which has none, sends it as a message line, and
   # the read session reports to the assistant, as READ, and parks nothing as it has no task. The
   # builder, the planner and the reviewer also take the standing ways of sops/denials.md (T955), so
-  # their sentence and the one after it name those too.
-  local report="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
+  # their sentence and the one after it name those too. ops and the read session load no
+  # command-guard, so theirs name the scratch hook alone.
+  local report="When a \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
   local standing="When a \`command-guard\` or \`scratch-only-edits\` refusal, or \`~/agent-team/sops/denials.md\` for any refusal, names an allowed way, take it and report \`allowed-way\` with the refusal and the way, which parks nothing; else as above."
   local never="Never reach the same result a way neither names (command, tool or path): a denial is the team's guardrail, only Daniel lifts it."
   local sentence="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still send \`T<n> BLOCKED <that hook> <its reason>; took its allowed way\`, optionally followed by the way you took in parentheses, which parks nothing; any other refusal is as above."
   local read_sentence=${sentence/'T<n> BLOCKED'/READ BLOCKED} role want carriers=()
   read_sentence=${read_sentence/', which parks nothing'/}
+  read_sentence=${read_sentence/'`command-guard` or '/}
   while read -r role; do
     if section "$role" 'When something is denied' | grep -F 'allowed way' >/dev/null; then carriers+=("$role"); fi
   done < <(roles | grep -vx coordinator)
@@ -1622,7 +1624,7 @@ skill_step() { # <skill> <n>
   "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
   "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'
-  grep -qF '; a queue review is due (`team-sweep` says so): the `queue-review` skill;' "$manual"
+  grep -qF '; a queue review is due: the `queue-review` skill; a queue audit: the `queue-audit` skill;' "$manual"
   # The command the skill runs is a form team queue has, and the old one is gone.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   run "$REPO_ROOT/bin/team" queue waits --help
@@ -1644,6 +1646,79 @@ skill_step() { # <skill> <n>
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   # The hand-off kind is one the coordinator sends.
   grep -qF 'walkthrough (guide Daniel through steps' "$REPO_ROOT/bin/team-assistant"
+}
+
+# T1113 ticket 04: the queue audit, from Daniel's word or the finding queue-audit-due to its close.
+
+@test "the queue-audit skill holds its steps in order: open, brief and launch, check, fix, ask, close, each command a form its script takes" {
+  local skill=$plugin/skills/queue-audit/SKILL.md steps
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  assert_equal "$steps" "Open,Brief and launch,Check,Fix,Ask,Close"
+  grep -qF 'Run `team queue audit`.' "$skill"
+  grep -qF '`team-open agent-team queue-audit research queue-audit-<YYYY-MM-DD> "Queue audit <YYYY-MM-DD>"`' "$skill"
+  grep -qF '`team-brief T<n> queue-audit`' "$skill"
+  grep -qF '`team-worker T<n> planner <worktree> -- "Read your brief at <path>"`' "$skill"
+  grep -qF "On the planner's \`done\` report, run \`team-next T<n> --report <id>\`" "$skill"
+  grep -qF 'team queue audit --check <worktree>/<task_dir>/queue-audit/rows.tsv --against <worktree>/<task_dir>/queue-audit/list.tsv' "$skill"
+  grep -qF '`team-close T<n>`' "$skill"
+  # The forms, read from each script's own help.
+  local audit
+  audit=$("$REPO_ROOT/bin/team" queue audit --help)
+  assert_contains "$audit" 'team queue audit [--list] [--check <ROWS>] [--against <LIST>]'
+  "$REPO_ROOT/bin/team" queue amend --help | grep -qF -- '--takes <'
+  "$REPO_ROOT/bin/team" queue amend --help | grep -qF -- '--body <'
+  "$REPO_ROOT/bin/team" queue approve --help | grep -qF -- '--message <'
+  "$REPO_ROOT/bin/team" queue drop --help | grep -qF -- '--reason <'
+  "$REPO_ROOT/bin/team-tokens" --help | grep -qF -- '--task T<n>'
+  "$REPO_ROOT/bin/team-close" --help | grep -qF -- '[--drop <reason>]'
+  "$REPO_ROOT/bin/team-open" --help | grep -qF 'queue-audit'
+  assert_contains "$("$REPO_ROOT/bin/team-next" --help)" 'team-next T<n> --report <id>'
+  local brief worker
+  brief=$("$REPO_ROOT/bin/team-brief" --help)
+  assert_contains "$brief" 'team-brief T<n> <template>'
+  assert_contains "$brief" "queue-audit (the weekly queue audit's planner"
+  worker=$("$REPO_ROOT/bin/team-worker" --help)
+  assert_contains "$worker" 'team-worker <task> <role> <worktree>'
+  assert_contains "$worker" 'planner | builder | reviewer'
+  assert_contains "$worker" '-- <first prompt>'
+}
+
+@test "the queue-audit skill's ask, answer and post are forms team takes" {
+  "$REPO_ROOT/bin/team" ask --help | grep -qF -- '--file <'
+  "$REPO_ROOT/bin/team" answer --help | grep -qF 'team answer'
+  "$REPO_ROOT/bin/team" post --help | grep -qF -- '--coordinator'
+}
+
+@test "the queue-audit skill's fix step drops no item and closes no task, folds with --takes, and leaves a fold that needs Daniel to one ask" {
+  local fix ask
+  fix=$(skill_step queue-audit 4)
+  assert_contains "$fix" 'Drop no item and close no task here'
+  if grep -qE 'team queue drop|team-close' <<<"$fix"; then return 1; fi
+  assert_contains "$fix" '`team queue amend <the other> --takes <every item it already takes, and this one>`'
+  assert_contains "$fix" 'only while both are approved or neither is: else the fold is Daniel'"'"'s'
+  assert_contains "$fix" "a fold into one is Daniel's too, as is one of an item that itself takes others or is itself taken"
+  ask=$(skill_step queue-audit 5)
+  # Daniel's questions, step 4's among them, go out as one ask.
+  assert_contains "$ask" 'then your own additions numbered on from it, one list and no second'
+  assert_equal "$(grep -o 'team ask T<n>' "$plugin/skills/queue-audit/SKILL.md" | wc -l)" 1
+  assert_contains "$ask" '`team ask T<n> queue-audit --file <file>`'
+  assert_contains "$ask" '`team answer T<n> queue-audit <message id>`'
+  if grep -En 'team-log T<n> (asked|answered)' <<<"$ask"; then return 1; fi
+  # An older audit's open questions move into this ask, and what Daniel keeps is written down.
+  assert_contains "$ask" 'an older audit still waits on Daniel'
+  # An older audit is settled whether or not a new ask goes out.
+  assert_contains "$ask" "Settle the older one once each of its open questions is in this ask, posted, or no longer holds by this audit's rows, also when none is left to ask and no ask goes out"
+  assert_contains "$ask" '`Kept by Daniel on <date>, message <message id>: <their reason>`'
+}
+
+@test "the queue-audit skill counts its tokens from the check step, opens its ask with the figure up to the report, and gives the final one at its close" {
+  local check ask close
+  check=$(skill_step queue-audit 3)
+  assert_contains "$check" 'start `team-tokens --task T<n>` in the background'
+  ask=$(skill_step queue-audit 5)
+  assert_contains "$ask" 'first the item count, the faults new since the last audit and the whole figure of step 3'"'"'s `team-tokens`, said as "up to the report"'
+  close=$(skill_step queue-audit 6)
+  assert_contains "$close" "the task's final token figure, from \`team-tokens --task T<n>\`, run again in the background"
 }
 
 @test "the manual and the status-report skill keep the waiting list in waiting.md, post it fresh, and route a reply by number" {

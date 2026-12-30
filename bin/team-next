@@ -153,12 +153,13 @@
 # such a ticket runs) "; ready and waiting for a slot: <tickets>", each with no Touches: line marked
 # so; having launched nothing with none ready and no built ticket's project taking it, "nothing to
 # launch: <each ticket of the phase not done with what it waits on>", or with every ticket done
-# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". A room
-# refusal (exit 75) of team-worker stops the fill, "no room for build-NN: the launch said <its last
-# stderr line>; ready and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill
-# once there is room", exit 75, and so does team-open's (its pool's lock, or a treehouse pool with
-# no free slot), "no worktree for ticket NN: <team-open's reason>; ..."; the ticket worktree is kept
-# for the next fill, and any other failure exits with its code.
+# "phase <p>'s tickets are all done: its deliverer comes from the last ticket's DONE". An exit 75
+# of team-worker (no room, or an admission that judged nothing) stops the fill, "not launched:
+# build-NN: the launch said <its last stderr line>; ready and waiting: <NN and the tickets after
+# it>; run team-next T<n> --fill to try again", exit 75. So does one of team-open (its pool's lock,
+# or a treehouse pool with no free slot), "no worktree for ticket NN: <team-open's reason>; ready
+# and waiting for room: <NN and the tickets after it>; run team-next T<n> --fill once there is
+# room". The ticket worktree is kept for the next fill, and any other failure exits with its code.
 # Before it launches a ready ticket, --fill relaunches each running ticket of that phase, and each
 # built one it asks, whose builder, its latest launch in its ticket worktree, has no live session
 # (claude agents --json) and was stowed (the task's latest stowed follows that launch), crashed (it
@@ -189,9 +190,9 @@
 # NN's builder <session> is gone: recover it (the recover-worker skill)", nor is one of its whose
 # ticket worktree is not on this machine, "ticket NN's builder <session> is gone, and its worktree
 # <path> is not on this machine: make it with team-open --task T<n> --resume <project> --ticket NN,
-# then run team-next T<n> --fill again". A room refusal of a relaunch stops the fill as a launch's
-# does, "no room for resume-build-NN: ...; ready and waiting for room: <NN, the relaunches after it
-# and the ready tickets>; ...".
+# then run team-next T<n> --fill again". An exit 75 of a relaunch stops the fill as a launch's
+# does, "not launched: resume-build-NN: ...; ready and waiting: <NN, the relaunches after it and
+# the ready tickets>; ...".
 # A DONE <NN> whose sender's launch has a ticket (ticket NN's builder in its ticket worktree,
 # T<n>-builder-NN; one of another ticket is refused) is integrated, under the lock
 # ~/.local/state/agent-team/integrate/T<n>.lock, an exclusive flock waiting TEAM_NEXT_LOCK_SECONDS
@@ -209,20 +210,31 @@
 # integrated ..." when it is there, or when the tip holds it, as after a run that ended past its
 # fast-forward with another ticket landed on top since, the fourth check then passing); the ticket's
 # file and its build notes NN.md and NN-* are copied back from the ticket worktree's task directory
-# into the task worktree's, "copied back <path>" each; the report's events are logged, the
-# ticket-done with head, the head the ticket landed as (the task branch's new tip but on such a
-# rerun); and the ticket worktree is returned (below). While the task branch takes none of the
-# ticket's phase (as --fill says above), only the first three checks run and the events are logged,
-# the ticket-done with no head: nothing is integrated, the ticket is built, its worktree is kept,
-# and --fill, which the hand-off then is, says why. Then the lock is released, and the hand-off is
-# read again: once the phase's tickets are all done, its deliverer as above, unless a builder launch
-# of a deliver brief follows the phase's last ticket-done, "already handed off: <that launch>", exit
-# 0; else --fill's, none ready being no refusal, and the refusal above, exit 1, coming after the
-# events are logged. A rerun once the ticket-done is logged skips the checks and the logging
-# ("already logged ..."), and goes on from the return, unless the ticket is built: then it is
-# checked again and, once the branch takes it, integrated and its ticket-done logged again with its
-# head. The "already handed off" refusal above holds for a DONE from the task worktree only. Nothing
-# is pushed: the task branch reaches origin with the deliverer's push.
+# into the task worktree's, "copied back <path>" each, over what is there. So is each other file
+# there that the archive leaves out (archive_left_out): a picture, a file over 1 MiB, one that may
+# hold a secret, or one with an email address at a public provider. Where the task worktree holds
+# other bytes under such a file's name, those stay and the ticket's goes into ticket-NN/ beside it
+# (ticket-NN-2/ and so on), "copied back <path>, keeping <path> as it was". Left in the ticket
+# worktree and lost with it, "left behind <path>: <why>" each: a link, a video, a trace, build or
+# Playwright output, installed packages, a nested repository, stack logs, Lighthouse reports, a file
+# that may hold a secret whose place beside the archive would keep, and one of those other files
+# that the task worktree cannot take without writing through a link or a file ("left behind <path>:
+# <path> is not a directory"). A folder the archive names "over 200 files", and a top ui/, give
+# their pictures alone, and one line, "left behind <path>: <why>, but for its pictures", names the
+# rest.
+# Then the report's events are logged, the ticket-done with head, the head the ticket landed as (the
+# task branch's new tip but on such a rerun); and the ticket worktree is returned (below). While the
+# task branch takes none of the ticket's phase (as --fill says above), only the first three checks
+# run and the events are logged, the ticket-done with no head: nothing is integrated, the ticket is
+# built, its worktree is kept, and --fill, which the hand-off then is, says why. Then the lock is
+# released, and the hand-off is read again: once the phase's tickets are all done, its deliverer as
+# above, unless a builder launch of a deliver brief follows the phase's last ticket-done, "already
+# handed off: <that launch>", exit 0; else --fill's, none ready being no refusal, and the refusal
+# above, exit 1, coming after the events are logged. A rerun once the ticket-done is logged skips
+# the checks and the logging ("already logged ..."), and goes on from the return, unless the ticket
+# is built: then it is checked again and, once the branch takes it, integrated and its ticket-done
+# logged again with its head. The "already handed off" refusal above holds for a DONE from the task
+# worktree only. Nothing is pushed: the task branch reaches origin with the deliverer's push.
 # Every run but --ci's, before its hand-off (once its events are logged, or in --fill before it
 # launches), returns each open ticket worktree on this machine whose ticket is done (a ticket-done
 # since the worktree was given to it and its latest launch there, the ticket not built) through
@@ -506,6 +518,13 @@
 # one --attach is there for each picture. No link is followed to write it (write_unlinked): one is
 # refused, with exit 1. A picture that is missing, or more than 10 under one question (the most one
 # Discord message takes), is named, with no ask printed, and exit 1.
+# When the pictures' directories hold a page (page.json, which a picture of the real app has none
+# of), a line before the ask has what to run when Daniel asks to open one: look open with each such
+# directory, and the team post that puts its link in the task's thread. The ask stays open.
+# A blocked report of open-prototype, whose why is "<each prototype directory> <option>", Daniel's
+# word in an interview, a walk or a topic to open one, has as its last line "no hand-off for BLOCKED
+# open-prototype: run <look open>, then <team post --interview>, then team-log T<n> resumed
+# id=<the park the report made>". A directory with no page.json is named, with exit 1.
 # Daniel's pick beside the build: a pass of a task with a pick (pick/pick.json in its plan's task
 # directory) that has an option due in the verdict's project (pick_due in bin/lib/team.sh) first
 # puts the comparison look compare left in that project's worktree, pick/compare.json, in the task's
@@ -1077,7 +1096,7 @@ if [[ -n $ci ]]; then
     wait_url='' wait_head='' wait_state='' wait_since='' wait_from='' wait_project='' wait_review=''
     json_vars --ledger wait_url='checks_wait | .url' wait_head='checks_wait | .head' wait_state='checks_wait | .state' \
       wait_since='checks_wait | .since' wait_project='checks_wait_of | .project // empty' \
-      wait_review='. as $events | checks_wait_of | select(. != null) | $events[.review] | tojson' \
+      wait_review='. as $events | checks_wait_of | select(. != null) | $events[.review] | del(.confirmed) | tojson' \
       wait_from='checks_wait as $w | select($w != null and (same_head($w.head; $w.reviewed) | not))
         | [.[] | select(.event == "caught-up" and same_head(.head; $w.head))] | last | .from' <<<"$events"
     [[ -n $wait_url ]] || die "$task's latest review is not a pass on an open PR, so no checks wait for a merge"
@@ -1347,6 +1366,10 @@ if [[ -z $fill ]]; then
     -c --arg id "$report_id" --arg sent_back "$sent_back" <<<"$report") ||
     usage_error "--sent-back takes none, a JSON list or a comma list of finding numbers, got '$sent_back'"
 fi
+# The same events in a file, one a line, for the jq runs of a verdict, whose confirmed paths may be
+# longer than a command line takes: --slurpfile reads it as the array $parsed.
+parsed_file=$(team_mktemp) || exit 1
+jq -c '.[]' <<<"$parsed" >"$parsed_file"
 
 # pr_url_project <url>: the project of the task's open worktree whose repo holds the PR <url>, or
 # nothing. The PR's repo and each project's repo, owner/name, are compared in canonical form (a
@@ -1395,7 +1418,9 @@ same_def='def same($p): .event == $p.event and
 # - sender_wt, launch_project, sender_ticket, sender_session: the worktree, as a local path, the
 #   project, the ticket (a ticket worktree's builder's) and the session of the launch of the session
 #   the report's done or paused names (a launch of null's when it names none).
-# - review: the report's pending review, or null.
+# - review: the report's pending review less its confirmed paths, which only the ledger's line needs
+#   and which may be longer than a command line takes, or null.
+# - review_at: the index of the event that holds that review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
   | map(select(.event == "launch" and .session == $session)) | last
   | . + {worktree: (.worktree | local_path($home))};'
@@ -1407,7 +1432,7 @@ held_prog="$same_def"' . as $events
        | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
            | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
-sender_ticket='' sender_session='' review=''
+sender_ticket='' sender_session='' review='' review_at=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
       "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
       paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
@@ -1423,8 +1448,10 @@ json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", 
   sender_wt="$launch_def sender_launch | .worktree | tostring" \
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
-  review='$parsed | map(select(.event == "review")) | first | tojson' \
-  -- --argjson report "$report" --argjson parsed "$parsed" <<<"$events"
+  review='$parsed | map(select(.event == "review")) | first | del(.confirmed) | tojson' \
+  review_at="($held_prog) | [.events[] | select(.event.event == \"review\") | .at] | first | tojson" \
+  -- --argjson report "$(jq -c '{kind, pending: [.pending[]? | {verdict}]}' <<<"$report")" \
+  --slurpfile parsed "$parsed_file" <<<"$events"
 
 # Whether a launch of the task read brief-<name>: brief_launched <name>
 brief_launched() {
@@ -1490,10 +1517,11 @@ fi
 # then returns the done tickets' worktrees (return_done_tickets); a second call does nothing.
 # Each event is read as its kind, whether it is held (held, missing or nothing), its count of
 # fields and its key=value fields, NUL-separated, in one jq run. A reviewer's done from a report
-# shows no review or target: its review is the next line's.
+# shows no review or target: its review is the next line's. A review's confirmed goes to team-log in
+# a file, since its paths may be longer than a command line takes.
 events_logged=''
 log_events() {
-  local records i n name fields
+  local records i j n name fields logged confirmed
   [[ -z $events_logged ]] || return 0
   events_logged=1
   mapfile -d '' -t records < <(jq -j 'def shown: if .report_id then del(.review, .target) else . end | del(.ts, .task, .event, .report_id);
@@ -1510,7 +1538,15 @@ log_events() {
     elif [[ ${records[i + 1]} == missing ]]; then
       die "teamd recorded report $report_id, but $task's ledger holds no $name of it: ${fields[*]}"
     else
-      sibling team-log "$task" "$name" "${fields[@]}" || exit
+      logged=("${fields[@]}") confirmed=''
+      for j in "${!logged[@]}"; do
+        [[ ${logged[j]} == confirmed=* ]] || continue
+        confirmed=$(team_mktemp) || exit 1
+        printf '%s\n' "${logged[j]#*=}" >"$confirmed"
+        logged[j]=confirmed-file=$confirmed
+      done
+      sibling team-log "$task" "$name" "${logged[@]}" || exit
+      [[ -z $confirmed ]] || team_tmp_rm "$confirmed"
       echo "logged $name ${fields[*]}"
     fi
   done
@@ -1691,8 +1727,8 @@ cap_of() {
 
 # launch_ticket <NN> <project> <cap> <the tickets waiting after it>: ticket NN's builder, at cap 1
 # in the task's worktree (T<n>-builder), else in a ticket worktree of its own (team-open --task T<n>
-# --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal (exit 75) of team-open
-# or team-worker stops the fill, naming NN and the tickets after it.
+# --ticket NN, which a rerun reuses) on team-brief --ticket; an exit 75 of team-open or
+# team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
   local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kits worktree opened brief id rc out said
   local session=$task-builder
@@ -1721,7 +1757,7 @@ launch_ticket() {
   sibling_said '' team-worker "$task" builder "$worktree" "${toolkits[@]}" -- "Read your brief at $brief"
   id=$out said=${said:-it printed nothing}
   if ((rc == 75)); then
-    echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $n$rest; run team-next $task --fill once there is room" >&2
+    echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $n$rest; run team-next $task --fill to try again" >&2
     exit 75
   elif ((rc != 0)); then
     echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -1803,8 +1839,8 @@ relaunch_prog='$sessions_f[0] as $sessions | . as $events
 # T<n> resume or resume-crash --ticket NN --name resume-build-NN (the lowest -k from 2 after it
 # whose brief no launch read), as T<n>-builder-NN with its launch's toolkits, those carry_toolkits
 # keeps, and names each running one's other gone builder, and one from before the restart whose
-# process runs; a built ticket's missing worktree is named by built_lines; a room refusal (exit
-# 75) stops the fill.
+# process runs; a built ticket's missing worktree is named by built_lines; a launch's exit 75
+# stops the fill.
 relaunch() {
   local running_json plan report=null file entry kind n session project worktree name k toolkits=() brief force
   local is_built boot pids
@@ -1869,7 +1905,7 @@ relaunch() {
       for ((j = i + 1; j < ${#entries[@]}; j++)); do
         [[ $(jq -r .kind <<<"${entries[j]}") == @(gone|runs) ]] || rest+=", $(jq -r .ticket <<<"${entries[j]}")"
       done
-      echo "${0##*/}: no room for $name: the launch said $said; ready and waiting for room: $rest$2; run team-next $task --fill once there is room" >&2
+      echo "${0##*/}: not launched: $name: the launch said $said; ready and waiting: $rest$2; run team-next $task --fill to try again" >&2
       exit 75
     elif ((rc != 0)); then
       echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -2232,14 +2268,15 @@ write_unlinked() (
 
 # picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
 # the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
-# the ask takes (see the header); any other report leaves them as they are.
+# the ask takes (see the header), and page_dirs to the pictures' directories that hold a page; any
+# other report leaves them as they are.
 picture_ask() {
   # The label may be indented, bold or a list item: a line left unread would drop its pictures
   # unsaid.
   local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
-  local file role line question='the round' picture option options text='' n=0 worktree root=/
+  local file role line question='the round' picture option options text='' n=0 worktree root=/ directory
   local -a pictures problems=()
-  local -A seen attach=()
+  local -A seen attach=() dirs=()
   json_vars file='map(select(.event == "question")) | last | .text // empty' \
     role='map(select(.event == "question")) | last | .role // empty' <<<"$parsed"
   file=${file/#\~\//$HOME/}
@@ -2264,6 +2301,11 @@ picture_ask() {
         seen[$option]=1
         [[ -n ${attach[$picture]:-} ]] || attached+=" --attach $(printf '%q' "$picture")"
         attach[$picture]=1
+        # look shoot leaves a page's pictures in shots/ beside its page.json.
+        directory=${picture%/*}
+        directory=${directory%/shots}
+        [[ -n ${dirs[$directory]:-} || ! -f $directory/page.json ]] || page_dirs+=("$directory")
+        dirs[$directory]=1
       done
       line="Pictures: $options"
     fi
@@ -2281,15 +2323,52 @@ picture_ask() {
   asked_file=$(printf '%q' "$asked_file")
 }
 
+# look_open <directory>...: the command that opens the prototypes in them.
+look_open() {
+  printf 'node %q open' "$TEAM_CODE/servers/look.mjs"
+  printf ' --dir %q' "$@"
+}
+
+# open_steps: for a blocked report of open-prototype, whose reason is "open-prototype <each
+# directory> [<option>]", sets steps to what opens it for Daniel (see the header); any other report
+# leaves it empty.
+open_steps() {
+  local reason word option='' park
+  local -a words directories=()
+  json_vars reason='map(select(.event == "blocked")) | last | .reason // empty' <<<"$parsed"
+  [[ $reason == "open-prototype "* ]] || return 0
+  read -ra words <<<"${reason#* }"
+  for word in "${words[@]}"; do
+    word=${word/#\~\//$HOME/}
+    if [[ $word == /* && -f $word/page.json && -z $option ]]; then
+      directories+=("$word")
+    elif [[ $word =~ ^[A-Z][0-9]*$ && -z $option ]]; then
+      option=$word
+    else
+      die "no prototype to open for $task's report: $word is no directory with a page.json, nor an option after one; have its sender name each prototype directory by its full path, then the option"
+    fi
+  done
+  ((${#directories[@]})) ||
+    die "no prototype to open for $task's report: it names no directory; have its sender name each prototype directory by its full path, then the option"
+  steps="run $(look_open "${directories[@]}")${option:+ --option $option}, then team post --interview $task --file <a file with the link it prints>"
+  park=$(task_event_array "$task" | ledger_jq 'lifecycle.parks | map(select(.kind == "blocked" and .reason == $reason)) | last | .id // empty' \
+    -r --arg reason "$reason") || exit
+  steps+=${park:+", then team-log $task resumed id=$park"}
+}
+
 if [[ $handoff == none ]]; then
   log_events
   if [[ $kind == QUESTION ]]; then
     # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
-    asked_file='<question>' asked_role='<role>' attached=''
+    asked_file='<question>' asked_role='<role>' attached='' page_dirs=()
     picture_ask
+    ((!${#page_dirs[@]})) ||
+      echo "when Daniel asks to open one: $(look_open "${page_dirs[@]}") --option <option>, then team post $task --file <a file with the link it prints>; the ask stays open"
     echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role$attached"
   else
-    echo "no hand-off for $kind"
+    steps=''
+    open_steps
+    echo "no hand-off for $kind${steps:+ open-prototype: $steps}"
   fi
   exit 0
 fi
@@ -2347,7 +2426,7 @@ record_notes() {
   local at file out rc said
   at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
     | .events[] | select(.event.event == "review") | $all[.at] | select([queued_notes] != []) | .ts' \
-    -r --argjson parsed "$parsed") || exit 1
+    -r --slurpfile parsed "$parsed_file") || exit 1
   [[ -n $at ]] || return 0
   file=$(round_findings_file absolute)
   # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
@@ -2390,9 +2469,8 @@ findings_look() {
       fields=("url=$pr_url" "head=$look_head" outcome=failed look=true "failed=$(jq -c 'map({name, class, kind, link, step})' <<<"$own")")
       # A rerun of the same report logs the look once: a ci look of this head after the review
       # the ledger already held.
-      logged=$(jq -r --argjson held "$held" --arg url "${pr_url%/}" --arg head "$look_head" '
-        ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
-        | select($at != null) | any(.[$at + 1:][]; .event == "ci" and .look == true
+      logged=$(jq -r --argjson at "$review_at" --arg url "${pr_url%/}" --arg head "$look_head" '
+        select($at != null) | any(.[$at + 1:][]; .event == "ci" and .look == true
           and (.url | rtrimstr("/")) == $url and (.head | startswith($head) or ($head | startswith(.head))))' <<<"$events")
       if [[ $logged == true ]]; then
         echo "already logged ci ${fields[*]}"
@@ -2542,8 +2620,7 @@ design_pause() {
   pause=$(ledger_jq '. as $events
     | def sent_widening: (.sent_back // []) as $s | [(.widening // [])[] | select(IN($s[]))];
       def and_list: map(tostring) | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
-    ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
-    | [project_reviews($project)[] | select($at == null or . < $at)] as $before
+    [project_reviews($project)[] | select($at == null or . < $at)] as $before
     | ($before | last | if . == null then null else $events[.] end) as $prev
     | ($review | sent_widening) as $w
     | (($prev // {}) | sent_widening) as $p
@@ -2559,7 +2636,7 @@ design_pause() {
        answer: ($events | numbered_answer($id; 5)),
        areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
        project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
-    -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
+    -c --argjson review "$review" --argjson at "$review_at" --arg project "$launch_project" <<<"$events") || exit 1
   json_vars k=.k id=.id churn=.churn asked=.asked open=.open answer=.answer areas='.areas | tojson' \
     project=.project <<<"$pause" || exit 1
   # A project without design_watch keeps the churn line, which leaves the decision to the
@@ -2783,10 +2860,11 @@ if [[ $handoff == review ]]; then
 
   # The latest review of the hand-off's project's phase made in that project (project_reviews in
   # bin/lib/ledger.jq), or null: another repository's review is no review of this PR, and another
-  # repository's merge ends no phase of it; and the time of the merge that started the phase.
+  # repository's merge ends no phase of it; and the time of the merge that started the phase. The
+  # review goes to jq as an argument, so without its confirmed list, which can be too long for one.
   latest='' phase_merged=''
   json_vars --ledger latest='phase_start($project) as $k | . as $events
-      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] end' \
+      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] | del(.confirmed) end' \
     phase_merged='phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
     -- --arg project "$project" <<<"$events"
   if [[ -z $latest ]]; then
@@ -2944,11 +3022,11 @@ else
 fi
 
 # integrate: ticket NN's tested head fast-forwards the task branch, under the task's lock, as the
-# header says: the five checks, the fast-forward, the copy back of the ticket's file and build
-# notes, the events with the ticket-done's head, and the return of its worktree. While the task
-# branch takes none of its phase's tickets (phase_busy), it stops after the first three checks and
-# logs the events with no head, which leaves the ticket built. A rerun after the ticket-done is
-# logged skips to the return, unless the ticket is built.
+# header says: the five checks, the fast-forward, the copy back of the ticket's file, its build
+# notes and what its archive leaves out, the events with the ticket-done's head, and the return of
+# its worktree. While the task branch takes none of its phase's tickets (phase_busy), it stops after
+# the first three checks and logs the events with no head, which leaves the ticket built. A rerun
+# after the ticket-done is logged skips to the return, unless the ticket is built.
 integrate() {
   local wait=${TEAM_NEXT_LOCK_SECONDS:-60} lock lock_fd ticket_line tw branch task_wt task_branch name
   local head last tip old dirty on rel src dst file landed busy own_phase is_built
@@ -3046,13 +3124,89 @@ land() {
     "build-notes/$ticket.md")
   for file in "$src/build-notes/$ticket"-*; do copies+=("build-notes/${file##*/}"); done
   for file in "${copies[@]}"; do
-    [[ -f $src/$file ]] || continue
+    [[ -f $src/$file && ! -L $src/$file ]] || continue
     mkdir -p "$(dirname "$dst/$file")"
     cp -p -- "$src/$file" "$dst/$file"
     echo "copied back $dst/$file"
   done
+  carry_left_out "$src" "$dst"
   held=$(jq -c --arg head "$head" \
     '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .event |= del(.report_id) | .at = null else . end)' <<<"$held")
+}
+
+# carry_left_out <from> <to> [<folder>/]: copies into the task worktree's task directory <to> what
+# ticket NN's task directory <from> holds and its archive leaves out, read from archive_left_out
+# alone: the worktree's return keeps the rest in the team home.
+# A folder left out for its many files, or as a UI capture, may be a pile of pictures or a browser
+# profile, so it gives its images alone, at any depth but inside a directory left out for another
+# reason, and is named for the rest (<folder>/ is such a folder, or one inside it). Any other
+# directory left out is what a tool made (installed packages, a build's or a test run's output, a
+# repository, logs, reports): it is left behind, named, and so is a link, and a file left out as
+# what a run recorded or built.
+# <to>'s file of the same name with other bytes stays, and the ticket's goes into ticket-NN/ beside
+# it, ticket-NN-2/ and so on when that is taken too, under its own name. The archive knows some
+# secrets by more of their path than that: a file left out as one that may hold a secret, which the
+# archive would keep at its place beside, is not copied, and is named.
+# Each file is copied into a folder beside <to> and moved in once whole, so a cut-off run leaves no
+# part of one under its name, or where the archive reads. Nothing is written through a link in <to>.
+carry_left_out() {
+  local from=$1 to=$2 under=${3:-} list why path base dir dest n part new=''
+  list=$(team_mktemp) || exit 1
+  # Not through a process substitution, which would lose a failure, and the files with it.
+  archive_left_out "$from/$under" >"$list"
+  while IFS=$'\t' read -r -d '' why path; do
+    path=$under$path
+    if [[ ($why == 'over 200 files' || $why == 'UI capture') && ! -L $from/$path ]]; then
+      [[ -n $under ]] || echo "left behind $from/$path: $why, but for its pictures"
+      carry_left_out "$from" "$to" "$path/"
+      continue
+    fi
+    # Inside such a folder, its own line says the rest is left.
+    [[ -z $under || $why == image ]] || continue
+    if [[ -L $from/$path || ! -f $from/$path || $why == video || $why == 'build output' ||
+      $why == 'Playwright output' ]]; then
+      echo "left behind $from/$path: $why"
+      continue
+    fi
+    base=${path##*/} dir=${path%"$base"} dest=$path n=1
+    while [[ -e $to/$dest || -L $to/$dest ]]; do
+      # The same bytes are there already, as on a second run.
+      [[ -L $to/$dest || ! -f $to/$dest ]] || ! cmp -s -- "$from/$path" "$to/$dest" || continue 2
+      dest=${dir}ticket-$ticket
+      ((n == 1)) || dest+=-$n
+      dest+=/$base n=$((n + 1))
+    done
+    if [[ $why == 'may hold a secret' && $dest != "$path" &&
+      -z $(printf '%s\0' "$dest" | secret_paths) ]]; then
+      echo "left behind $from/$path: $why, which the archive would keep at $to/$dest"
+      continue
+    fi
+    # mkdir and mv would follow a link on the way, and fail on a file there.
+    part=$dest
+    while [[ $part == */* ]]; do
+      part=${part%/*}
+      if [[ -L $to/$part || (-e $to/$part && ! -d $to/$part) ]]; then
+        echo "left behind $from/$path: $to/$part is not a directory"
+        continue 2
+      fi
+    done
+    # Not $(dirname), which drops the line breaks a folder's name may end in.
+    part=$to/$dest
+    mkdir -p -- "${part%/*}"
+    if [[ -z $new ]]; then
+      new=$(team_mktemp -d "${to%/}.new.XXXXXX") || exit 1
+      # So git passes over one a kill left, whatever the project ignores.
+      echo '*' >"$new/.gitignore"
+    fi
+    cp -p -- "$from/$path" "$new/file"
+    mv -- "$new/file" "$to/$dest"
+    if [[ $dest == "$path" ]]; then
+      echo "copied back $to/$dest"
+    else
+      echo "copied back $to/$dest, keeping $to/$path as it was"
+    fi
+  done <"$list"
+  team_tmp_rm "$new"
 }
 
 if [[ -n $sender_ticket ]]; then

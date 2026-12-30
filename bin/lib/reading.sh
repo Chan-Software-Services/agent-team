@@ -9,6 +9,12 @@
 #                     returns 1
 #   memory_now        prints the machine's memory now, "<total> <available>" in bytes, exit 1
 #                     with the reason on stderr where it cannot be read
+#   slice_tmpfs       prints the bytes of agent-team.slice's files in /tmp (tmpfs) that no process
+#                     maps: its memory.stat's shmem less its file_mapped, never below 0, under
+#                     TEAM_CGROUP_ROOT. The kernel counts them as the slice's use, and no
+#                     process's memory holds them. file_mapped counts mapped files on disk too,
+#                     so the figure may be low, never high. 0 where either line cannot be read,
+#                     as on macOS
 #   memory_pressure   prints the machine's memory pressure, "<normal|warn|critical> <figure>",
 #                     the figure the relief compares. On macOS it is the kernel's level, sysctl
 #                     kern.memorystatus_vm_pressure_level (1 normal, 2 warn, 4 critical), and
@@ -206,9 +212,21 @@ memory_now() {
   echo "$total $available"
 }
 
+# The cgroup directory of the team's slice, under TEAM_CGROUP_ROOT.
+slice_dir() {
+  echo "${TEAM_CGROUP_ROOT:-}/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice"
+}
+
+# The slice's files in /tmp that no process maps, as the header's slice_tmpfs says.
+slice_tmpfs() {
+  awk '$1 == "shmem" { held = $2; seen++ }
+    $1 == "file_mapped" { mapped = $2; seen++ }
+    END { printf "%.0f\n", (seen == 2 && held > mapped) ? held - mapped : 0 }' < <(cat "$(slice_dir)/memory.stat" 2>/dev/null)
+}
+
 # The machine's memory pressure, as the header's memory_pressure says.
 memory_pressure() {
-  local word='' figure='' level root slice
+  local word='' figure='' level
   if [[ -n ${TEAM_PRESSURE:-} ]]; then
     read -r word figure _ 2>/dev/null <"$TEAM_PRESSURE" || true
     case $word in
@@ -226,8 +244,6 @@ memory_pressure() {
       *) echo "normal 0" ;;
     esac
   else
-    root=${TEAM_CGROUP_ROOT:-}
-    slice=$root/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice
     # cat goes on past a file it cannot read.
     awk -v warn="$PRESSURE_SOME_WARN" -v critical="$PRESSURE_FULL_CRITICAL" '
       $2 !~ /^avg10=[0-9]+(\.[0-9]+)?$/ { next }
@@ -237,7 +253,7 @@ memory_pressure() {
       END {
         word = figure + 0 >= critical ? "critical" : slow ? "warn" : "normal"
         print word, (figure == "" ? 0 : figure)
-      }' < <(cat "$root/proc/pressure/memory" "$slice/memory.pressure" 2>/dev/null)
+      }' < <(cat "${TEAM_CGROUP_ROOT:-}/proc/pressure/memory" "$(slice_dir)/memory.pressure" 2>/dev/null)
   fi
 }
 
@@ -294,7 +310,7 @@ load_now() {
 # says: take_reading <dir> <build>
 take_reading() {
   local dir=$1 build=$2 readings=$1/readings.jsonl snapshot=$1/procs.tsv
-  local os total available cpus load age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
+  local os total available tmpfs cpus load age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
   local caller_action
   caller_action=$(team_exit_action)
   local -a paths=() resolved=() registered=()
@@ -350,6 +366,7 @@ fi'
     *) die "no reading of the machine's load on $(uname -s)" ;;
   esac
   read -r total available < <(memory_now) || exit 1
+  tmpfs=$(slice_tmpfs)
   cpus=$(machine_cpus) || die "$cpus"
   load=$(load_now)
 
@@ -397,10 +414,10 @@ fi'
   team_exit_trap "${caller_action:--}"
 
   jq -nc --arg at "$(date -u -d "@$now" +%FT%TZ)" --argjson total "$total" \
-    --argjson available "$available" --argjson cpus "$cpus" --argjson load "$load" --slurpfile procs "$work/procs.json" \
+    --argjson available "$available" --argjson tmpfs "$tmpfs" --argjson cpus "$cpus" --argjson load "$load" --slurpfile procs "$work/procs.json" \
     --argjson stacks "$stacks" --argjson age "$age" --rawfile snapshot "$snapshot_read" \
     --arg os "$os" '
-    {at: $at, os: $os, total: $total, available: $available, cpus: $cpus,
+    {at: $at, os: $os, total: $total, available: $available, team_tmpfs: $tmpfs, cpus: $cpus,
      load: (if $load.error then null else $load end), procs: $procs[0],
      paths: ([$ARGS.positional[] | select(. != "/")] | unique), stacks: $stacks,
      previous: (if $age == null then null

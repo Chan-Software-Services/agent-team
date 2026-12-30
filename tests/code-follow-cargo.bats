@@ -3,8 +3,11 @@
 # the binaries a follow of the code checkout installs take, on a copy of this repository, whose
 # workspace it builds from nothing, a minute or more, and the one they have in a linked worktree
 # that takes them from the store the follow fills; and a build under an empty TMPDIR followed by a
-# normal one, on a crate of one function and an sccache server of the test's own.
+# normal one, on a crate of one function and an sccache server of the test's own; that after a
+# release build of such a crate a build with nothing changed compiles nothing; and what the profile
+# the test helpers build with compiles in.
 # They run only with AGENT_TEAM_REAL_CARGO=1 set, as CI's toolkits job sets it.
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 # The helpers would build this checkout's teamd and team for the other tests; this one runs only
 # the binaries it builds itself.
@@ -126,4 +129,52 @@ $worktree/target/release/door-discord"
   echo 'pub fn probe() { println!() }' >"$code/crates/lib.rs"
   run -0 bash -c 'source "$1" && teamd_build' _ "$code/bin/lib/teamd.sh" 3>&-
   assert_equal "$first" 0
+}
+
+# wall-clock: cargo compares the times of its files, which the kernel writes from the real clock.
+# bats test_tags=wall-clock
+@test "after a release build, a build with nothing changed compiles nothing and leaves each program the file it was" {
+  probe_workspace
+  # cargo runs each compile through this, which notes it.
+  export COMPILES=$BATS_TEST_TMPDIR/compiles
+  RUSTC_WRAPPER=$(
+    shared note-compiles <<'SH'
+#!/bin/sh
+case " $* " in *' --emit='*) echo "$*" >>"$COMPILES" ;; esac
+exec "$@"
+SH
+  )
+  export RUSTC_WRAPPER
+  local build=(bash -c 'source "$1" && teamd_build' _ "$code/bin/lib/teamd.sh")
+  echo 'pub fn probe() { println!("first") }' >"$code/crates/lib.rs"
+  run -0 "${build[@]}"
+  echo 'pub fn probe() { println!("second") }' >"$code/crates/lib.rs"
+  run -0 "${build[@]}"
+  assert_equal "$("$code/target/release/teamd")" second
+
+  local programs=("$code/target/release/"{teamd,team,door-discord}) before
+  before=$(stat -c '%i %n' "${programs[@]}")
+  : >"$COMPILES"
+  run -0 "${build[@]}"
+  assert_equal "$(wc -l <"$COMPILES")" 0
+  assert_equal "$(stat -c '%i %n' "${programs[@]}")" "$before"
+}
+
+@test "the tests' profile compiles in no debug assertion and panics on an overflow, as release does" {
+  # A package of nothing but this checkout's profiles.
+  local probe=$BATS_TEST_TMPDIR/probe
+  mkdir -p "$probe/src"
+  cp "$REPO_ROOT/rust-toolchain.toml" "$probe/"
+  printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n[workspace]\n' >"$probe/Cargo.toml"
+  awk '/^\[/ { on = /^\[profile\./ } on' "$REPO_ROOT/Cargo.toml" >>"$probe/Cargo.toml"
+  cat >"$probe/src/main.rs" <<'RS'
+fn main() {
+    println!("debug assertions: {}", cfg!(debug_assertions));
+    println!("{}", std::hint::black_box(u8::MAX) + std::hint::black_box(1));
+}
+RS
+  (cd "$probe" && RUSTC_WRAPPER='' cargo build --profile bats --offline -q)
+  run --separate-stderr "$probe/target/bats/probe"
+  assert_equal "$status $output" "101 debug assertions: false"
+  assert_contains "$stderr" "attempt to add with overflow"
 }

@@ -2769,8 +2769,9 @@ strip_attribution() {
 # value is never read for placeholders itself; a key with no value stays as it is:
 # render_template <text> '<values>'
 render_template() {
-  jq -nr --arg text "$1" --argjson values "$2" \
-    '$text | gsub("\\{\\{(?<key>[a-z][a-z0-9_]*)\\}\\}"; $values[.key] // "{{\(.key)}}")'
+  # The values by a file: a brief's list of changed paths can pass what one argument holds.
+  jq -nr --arg text "$1" --slurpfile values <(printf '%s' "$2") \
+    '$text | gsub("\\{\\{(?<key>[a-z][a-z0-9_]*)\\}\\}"; $values[0][.key] // "{{\(.key)}}")'
 }
 
 # The team's Discord channels, read from bin/lib/discord-channels, the one place they are named
@@ -2887,7 +2888,9 @@ discord_api() {
     echo "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env" >&2
     return 1
   }
-  curl -fsS -H @- "${@:2}" "https://discord.com/api/v10/$1" <<<"Authorization: Bot $token"
+  # curl reads no config of the user's (-q, its first argument), so no ~/.curlrc can trace, proxy
+  # or add to the call.
+  curl -q -fsS -H @- "${@:2}" "https://discord.com/api/v10/$1" <<<"Authorization: Bot $token"
 }
 
 # Print the channel and message ids of a Discord message link,
@@ -3991,10 +3994,12 @@ guarded_changes() {
     printf '%s\n' "$unread"
     return 3
   fi
-  jq -cs --argjson changed "$changed" '. as $guarded
-    | [$changed[].path] | reduce .[] as $path ([]; if IN(.[]; $path) then . else . + [$path] end)
-    | map(. as $path | {path: ., areas: ([$guarded[] | select(.path == $path) | .area]
-        | reduce .[] as $area ([]; if IN(.[]; $area) then . else . + [$area] end))} | select(.areas != []))' <<<"$guarded"
+  # The changed paths come by a file, since a PR's list can be longer than an argument may be, and
+  # each path's areas are looked up, never searched for.
+  jq -cs --slurpfile changed <(printf '%s' "$changed") '
+    (reduce .[] as $match ({}; if IN(.[$match.path][]?; $match.area) then . else .[$match.path] += [$match.area] end)) as $areas
+    | [reduce $changed[0][].path as $path ({}; .[$path] = true) | keys_unsorted[] | select($areas[.])
+        | {path: ., areas: $areas[.]}]' <<<"$guarded"
 }
 
 # Why the PR's changed files do not let it merge, read from GitHub's paged list of the files of PR
@@ -4024,6 +4029,19 @@ pr_file_reasons() {
     3) mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out" ;;
     *) return 2 ;;
   esac
+}
+
+# What the approved plan's scope <scope> (a JSON list, or null) makes of the changed paths on stdin
+# (PR_CHANGED), given what the review that stands for <head> confirms (confirmed_paths), as
+# {reasons, confirmed}: scope_reasons' reason, if any, in a list, and confirmed_outside's {path,
+# reason} list.
+# Each list reaches jq by a file, since either can be longer than an argument may be:
+# scope_gate '<events>' <head> '<scope>'
+scope_gate() {
+  local confirmed
+  confirmed=$(ledger_jq 'confirmed_paths($head)' -c --arg head "$2" <<<"$1") || return 1
+  ledger_jq '{reasons: [scope_reasons($scope[0]; $confirmed[0])], confirmed: confirmed_outside($scope[0]; $confirmed[0])}' -c \
+    --slurpfile scope <(printf '%s' "$3") --slurpfile confirmed <(printf '%s' "$confirmed")
 }
 
 # The tokens a session's latest main-conversation reply read (input, cache writes and cache read),
@@ -4261,8 +4279,9 @@ task_state_json() (
 # registered project. While the task awaits merge and every gate the ledger shows holds, the
 # reasons team-merge finds in GitHub's view are added to it, and holds follows: GitHub unreadable,
 # the PR from a branch not the task's, the list of its changed files not read in full
-# (pr_file_reasons) and each path outside the approved plan's scope (scope_reasons). Daniel's
-# messages are not read back, the plan's files are not hashed and the checks are not judged:
+# (pr_file_reasons) and the paths outside the approved plan's scope that the review that stands for
+# the head does not confirm (scope_gate). Daniel's messages are not read back, the plan's files are
+# not hashed and the checks are not judged:
 # pr_merge_gates '<events>' '<state>' '<pr part>' <dir>
 pr_merge_gates() {
   local events=$1 state=$2 pr=$3 dir=$4 project own withdrawals gates out rc=0 reasons=()
@@ -4289,8 +4308,10 @@ pr_merge_gates() {
     ((rc != 2)) || return 1
     reasons+=("${PR_FILE_REASONS[@]}")
     if ((rc == 0)); then
-      out=$(ledger_jq 'scope_reasons($scope)' -r --argjson scope "$(jq -c .facts.scope <<<"$gates")" <<<"$PR_CHANGED") || return 1
-      if [[ -n $out ]]; then mapfile -t -O "${#reasons[@]}" reasons <<<"$out"; fi
+      out=$(scope_gate "$events" "$(jq -r '.head // .ledger_head // ""' <<<"$pr")" "$(jq -c .facts.scope <<<"$gates")" \
+        <<<"$PR_CHANGED") || return 1
+      out=$(jq -r '.reasons[]' <<<"$out")
+      if [[ -n $out ]]; then reasons+=("$out"); fi
     fi
   fi
   jq -c '.reasons += $ARGS.positional | .holds = (.reasons == [])' --args "${reasons[@]}" <<<"$gates"
