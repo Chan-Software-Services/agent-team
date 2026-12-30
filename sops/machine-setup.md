@@ -70,7 +70,7 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
-6. The machine's resource levels need no question: the defaults in `bin/team-capacity`'s header hold, and only a machine that differs gets a `~/.config/agent-team/capacity.json` (`sops/resources.md`, "The settings").
+6. The machine's resource levels need no question here: the defaults in `bin/team-capacity`'s header hold until the team runs on this machine, and only a machine that differs gets a `~/.config/agent-team/capacity.json` then ("The team's resources, once it runs here" below).
    Like the name, that file is this machine's own and never moved; the bootstrap does not write it.
 
 ### Stage 3: OS packages
@@ -187,6 +187,18 @@ Done when `check` lists no `Daniel <n>:` line.
 - `team-resume` ends by starting the coordinator; ask Daniel to pin it in `claude agents` (Ctrl+T).
 - Done when the coordinator posts on Discord from this machine.
 
+### The team's resources, once it runs here
+
+In this order, once the team runs on the machine (stage 9):
+
+1. On every machine, the coordinator sets `~/.config/agent-team/capacity.json` from the table of machines in `sops/resources.md`, "The settings"; Daniel sets the VPS's.
+   A machine whose values are all the defaults gets no file.
+   Where a host limits the machine to fewer cores than it has, the limit and its source (the host's plan or its notice) are written beside the setting, in `~/.config/agent-team/host-limit.md`, since `capacity.json` takes no other key.
+2. On Linux, `~/agent-team/bin/team-capacity install`, on Daniel's yes (`sops/resources.md`, "The team's slice" and "The lead slice").
+3. On Linux, Daniel runs the root step (`sops/resources.md`, "The root step"): without it no memory of the coordinator, the assistant or `teamd` is protected.
+4. On Linux, `teamd` is restarted (`~/agent-team/target/release/teamd service restart`), and the coordinator and the assistant are started again, since memory a session had before it was placed is not protected: at a terminal in the team's account, `~/agent-team/bin/claude-coordinator --stop` and then `~/agent-team/bin/claude-coordinator`; for an assistant that runs, `claude stop <id>`, with its id from `claude agents`, and then `~/agent-team/bin/claude-assistant`.
+5. On Linux, `~/agent-team/bin/team-capacity check` has no line about the lead slice, and the drill (`sops/resources.md`, "The drill") shows the effect.
+
 ### A host that held the team before
 
 A machine that held the team before and whose checkouts and tools have fallen behind, such as the laptop, is brought up to date by the same stages, from "set up as host", and each stage skips what already passes.
@@ -238,6 +250,7 @@ In a team account, "own terminal" below is a shell of that account, but what nee
 | `autoMode.environment` | 7 | Daniel's own edit of `~/.claude/settings.json` (`claude auto-mode defaults` shows the form) | it is what auto mode's classifier trusts about this machine |
 | "hand off" on the old machine, or the steal | 9 | Discord or the coordinator's session; own terminal for `team-resume --steal` | the lease is Daniel's call |
 | Pinning the coordinator | 9 | `claude agents`, Ctrl+T | an agent-view keystroke, no CLI |
+| The lead slice's root step, on Linux, after `team-capacity install` | 9 | own terminal, in an account that may use `sudo`: the commands of `sops/resources.md`, "The root step" | `sudo` |
 
 On a fresh machine, Daniel meets them in this order (the desktop lines recorded from `team-bootstrap` in a scratch `$HOME` with every installer stubbed, 2026-10-23; the git identity and the headless line follow `SETUP.md` stage 1 and the check stage's order):
 
@@ -264,7 +277,7 @@ In a team account the order is the same, but Daniel runs each `sudo` command and
 | rc file the bootstrap writes `PATH` lines to | `~/.bashrc` | `~/.zshrc` |
 | Heartbeat | `teamd`'s user service `agent-team-teamd` in `~/.config/systemd/user/`, which runs it at each five-minute mark while `~/.local/state/agent-team/heartbeat-enabled` exists, and at once on start when the last run is over five minutes old and no run of the `teamd` before it is still going | `teamd`'s LaunchAgent `agent-team-teamd`, which runs it as on Linux while the flag exists, and `agent-team.caffeinate` (`caffeinate -i` while the heartbeat is enabled, so the Mac does not idle-sleep), both in `~/Library/LaunchAgents/`; `team-timers enable` removes the bash-era `agent-team.heartbeat` job |
 | Discord door | `door-discord`'s user service `agent-team-door-discord` in `~/.config/systemd/user/`, which `teamd service ensure` installs and keeps current beside `teamd`'s, its token in `~/.local/state/agent-team/doors/` | its LaunchAgent `agent-team-door-discord`, ensured the same way |
-| Resource levels | `agent-team.slice` with `CPUQuota`, `MemoryHigh` and `MemoryMax`, which `team-capacity install` writes on Daniel's yes | admission and stow only, with no hard CPU or memory limit on the team's sessions, heavy runs or gate; the containers' CPU held by `docker update`, their memory by Docker Desktop's VM (`sops/resources.md`, "On macOS") |
+| Resource levels | `agent-team.slice` with `CPUQuota`, `MemoryHigh` and `MemoryMax`, which `team-capacity install` writes on Daniel's yes; the coordinator, the assistant and `teamd` come first, by `agent-lead.slice` | admission and stow only, nothing putting the coordinator, the assistant or `teamd` first, with no hard CPU or memory limit on the team's sessions, heavy runs or gate; the containers' CPU held by `docker update`, their memory by Docker Desktop's VM (`sops/resources.md`, "On macOS") |
 | Sleep | none | `caffeinate -i` stops idle sleep only, so the lid stays open and the Mac on power while it holds the team; the doctor's `power` line warns on battery power |
 | Claude Code login | `~/.claude/.credentials.json` | the macOS Keychain |
 | Home path | `/home/<user>` | `/Users/<user>`; recorded paths under either are read as the same path under this `$HOME` |
@@ -305,7 +318,7 @@ Then start `SETUP.md` there, in that session.
 Two steps make the host the team's own, each once:
 
 - Daniel's zone, when the doctor's `zone` line asks: `team zone set <zone>` (the VPS: `Asia/Taipei`), at Daniel's own command line or by the assistant on Daniel's message (`sops/zone.md`).
-- The resource levels: `~/agent-team/bin/team-capacity install`, on Daniel's yes (`sops/resources.md`).
+- The resource levels: the steps of "The team's resources, once it runs here" (section 2), `~/agent-team/bin/team-capacity install` on Daniel's yes and Daniel's root step among them.
 
 ### The coordinator
 
