@@ -16,7 +16,7 @@ The list is the 348 runs of `ci.yml` created from 2026-12-24 00:00 UTC that had 
 Runs that failed or were cancelled are in it.
 It was fixed before anything was built.
 
-**Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust`, on pull requests and trial commits, already went by the changed paths.
+**Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust`, on pull requests and trial commits, and `future-clock` already went by what a change touches.
 **After** is the same runs with what this branch's `tests/run` picks for each.
 
 The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch--08/work/`.
@@ -47,8 +47,8 @@ It does not show that the rule picks every test that could fail; the merge queue
 - The bound never counts waiting for a runner, a job's set-up or what GitHub adds as needed.
 
 The step that runs the Rust crates' tests on a trial commit that reaches no Rust path came to `dev` after the list was read, so it has no price here.
-It is left out of before, after and the bound alike.
-Leaving it out of the bound only makes the bound lower; it makes the before and after totals lower too, by the same minutes.
+The record promises those tests on such a commit, so leaving the step out only makes the bound lower.
+It is left out of after too, which is lower by the step's minutes, and before has none of it, since CI did not run it then.
 
 ## Bound
 
@@ -77,7 +77,7 @@ Other work of a trial commit, which the promises do not name, is not counted eit
 So, at the model's prices, the bound may be lower than it could be, and is not higher.
 
 No timing of the change enters the argument.
-The bound would fall only with a promise: a queue that tests only the last commit of a group, a trial commit that skips tests, or a check taken over from an equal tree.
+At these prices the bound would fall only with a promise: a queue that tests only the last commit of a group, a trial commit that skips tests, or a check taken over from an equal tree.
 
 ## Measurement
 
