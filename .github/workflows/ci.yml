@@ -509,9 +509,11 @@ jobs:
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
   # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
   # own command. On a pull request and on a merge queue's trial commit it checks only a change that
-  # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
-  # skips those checks, so the required check reports on every PR and a new advisory fails only a PR
-  # that touches Rust; by hand it checks the whole workspace.
+  # reaches a Rust path since the base, and otherwise skips those checks, so the required check
+  # reports on every PR and a new advisory fails only a PR that touches Rust; by hand it checks the
+  # whole workspace.
+  # A pull request's base is the first parent of the merge commit checked out, as for future-clock's
+  # (shard-plan), and a trial commit's the one the merge queue names.
   # A trial commit that reaches no Rust path still runs the crates' tests, and those alone
   # (tests/run rust --tests): a crate's test may read a file through a path built at run time, which
   # no Rust path names, so the merge queue is where a change that breaks such a test on Linux stops.
@@ -587,11 +589,13 @@ jobs:
       - name: Name the base
         if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
-          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
-          [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+          base=$QUEUE_BASE_SHA
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]]
+          echo "RUST_BASE=$base" >>"$GITHUB_ENV"
       - name: Hold the comment lines of bin/ and tests/ to the width
         run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
       # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
@@ -680,6 +684,8 @@ jobs:
   # node_modules/ path in its files; and what it takes away: no script the base's hooks run.
   # On a merge queue's trial commit, what it changes in the commit the queue built it on.
   # By hand, what the ref changes since origin/dev.
+  # A pull request's range starts at its base.sha, which can lag the base the merge commit was built
+  # on: the range ends at the PR's head, so an older start only widens what the scans read.
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
