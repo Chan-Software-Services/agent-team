@@ -206,6 +206,7 @@ The first three are on the MacBook before the drills (`sops/drills.md`, "The sec
 
 Before a machine that has not held the team before starts a builder as a lead with helpers, the coordinator runs `team-load-check --setup lead` there and starts none until it passes, since what holds a lead is that machine's kernel, its Claude Code and its guard.
 Its PASS names each hold it could not exercise, which that run does not prove.
+The hold after a stopped call (`stopped-hold`) is one of them on every run with today's Claude Code (seen on 2.1.354): its stop of a helper also ends what that helper's calls left running, so no process is left to hold anything.
 
 ## A shutdown: a handoff to the same machine
 
