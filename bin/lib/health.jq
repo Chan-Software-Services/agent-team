@@ -416,12 +416,13 @@ def health_problems($lease; $now; $limits):
       | map(select(. != "checkpoint" and (. != "ledger" or ($unparsed | not))))
       | sort_by(. as $name | (health_steps | index($name)) // 999, .)
       | map(. as $name | $steps[$name]
-          | (.runs >= (if $name == "services" then $limits.runs else $limits.step_runs end)) as $alerting
+          | ($name == "services") as $services_step
+          | (.runs >= (if $services_step then $limits.runs else $limits.step_runs end)) as $alerting
           | {key: "step-\($name)", since: .since, alerting: $alerting, sweep: (if $alerting then "health" else null end),
              line: "\($name) failing since \(.since | health_at) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))",
              text: "\($name) failing since \(.since) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))"}
             # A stopped service is the coordinator's to put back, so it posts Daniel nothing.
-            + if $name == "services" then {}
+            + if $services_step then {}
               else {alert: "The heartbeat's \($name) step has failed \(.runs | health_runs) in a row on \($rec.machine), since \(.since | health_clock): \(.reason // "no reason given" | health_sentence)."} end)) as $others
   | $heartbeat + $offline + $refused + $checkpoint + $coordinator + $assistant + $unattended + $cores
     + $ledger + $others

@@ -1777,13 +1777,7 @@ echo "$*" >>"${0%/*}/calls"
             let systemctl = bin.join("systemctl");
             fs::write(&systemctl, SYSTEMCTL).expect("the stub");
             fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).expect("it runs");
-            while Command::new(&systemctl)
-                .arg("probe")
-                .status()
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::ExecutableFileBusy)
-            {
-                thread::sleep(Duration::from_millis(10));
-            }
+            common::wait_until_runnable(&systemctl);
             Host {
                 machine,
                 installed: units.len(),
@@ -1846,6 +1840,8 @@ echo "$*" >>"${0%/*}/calls"
             ("a", "builder"),
             ("a", "reviewer"),
             ("an", "assistant"),
+            ("an", "assistant-read"),
+            ("an", "ops"),
         ] {
             for word in ACTING {
                 let said = host.acting(Some(role), word);

@@ -23,6 +23,7 @@ use team_model::error::{Error, PlatformReason, TeamdReason};
 use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
+use team_model::role::Role;
 use team_platform::{Platform, STOP_LIMIT};
 use teamd::{doors, service};
 
@@ -442,7 +443,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Clie
     }
 }
 
-fn refuse_a_worker(command: &ServiceCommand) -> Result<(), Error> {
+fn refuse_all_but_the_coordinator(command: &ServiceCommand) -> Result<(), Error> {
     match command {
         ServiceCommand::Status { .. } => Ok(()),
         ServiceCommand::Install
@@ -451,16 +452,14 @@ fn refuse_a_worker(command: &ServiceCommand) -> Result<(), Error> {
         | ServiceCommand::Stop
         | ServiceCommand::Restart
         | ServiceCommand::Ensure { .. } => {
-            let Some(role) = std::env::var_os("AGENT_TEAM_ROLE")
-                .filter(|role| !role.is_empty() && role != "coordinator")
-            else {
+            let role = std::env::var_os("AGENT_TEAM_ROLE").unwrap_or_default();
+            let role = role.to_string_lossy();
+            if role.is_empty() || role == Role::Coordinator.word() {
                 return Ok(());
-            };
-            let article = if role == "assistant" { "an" } else { "a" };
-            Err(Error::from(TeamdReason::ServiceRefused(format!(
-                "{article} {} session starts no service of the team's: that is the coordinator's; send it your message",
-                role.to_string_lossy()
-            ))))
+            }
+            Err(Error::from(TeamdReason::ServiceRoleRefused(
+                role.into_owned(),
+            )))
         }
     }
 }
@@ -470,7 +469,7 @@ fn run_service(
     platform: &dyn Platform,
     streams: &mut Streams<'_>,
 ) -> Result<(), Error> {
-    refuse_a_worker(&command)?;
+    refuse_all_but_the_coordinator(&command)?;
     let spec = |code: &Path| {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = path

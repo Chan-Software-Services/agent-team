@@ -274,21 +274,8 @@ fn stubbed(home: &Home, name: &str, script: &str) -> String {
     let stub = stubs.join(name);
     fs::write(&stub, script).expect("the stub is written");
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
-    for _ in 0..500 {
-        match Command::new(&stub).arg("probe").status() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            status => {
-                assert!(
-                    status.expect("the stub starts").success(),
-                    "the stub probes"
-                );
-                return format!("{}:/usr/bin:/bin", stubs.display());
-            }
-        }
-    }
-    panic!("{} stayed open for writing", stub.display());
+    common::wait_until_runnable(&stub);
+    format!("{}:/usr/bin:/bin", stubs.display())
 }
 
 #[test]

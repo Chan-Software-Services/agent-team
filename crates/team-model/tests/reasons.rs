@@ -592,10 +592,14 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /home/you/agent-team",
         ),
         (
-            Reason::from(TeamdReason::ServiceRefused(
-                "door-discord is not installed, and an install is Daniel's to allow".to_owned(),
-            )),
-            "service_refused",
+            Reason::from(TeamdReason::ServiceRoleRefused("ops".to_owned())),
+            "service_role_refused",
+            Class::Refused,
+            "an ops session starts no service of the team's: that is the coordinator's; send it your message",
+        ),
+        (
+            Reason::from(TeamdReason::ServiceNeedsInstall("door-discord".to_owned())),
+            "service_needs_install",
             Class::Refused,
             "door-discord is not installed, and an install is Daniel's to allow",
         ),
