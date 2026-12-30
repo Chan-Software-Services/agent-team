@@ -344,7 +344,7 @@ The user manager cannot add the session to the old scope instead: its `AttachPro
 A session's use in a reading is the scope of the two its process runs in, and its process tree's while it runs in neither (restarted, before `place` moves it), so the old scope's processes count for the task alone, through its slice.
 `team-worker` runs `place <id>` for its new session right after the launch, which the claude daemon may not list yet, or list with no running process: with ids, `place` reads the list again once a second until the session is placeable or `TEAM_CAPACITY_PLACE_SECONDS` (30) have passed since that id's wait began.
 With ids, a call that fails saying a process is gone (`No such process`, a short-lived process of the tree that ended before the call) is tried again 1 second apart, within the same seconds; any other failure gets the one retry.
-An id listed under a name that is no team session fails at once, since a name does not change.
+An id listed under a name that is neither a team session's nor a lead's ("The lead slice") fails at once, since a name does not change.
 A session it still cannot place is a warning, and the launch stands.
 `place` with no ids, the heartbeat's and the doctor's fix, waits for nothing and retries a failed call once, so the heartbeat's `capacity` step stays within its time limit.
 Once all of a scope's processes end, systemd removes the scope, failed or not: `place` starts it with `CollectMode` `inactive-or-failed`, since a scope the kernel kills for memory ends `failed` (`Result=oom-kill`) and would otherwise stay loaded until a `reset-failed`.
