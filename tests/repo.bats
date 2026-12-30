@@ -3167,7 +3167,7 @@ ci_needed() {
   for id in $shards; do
     job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
     job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/$SHARDS"' || { echo "$id-shards runs no shard" >&2; return 1; }
+    job_block "$id-shards" | grep -qxF '          tests/run bats --shard "$SHARD/$SHARDS" ${PICK_BASE:+--files "$RUNNER_TEMP/timings/selected.txt"}' || { echo "$id-shards runs no shard" >&2; return 1; }
     job_block "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
@@ -3217,7 +3217,7 @@ ci_needed() {
   # The base reaches the outputs only as a full sha, so an input with a newline sets none.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -c 'GITHUB_OUTPUT' <<<"$plan")" 3
+  assert_equal "$(grep -c 'GITHUB_OUTPUT' <<<"$plan")" 4
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1 | grep -qxF '          echo "base=$base" >>"$GITHUB_OUTPUT"'
   grep -qxF '      clock_base: ${{ steps.base.outputs.base }}' <<<"$plan"
   grep -qxF '      clock_count: ${{ steps.clock.outputs.count }}' <<<"$plan"
@@ -3235,9 +3235,10 @@ ci_needed() {
   grep -qxF '          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -' <<<"$block"
   grep -qxF '          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -' <<<"$block"
   if grep -n 'jq-linux-amd64' <<<"$block"; then echo "future-clock installs the static jq binary" >&2; return 1; fi
-  # The input is the dispatch's one, optional and empty by default.
-  assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      (clock-base|  required|  default):')" \
-    $'      clock-base:\n        required: false\n        default: ""'
+  # The input is optional and empty by default. The dispatch's one other widens a run to every
+  # check, off by default, so no input narrows one.
+  assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      ([a-z_-]+|  type|  required|  default):')" \
+    $'      clock-base:\n        required: false\n        default: ""\n      whole:\n        type: boolean\n        required: false\n        default: false'
 }
 
 # Every shard splits by one timings file, which shard-plan writes from the merge queue's latest
@@ -3271,7 +3272,7 @@ ci_needed() {
   grep -qxF '            cp tests/timings.tsv timings/timings.tsv' <<<"$plan"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$plan"
   grep -qxF '          name: timings' <<<"$plan"
-  grep -qxF '          path: timings/timings.tsv' <<<"$plan"
+  grep -qxF '          path: timings' <<<"$plan"
   # Every shard waits for it and downloads its timings over tests/timings.tsv before it runs.
   grep -qxF '    needs: shard-plan' <<<"$shards"
   grep -qx '      - uses: actions/download-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$shards"
@@ -3281,8 +3282,8 @@ ci_needed() {
   (($(grep -n 'actions/download-artifact' <<<"$shards" | head -n 1 | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
   # How many shards there are, shard-plan plans from the same timings, for the CPUs of its runner,
   # the image the shards run on, and hands on as its outputs.
-  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"' <<<"$plan"
-  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" >>' <<<"$plan" | cut -d: -f1)))
+  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" ${BASE:+--files timings/selected.txt} >>"$GITHUB_OUTPUT"' <<<"$plan"
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" ${BASE:+' <<<"$plan" | cut -d: -f1)))
   grep -qxF '        id: plan' <<<"$plan"
   grep -qxF '      count: ${{ steps.plan.outputs.count }}' <<<"$plan"
   grep -qxF '      shards: ${{ steps.plan.outputs.shards }}' <<<"$plan"
@@ -3303,6 +3304,158 @@ ci_needed() {
       return 1
     fi
   done
+}
+
+# One job of ci.yml, its comments left out: ci_job <id>
+ci_job() {
+  sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" |
+    sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#'
+}
+
+# One named step of a job of ci.yml: ci_step <job> <name>
+ci_step() {
+  ci_job "$1" | awk -v first="      - name: $2" '/^      - / { on = ($0 == first) } on'
+}
+
+# A checkout of a merge commit whose first parent is origin/dev, which is $picked_base, for the
+# steps that pick what a run checks: the real tests/ci-base, and a tests/run and a tests/shards that
+# log to asked what they were asked, and what a --list finds changed in the checkout.
+picking_checkout() {
+  local tree own
+  picking=$BATS_TEST_TMPDIR/picking
+  mkdir -p "$picking/checkout/tests"
+  git init -q -b work "$picking/checkout"
+  echo /tests/ >"$picking/checkout/.git/info/exclude"
+  tree=$(git -C "${picking:?}/checkout" mktree </dev/null)
+  picked_base=$(git -C "${picking:?}/checkout" commit-tree -m base "$tree")
+  own=$(git -C "${picking:?}/checkout" commit-tree -p "$picked_base" -m own "$tree")
+  git -C "${picking:?}/checkout" update-ref refs/remotes/origin/dev "$picked_base"
+  git -C "${picking:?}/checkout" update-ref HEAD \
+    "$(git -C "${picking:?}/checkout" commit-tree -p "$picked_base" -p "$own" -m merge "$tree")"
+  link_shared ci-base "$REPO_ROOT/tests/ci-base" "$picking/checkout/tests/ci-base"
+  shared_make picking-tests-run <<'RUN_STAND_IN'
+#!/usr/bin/env bash
+echo "$*${TESTS_CHANGED_FILES+, TESTS_CHANGED_FILES=$TESTS_CHANGED_FILES}" >>"$ASKED"
+[[ $* == *--list ]] || exit 0
+git status --porcelain --untracked-files=all >>"$ASKED"
+printf '%s' "$STAND_IN_LIST"
+exit "$STAND_IN_EXIT"
+RUN_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-tests-run" "$picking/checkout/tests/run"
+  shared_make picking-tests-shards <<'SHARDS_STAND_IN'
+#!/usr/bin/env bash
+echo "shards $1 ${*:3}" | sed 's/ $//' >>"$ASKED"
+SHARDS_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-tests-shards" "$picking/checkout/tests/shards"
+}
+
+# Start a run's jobs afresh in that checkout, with what a --list prints and exits with:
+# picking_run <list> <exit>
+picking_run() {
+  rm -rf "${picking:?}/temp" "${picking:?}/checkout/timings"
+  mkdir "$picking/temp"
+  : >"$picking/asked"
+  : >"$picking/output"
+  picking_env=(STAND_IN_LIST="$1" STAND_IN_EXIT="$2" ASKED="$picking/asked"
+    GITHUB_OUTPUT="$picking/output" RUNNER_TEMP="$picking/temp")
+}
+
+# Run one step's script as GitHub runs a run: step, with these variables too:
+# picking_step <job> <name> [<name>=<value>]...
+picking_step() {
+  ci_step "$1" "$2" | run_block >"$picking/step.sh"
+  [[ -s $picking/step.sh ]] || { echo "$1 has no run: | step named $2" >&2; return 1; }
+  run env -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u WHOLE -u TESTS_CHANGED_FILES \
+    "${picking_env[@]}" "${@:3}" bash -c 'cd "$1" && bash -e ../step.sh' _ "$picking/checkout"
+}
+
+# Which bats files the shards run and which scripts shellcheck reads: those the change reaches on a
+# pull request to dev and on a builder's branch, and every one where a change lands or is released,
+# and by hand when asked. The steps' own scripts run here, over a stand-in tests/run, with what each
+# event gives them.
+@test "CI runs the bats files and checks the scripts a change reaches on a pull request to dev and on a branch, and every one on a trial commit, a pull request to main and by hand with whole" {
+  local label event ref whole queue base picked asked plan shards pick
+  picking_checkout
+  while IFS='|' read -r label event ref whole queue base asked; do
+    picking_run $'tests/a.bats\ntests/b.bats\n' 0
+    picking_step shard-plan 'Pick the bats files the change reaches' GITHUB_EVENT_NAME="$event" \
+      GITHUB_BASE_REF="$ref" WHOLE="$whole" QUEUE_BASE_SHA="$queue"
+    assert_equal "$label: $status" "$label: 0"
+    picked=$(sed -n 's/^base=//p' "$picking/output")
+    assert_equal "$label: ${picked/$picked_base/dev}" "$label: $base"
+    if [[ -n $base ]]; then
+      assert_contains "$output" "2 bats files"
+      assert_contains "$output" $'tests/a.bats\ntests/b.bats'
+    fi
+    picking_step shard-plan 'Plan the shards' BASE="$picked"
+    assert_equal "$label: $status" "$label: 0"
+    # The shard reads the artifact's copy of what the plan's job wrote.
+    mv "$picking/checkout/timings" "$picking/temp/timings"
+    picking_step test-shards "Run the shard's bats files" GITHUB_EVENT_NAME="$event" \
+      PICK_BASE="$picked" SHARD=2 SHARDS=3
+    assert_equal "$label: $status" "$label: 0"
+    picking_step shellcheck 'Check the shell scripts' GITHUB_EVENT_NAME="$event" \
+      GITHUB_BASE_REF="$ref" WHOLE="$whole"
+    assert_equal "$label: $status" "$label: 0"
+    assert_equal "$label: $(sed "s/$picked_base/dev/g; s|$picking/temp|temp|g" "$picking/asked" | paste -sd';')" \
+      "$label: $asked"
+    # Whatever list there is, the artifact has it.
+    case $event:$base in
+      *:dev) assert_equal "$(<"$picking/temp/timings/selected.txt")" $'tests/a.bats\ntests/b.bats' ;;
+      merge_group:) assert_equal "$(ls "$picking/temp/timings")" changed.txt ;;
+      *) assert_equal "$(ls "$picking/temp/timings")" '' ;;
+    esac
+  done <<'CASES'
+a pull request to dev|pull_request|dev|||dev|bats --changed dev --list;shards plan --files timings/selected.txt;bats --shard 2/3 --files temp/timings/selected.txt;shellcheck --changed dev
+a builder's branch|workflow_dispatch||false||dev|bats --changed dev --list;shards plan --files timings/selected.txt;bats --shard 2/3 --files temp/timings/selected.txt;shellcheck --changed dev
+a trial commit|merge_group|||bbb222||bats --changed bbb222 --list;shards plan;bats --shard 2/3, TESTS_CHANGED_FILES=temp/timings/changed.txt;shellcheck
+a pull request to main|pull_request|main||||shards plan;bats --shard 2/3;shellcheck
+by hand with whole|workflow_dispatch||true|||shards plan;bats --shard 2/3;shellcheck
+CASES
+  # What GitHub gives those steps: the inputs, the queue's base, and one base from the plan to
+  # every shard, so no shard reads a base of its own.
+  plan=$(ci_job shard-plan) shards=$(ci_job test-shards)
+  pick=$(ci_step shard-plan 'Pick the bats files the change reaches')
+  grep -qxF '        id: pick' <<<"$pick"
+  grep -qxF '          WHOLE: ${{ inputs.whole }}' <<<"$pick"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$pick"
+  ci_step shard-plan 'Plan the shards' | grep -qxF '          BASE: ${{ steps.pick.outputs.base }}'
+  grep -qxF '      base: ${{ steps.pick.outputs.base }}' <<<"$plan"
+  ci_step test-shards "Run the shard's bats files" | grep -qxF '          PICK_BASE: ${{ needs.shard-plan.outputs.base }}'
+  if grep -n 'ci-base' <<<"$shards"; then echo "a shard names a base of its own" >&2; return 1; fi
+  ci_step shellcheck 'Check the shell scripts' | grep -qxF '          WHOLE: ${{ inputs.whole }}'
+  assert_equal "$(ci_job shellcheck | grep -A3 'uses: actions/checkout@' | tail -n +2)" \
+    $'        with:\n          fetch-depth: 0\n          persist-credentials: false'
+  # The list is made first, before a step writes a file that --changed would read as the change's.
+  assert_equal "$(grep '^      - ' <<<"$plan" | sed -n 2p)" '      - name: Pick the bats files the change reaches'
+  # No other line of the workflow hands bats the list of what --changed would run.
+  assert_equal "$(grep -v '^ *#' "$REPO_ROOT/.github/workflows/ci.yml" | grep -c TESTS_CHANGED_FILES)" 1
+}
+
+@test "CI's shard-plan fails when it cannot make the list the shards run, and only warns when a trial commit's count of what --changed would miss has none" {
+  local step='Pick the bats files the change reaches'
+  picking_checkout
+  # A list cut short with a base: no base is handed on, and the job fails.
+  picking_run $'tests/a.bats\n' 1
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output")" 1:
+  # On a trial commit the list only counts, so the run goes on, with no list cut short.
+  picking_run $'tests/a.bats\n' 1
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=merge_group QUEUE_BASE_SHA=bbb222
+  assert_equal "$status:$(<"$picking/output")" 0:base=
+  assert_contains "$output" '::warning'
+  assert_equal "$(ls "$picking/checkout/timings")" ''
+  # A change that reaches no bats file hands on an empty list, never a blank line.
+  picking_run '' 0
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output")" "0:base=$picked_base"
+  assert_contains "$output" '0 bats files'
+  assert_equal "$(wc -c <"$picking/checkout/timings/selected.txt")" 0
+  # A base that cannot be read, here with no origin/dev, is no reason to run less or more.
+  picking_run '' 0
+  git -C "${picking:?}/checkout" update-ref -d refs/remotes/origin/dev
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=workflow_dispatch QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output"):$(<"$picking/asked")" 1::
 }
 
 # The teamd, team and door-discord that the shards and future-clock run are built once per run, by
@@ -3398,7 +3551,7 @@ ci_needed() {
   grep -qxF '          [[ -n $fix ]]' <<<"$block"
   grep -qxF '          bash -c "$fix"' <<<"$block"
   grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
-  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run shellcheck' <<<"$block" | cut -d: -f1)))
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '          tests/run shellcheck ${base:+--changed "$base"}' <<<"$block" | cut -d: -f1)))
   install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
   [[ $install == *' curl '*'/shellcheck/releases/download/'*'.local/bin/shellcheck'* ]] || { echo "tools.lock has no command for shellcheck: $install" >&2; return 1; }
   if grep -nE 'SHELLCHECK_|shellcheck-v[0-9]' "$ci"; then echo "ci.yml holds a second copy of the pin" >&2; return 1; fi
