@@ -41,7 +41,7 @@ static EMAIL: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"));
 static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[A-Za-z0-9]+"));
 static DIGITS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"[0-9]{17,}"));
-const BEFORE_AN_ABSOLUTE_PATH: &str = r"(?:(?:\A|[^A-Za-z0-9_./-])(?:-[A-Za-z]+)?|\\[A-Za-z0-9])";
+const BEFORE_AN_ABSOLUTE_PATH: &str = r"(?:\A|[^A-Za-z0-9_./]|\\[A-Za-z0-9])(?:-[A-Za-z]+)?";
 static HOME_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let after_a_host = r#"[A-Za-z][A-Za-z0-9+.-]*://[^/\s"'<>]*"#;
     pattern(&format!(
