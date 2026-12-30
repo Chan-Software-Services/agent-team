@@ -2641,6 +2641,22 @@ COMMANDS
   done
 }
 
+@test "the deny model reads a settings file's rules once, and again once the file changes" {
+  local settings=$BATS_TEST_TMPDIR/settings.json reads=$BATS_TEST_TMPDIR/reads command
+  echo '{"permissions": {"deny": ["Bash(tool *)"]}}' >"$settings"
+  jq() { echo read >>"$reads"; command jq "$@"; }
+  for command in "tool x" "tool y" "tool z"; do
+    denied_in "$settings" "$command" || { echo "not denied: $command" >&2; return 1; }
+  done
+  if denied_in "$settings" "other x"; then echo "denied: other x" >&2; return 1; fi
+  assert_equal "$(wc -l <"$reads")" 1
+  # Changed in place, to rules of the same size.
+  echo '{"permissions": {"deny": ["Bash(else *)"]}}' >"$settings"
+  if denied_in "$settings" "tool x"; then echo "judged by the rules before the change: tool x" >&2; return 1; fi
+  denied_in "$settings" "else x" || { echo "judged by the rules before the change: else x" >&2; return 1; }
+  assert_equal "$(wc -l <"$reads")" 2
+}
+
 # Claude Code strips a command's wrappers before it matches a deny rule, so a rule naming a bare
 # command refuses it behind any of them; deny_forms models that, so a "stays allowed" test cannot
 # pass on a command Claude Code refuses.
