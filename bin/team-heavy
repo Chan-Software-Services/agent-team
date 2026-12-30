@@ -50,7 +50,10 @@
 #         goes on waiting there: do not start it again", and every 5 seconds
 #         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
 #         it, within the same --wait, then exits 75 with the reason and what makes room; admitted
-#         after that wait, it says "team-heavy: started after waiting <n> s for room". An asking
+#         after that wait, it says "team-heavy: started after waiting <n> s for room". A run the
+#         pass admitted at the idle room, its size not being known, says on stderr as it starts
+#         "team-heavy: the size of a heavy:<kind> run is not known yet, so it runs alone, held at
+#         the <n> GiB free for runs". An asking
 #         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
 #         1). Each asking has what the run's wait has left, and 30 seconds at least
 #         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
@@ -637,6 +640,17 @@ admitted_now() {
   esac
 }
 
+# Say that this run starts at the room there is, when the pass admitted it so, its size not being
+# known.
+say_unsized() {
+  local room
+  [[ -n $RUNS_ID ]] || return 0
+  room=$(jq -r -L "$TEAM_LIB" 'include "stack";
+    select(.unsized) | .estimate_bytes / 1073741824 | one_decimal' "$RUNS_DIR/$RUNS_ID/entry.json") || return 0
+  [[ -z $room ]] ||
+    echo "${0##*/}: the size of a heavy:$KIND run is not known yet, so it runs alone, held at the $room GiB free for runs" >&2
+}
+
 cmd_run() {
   local deadline left said_lock='' waited_since='' inside
   read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
@@ -697,6 +711,7 @@ cmd_run() {
     sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS)) {RUNS_FD}>&-
   done
   [[ -z $waited_since ]] || say_started "$waited_since"
+  say_unsized
   export TEAM_HEAVY_HELD=1
   [[ -z $inside ]] || execute ''
   execute "heavy:$KIND"

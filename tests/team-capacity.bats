@@ -3557,6 +3557,57 @@ cores_cost() {
   assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 3.0 GiB, 4.0 GiB free for runs before it"
 }
 
+# pass_small <GiB>: a 32 GiB machine at full with <GiB> GiB free for runs while none is live.
+pass_small() {
+  team_reading 8
+  level full
+  awk -v gib="$1" 'BEGIN { printf "MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: %d kB\n", (4 + gib) * 1048576 }' \
+    >"$TEAM_MEMINFO"
+}
+
+@test "admit --entry: a heavy run short of 5 samples whose estimate is over the idle room is estimated at the idle room, and runs alone" {
+  pass_small 1.9
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" \
+    "admitted heavy:tests-run-shellcheck: its size is not known yet, so it runs alone, held at the 1.9 GiB free for runs"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9]]'
+  # While it runs, nothing is admitted beside it.
+  cost test:small 100 100 100 100 100
+  run_waiter bbbbbbbbbbbb test:small 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:small: it needs 0\.1 GiB, and 0\.0 GiB is free for runs now: '
+}
+
+@test "admit --entry: a heavy run of a size not known waits for the run that is live, is passed by nobody from 120 seconds, and starts when it ends" {
+  pass_small 1.9
+  cost test:small 100 100 100 100 100
+  run_entry cccccccccccc test:first "$$" 0 '.estimate_bytes = 536870912'
+  local live=$RUN_FD
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 130
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it runs alone, held at the 1\.9 GiB free for runs with none live, and 1\.4 GiB is free for runs now: '
+  # test:small fits the 1.4 GiB, and is held behind it all the same.
+  run_waiter bbbbbbbbbbbb test:small 5
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" \
+    "no room for test:small yet: it waits behind run aaaaaaaaaaaa (heavy:tests-run-shellcheck), which has waited 2 min for 1.9 GiB"
+  exec {live}>&-
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+@test "admit --entry: a heavy run of a size not known waits for test_gib of idle room, and one of 5 samples over the idle room waits as before" {
+  pass_small 1.4
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it starts alone once at least 1\.5 GiB \(test_gib\) is free for runs with none live, and 1\.4 GiB is free for runs now: '
+  pass_small 1.9
+  cost heavy:tests-run-shellcheck 3000 3000 3000 3000 3000
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: it needs 3\.2 GiB, and 1\.9 GiB is free for runs now: '
+}
+
 @test "the room kept for runs is at least the largest estimate of the last 20 test cost lines' kinds, never a heavy kind's" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   level full
