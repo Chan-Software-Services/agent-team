@@ -23,11 +23,13 @@
 #     never edited), or the refusal gives its reason;
 #   - that message plainly approves the script, as team word approves judges it: a line of it
 #     starts with the word yes, or all of it is a plain approval with nothing else, or it names
-#     the recommendation, which team ask --script lets be only to run it: for T7, "yes",
-#     "approved" and "do it as recommended" pass, and "no", "not yet", "ok, but tomorrow" and
-#     "T8 yes", a line that names another task, run nothing, the refusal saying why; so a later
-#     answer, such as "no, wait" after a "yes", supersedes an earlier one; with no team binary
-#     that judges it, nothing runs;
+#     the recommendation, which team ask --script holds to running it: it refuses a question with
+#     a line that starts "recommend", in any letter case, after marks, blanks and a list number,
+#     unless that line is "Recommended: run it", bare or with a reason, and it sees none inside a
+#     sentence, such as "I recommend waiting". For T7, "yes", "approved" and "do it as
+#     recommended" pass, and "no", "not yet", "ok, but tomorrow" and "T8 yes", a line that names
+#     another task, run nothing, the refusal saying why; so a later answer, such as "no, wait"
+#     after a "yes", supersedes an earlier one; with no team binary that judges it, nothing runs;
 #   - when that answered names item <n>, as team answer --item <n> logs it for a reply by the
 #     waiting list's numbers, the message has at least one part numbered <n> and every such part
 #     approves so: with item 5, "3 no, 5 yes" and "5 approved" pass, and "3 yes, 5 no" and

@@ -205,6 +205,10 @@ fn a_question_recommends_running_unless_a_recommendation_says_something_else() {
         "Recommended: run items",
         "Recommended: run it, since it only reads\nRecommended: (b)",
         "Recommended:",
+        "**Recommended:** wait for the release",
+        "**Recommended: wait**",
+        "recommended: wait",
+        "Recommendation: wait",
     ];
     for question in other {
         assert!(!approval::recommends_running(question), "{question}");

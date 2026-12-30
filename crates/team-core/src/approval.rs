@@ -185,8 +185,14 @@ fn holds_text_outside_its_parts(text: &str, task: &TaskId) -> bool {
 pub fn recommends_running(question: &str) -> bool {
     question
         .split('\n')
-        .filter_map(consult::recommendation)
-        .all(says_run_it)
+        .filter(|line| names_a_recommendation(line))
+        .all(|line| consult::recommendation(line).is_some_and(says_run_it))
+}
+
+fn names_a_recommendation(line: &str) -> bool {
+    line.trim_start_matches(|c: char| !c.is_alphabetic())
+        .to_lowercase()
+        .starts_with("recommend")
 }
 
 fn says_run_it(recommended: &str) -> bool {

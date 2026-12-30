@@ -181,8 +181,9 @@ asked"
   mkdir -p "$TEAM_HOME/tasks/T7/scripts"
   printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fix.sh"
   local script=$TEAM_HOME/tasks/T7/scripts/fix.sh recommended
-  for recommended in '(a), since it is cheaper' 'wait for the release' 'run it after the release'; do
-    printf 'Run the fix?\nRecommended: %s\n' "$recommended" >"$BATS_TEST_TMPDIR/r.md"
+  for recommended in 'Recommended: (a), since it is cheaper' 'Recommended: wait for the release' \
+    'Recommended: run it after the release' '**Recommended:** wait for the release'; do
+    printf 'Run the fix?\n%s\n' "$recommended" >"$BATS_TEST_TMPDIR/r.md"
     run_bin -1 team ask T7 fix --file "$BATS_TEST_TMPDIR/r.md" --script "$script"
     assert_equal "$output" "a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own"
   done
