@@ -4,19 +4,18 @@
     reason = "a failed expectation is the test's report"
 )]
 
-mod support;
+mod home;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-use support::{Gate, Layout, Log, Served, UID};
+use home::{Engine, Gate, Home, Log, UID, executable};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
@@ -25,7 +24,7 @@ use team_api::wire::{
 use team_clock::{FakeClock, Timestamp};
 use team_core::lease::Ports;
 use team_model::error::Class;
-use team_model::lease::{Anchor, Lease, LocalLease, State, Time};
+use team_model::lease::{Anchor, Lease, LocalLease, PROBE, RECORD, State, Time};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
 use team_platform::socket::Peer;
@@ -67,10 +66,10 @@ impl LeasePorts for Fakes {
 }
 
 struct Teamd {
-    served: Served,
+    engine: Engine,
     vcs: Arc<FakeVcs>,
     clock: Arc<FakeClock>,
-    home: PathBuf,
+    home: Home,
     platform: Arc<FakePlatform>,
     log: Log,
     gate: Gate,
@@ -79,16 +78,21 @@ struct Teamd {
 
 impl Teamd {
     fn start() -> Teamd {
-        let layout = Layout::new(Some(CALLER));
-        let platform = Arc::clone(&layout.platform);
+        let home = Home::new();
+        let platform = Arc::clone(home.platform());
+        platform.set_peer(Some(Peer {
+            uid: UID,
+            gid: UID,
+            pid: Some(CALLER),
+        }));
         platform.set_parent(CALLER, 1);
-        let config = platform.config_dir();
-        fs::create_dir_all(&config).expect("the config directory");
-        fs::write(config.join("machine"), format!("{MACHINE}\n")).expect("the machine is named");
+        fs::write(home.config().join("machine"), format!("{MACHINE}\n"))
+            .expect("the machine is named");
+        for of_the_lease in [RECORD, PROBE] {
+            fs::remove_file(home.state().join(of_the_lease)).expect("the home holds no lease");
+        }
         for name in ["team-ops-end", "team-timers"] {
-            let path = layout.code.join("bin").join(name);
-            fs::write(&path, SCRIPT).expect("the script is written");
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the script runs");
+            executable(&home.code().join("bin").join(name), SCRIPT);
         }
         let vcs = Arc::new(FakeVcs::new(github()));
         let clock = Arc::new(FakeClock::new(at(NOW)));
@@ -107,13 +111,10 @@ impl Teamd {
             })
         };
         let factory = gate.wrap(factory);
-        let home = layout.home.clone();
-        let mut parts = layout.parts();
-        parts.lease = factory;
-        let served = layout.serve(parts);
-        let log = served.log.clone();
+        let engine = home.serve_with(&[], |parts| parts.lease = factory);
+        let log = engine.log.clone();
         Teamd {
-            served,
+            engine,
             vcs,
             clock,
             home,
@@ -151,17 +152,17 @@ impl Teamd {
     }
 
     fn rechecks(&self) -> Vec<Recheck> {
-        self.served.rechecks()
+        self.engine.rechecks()
     }
 
     fn client(&self) -> Client {
-        self.served.client()
+        self.engine.client()
     }
 
     fn tip(&self, ref_name: &str, file: &str) -> Option<String> {
         match self
             .vcs
-            .read_record(&self.home, "origin", ref_name, file)
+            .read_record(&self.home.records(), "origin", ref_name, file)
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
@@ -177,7 +178,7 @@ impl Teamd {
         match self
             .vcs
             .write_record(
-                &self.home,
+                &self.home.records(),
                 "origin",
                 ref_name,
                 Record {
@@ -219,7 +220,7 @@ impl Teamd {
     fn on_origin(&self) -> Lease {
         match self
             .vcs
-            .read_record(&self.home, "origin", "lease", "lease.json")
+            .read_record(&self.home.records(), "origin", "lease", "lease.json")
             .expect("the fake reads")
         {
             RecordRead::Found { tip, bytes } => Lease::parse(&tip, &bytes).expect("a lease"),
@@ -237,18 +238,17 @@ impl Teamd {
     }
 
     fn ledger_on_disk(&self, text: &str) {
-        fs::write(self.home.join("ledger.jsonl"), text).expect("the ledger is written");
+        fs::write(self.home.ledger(), text).expect("the ledger is written");
         *self.baseline.lock().unwrap_or_else(PoisonError::into_inner) = text.len();
     }
 
     fn refuse_next_append(&self) {
-        self.platform
-            .fail_next_append(&self.home.join("ledger.jsonl"));
+        self.platform.fail_next_append(&self.home.ledger());
     }
 
     fn appended(&self) -> Vec<Value> {
         let baseline = *self.baseline.lock().unwrap_or_else(PoisonError::into_inner);
-        let text = fs::read_to_string(self.home.join("ledger.jsonl")).unwrap_or_default();
+        let text = fs::read_to_string(self.home.ledger()).unwrap_or_default();
         text.get(baseline..)
             .unwrap_or_default()
             .lines()
@@ -265,7 +265,7 @@ impl Teamd {
     }
 
     fn root(&self) -> &Path {
-        self.served.layout.root.path()
+        self.home.root()
     }
 }
 
