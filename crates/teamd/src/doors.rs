@@ -12,6 +12,7 @@ use team_model::authority::Principal;
 use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
+use team_platform::socket::Hangup;
 use tokio::sync::{mpsc, oneshot};
 
 const TOKEN_BYTES: usize = 32;
@@ -139,7 +140,15 @@ impl Doors {
         }
     }
 
-    pub async fn run(&self, mut request: Request) -> Result<DoorJobResult, Error> {
+    pub async fn run(&self, request: Request) -> Result<DoorJobResult, Error> {
+        self.run_for(request, None).await
+    }
+
+    pub async fn run_for(
+        &self,
+        mut request: Request,
+        caller: Option<&Hangup>,
+    ) -> Result<DoorJobResult, Error> {
         if let Some(cap) = self.cap {
             request.wait = request.wait.min(cap);
         }
@@ -152,6 +161,12 @@ impl Doors {
         let id = job_id()?;
         let now = SystemClock.now();
         let deadline = format!("{:.3}", now.saturating_add(request.wait).unwrap_or(now));
+        if caller.is_some_and(Hangup::hung_up) {
+            return Err(Error::from(DoorReason::ConversationRefused(format!(
+                "the caller hung up before {} was sent to the door, so it was not made",
+                request.what
+            ))));
+        }
         let sent = DoorJob {
             id: id.clone(),
             work: request.work,

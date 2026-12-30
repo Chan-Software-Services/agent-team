@@ -218,7 +218,7 @@
 # instruction_files' are, at most 30 then "- and <n> more in <the files>"; with none, one line
 # saying so. A git failure of the helper's is refused: "cannot list the dropped tests <range>
 # changes in <worktree> (<git's reason>)".
-# The git these five derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
+# The git these six derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
 # included, runs with the git directory the repository's record gives (wt_git and wt_run in
 # bin/lib/team.sh), never one the worktree's .git file names; a worktree no repository's record
 # names is refused as "cannot read the worktree <worktree> to derive <keys>: not a git checkout".
@@ -241,6 +241,11 @@
 # the commit it cannot, is a list item, paths code spans as instruction_files' are, at most 30 then
 # "- and <n> more in <the proofs>"; with none, one line saying so. A git failure is refused: "cannot
 # list the proofs <range> changes in <worktree> (<git's reason>)".
+# outside_scope, in the same templates, is derived from the same diff and never set: every path the
+# head changes, a rename's old path too, outside the scope of the task's standing plan approval, by
+# the rule the merge gate judges by (outside_scope in bin/lib/ledger.jq), each a list item with no
+# cap, written as instruction_files' are, then what the reviewer answers for each and how the
+# verdict report's confirmed names it; with none, or an approval with no scope, one line saying so.
 # A {{> path}} line, in the planner, builder, reviewer, rereview and verify templates (and the
 # before-pr/ ones), stands for the task's path partial, templates/briefs/path/<path>/<role>.md, the
 # role the template's own (planner-*, builder-* or reviewer, rereview and verify), set apart as a
@@ -249,10 +254,12 @@
 # Refused, exit 1 with nothing written: an unknown template, a task that is not open (no opened
 # event, or closed) or has no open worktree, a placeholder left unfilled (each named), a --set key
 # no placeholder uses, a --set of a task fact, of instruction_files, of dropped_tests, of
-# dependencies or of proofs, and an existing brief without --force.
+# dependencies, of proofs or of outside_scope, and an existing brief without --force.
 # Prints the brief's path, ready for team-worker's first prompt, and writes its record beside it,
 # tasks/T<n>/brief[-<suffix>].json, replaced with it: {template, project, values}, values holding
-# every placeholder the brief fills but the task's facts, as filled, given or derived.
+# every placeholder the brief fills but the task's facts, as filled, given or derived; with an
+# outside_scope placeholder, outside_scope too, the paths it lists as a JSON list, which teamd holds
+# the report's confirmed against.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -318,7 +325,7 @@ for key in "${fact_keys[@]}"; do
   [[ ! -v sets[$key] ]] ||
     die "$key is one of the task's facts, filled from the ledger and the registry; it cannot be set"
 done
-for key in instruction_files dropped_tests dependencies proofs; do
+for key in instruction_files dropped_tests dependencies proofs outside_scope; do
   [[ ! -v sets[$key] ]] ||
     die "$key is derived by git from the base and the head the brief names; it cannot be set"
 done
@@ -758,14 +765,15 @@ file=$TEAM_HOME/tasks/$task/brief${name:+-$name}.md record=${file%.md}.json
 
 # Every placeholder needs a value, and every --set value a placeholder. A derivable placeholder
 # the caller does not set is derived below; since is always derived, the caller's added after it,
-# and instruction_files, dropped_tests, dependencies and proofs always derived, never set.
+# and instruction_files, dropped_tests, dependencies, proofs and outside_scope always derived, never
+# set.
 mapfile -t used < <(grep -oE '\{\{[a-z][a-z0-9_]*\}\}' <<<"$text" | sed 's/^{{//; s/}}$//' | sort -u)
 derivable=(reviewed pr head since findings findings_file goal)
 uses() { [[ " ${used[*]} " == *" $1 "* ]]; }
 missing=() unused=() derive=()
 declare -A why=()
 for key in "${used[@]}"; do
-  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies || $key == proofs ]]; then
+  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies || $key == proofs || $key == outside_scope ]]; then
     derive+=("$key")
   elif [[ -v sets[$key] ]]; then
     values[$key]=${sets[$key]}
@@ -885,7 +893,7 @@ if deriving since; then
     underivable since "derived from reviewed and head"
   fi
 fi
-for key in instruction_files dropped_tests dependencies proofs; do
+for key in instruction_files dropped_tests dependencies proofs outside_scope; do
   if deriving "$key" && [[ ! -v values[head] ]]; then
     underivable "$key" "derived from head"
   fi
@@ -902,10 +910,11 @@ if ((${#missing[@]})); then
   die "$message"
 fi
 
-# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies and
-# proofs: the base fetched, and the heads they read fetched too when the worktree lacks them.
+# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies, proofs
+# and outside_scope: the base fetched, and the heads they read fetched too when the worktree lacks
+# them.
 git_keys=()
-for key in since instruction_files dropped_tests dependencies proofs; do
+for key in since instruction_files dropped_tests dependencies proofs outside_scope; do
   ! deriving "$key" || git_keys+=("$key")
 done
 if ((${#git_keys[@]})); then
@@ -934,26 +943,29 @@ if ((${#git_keys[@]})); then
   done
 fi
 
-# The derived instruction_files: each instruction or session-settings file the head changes
-# against the base, as the reviewer's diff origin/<base>...<head> has it, and what it is to them.
-if deriving instruction_files; then
+# What the head changes against the base, as the reviewer's diff origin/<base>...<head> has it, for
+# the derived instruction_files and outside_scope: git's listing, in a file.
+if deriving instruction_files || deriving outside_scope; then
   range=refs/remotes/origin/$base...$head shown="origin/$base...$head"
   diff=(wt_git "$wt" -c core.quotePath=false diff --name-status -M --no-relative --no-ext-diff --no-textconv)
   if ! why_not=$("${diff[@]}" "$range" 2>&1 >/dev/null); then
-    die "cannot list the instruction files $shown changes in $(tilde "$wt")${why_not:+ ($(head -n 1 <<<"$why_not"))}"
+    die "cannot list the files $shown changes in $(tilde "$wt")${why_not:+ ($(head -n 1 <<<"$why_not"))}"
   fi
   # NUL-separated, so no path's bytes are read as a separator: a status, then its path, or a
   # rename's or copy's old path and new one. Read from a file, not a process substitution, whose
   # status a wait on it may miss once bash has reaped it under load ("pid ... is not a child of
   # this shell").
-  fields=()
   listing=$(team_mktemp)
   if ! "${diff[@]}" -z "$range" >"$listing"; then
     team_tmp_rm "$listing"
-    die "cannot list the instruction files $shown changes in $(tilde "$wt"): git diff failed"
+    die "cannot list the files $shown changes in $(tilde "$wt"): git diff failed"
   fi
+fi
+
+# The derived instruction_files: each instruction or session-settings file of that listing, and what
+# it is to the reviewer.
+if deriving instruction_files; then
   mapfile -d '' -t fields <"$listing"
-  team_tmp_rm "$listing"
   instruction='(^|/)(claude\.md|claude\.local\.md|agents\.md)$|(^|/)\.claude/'
   unsafe='[[:cntrl:]`]'
   # A path as a code span: as written, or as a JSON string when a backtick or a control character
@@ -993,6 +1005,44 @@ if deriving instruction_files; then
   else
     values[instruction_files]="\`$shown\` changes no instruction or session-settings file: no \`CLAUDE.md\`, \`AGENTS.md\` or \`CLAUDE.local.md\` at any depth, and no path under a \`.claude/\` directory."
   fi
+fi
+
+# The derived outside_scope: each path of that listing outside the approved scope, by the merge
+# gate's own rule, and what the reviewer answers for it. A rename changes both its paths, a copy the
+# new one alone. The paths go to the brief's record too, as a list.
+outside_paths=''
+if deriving outside_scope; then
+  derived=$(jq -Rs 'split("\u0000")[:-1] as $f
+      | {at: 0, changed: []}
+      | until(.at >= ($f | length);
+          $f[.at] as $status | $f[.at + 1] as $path | $f[.at + 2] as $new
+          | if $status | test("^[RC]") then
+              .at += 3 | .changed += [{path: $new}, (select($status | startswith("R")) | {path: $path, renamed: $new})]
+            else .at += 2 | .changed += [{path: $path}] end)
+      | .changed' <"$listing" |
+    ledger_jq '
+      def span: if test("[[:cntrl:]`]") then tojson | gsub("`"; "\\u0060") else . end | "`\(.)`";
+      ($events[0] | plan_approval.scope) as $scope
+      | [outside_scope($scope)] as $out
+      | {paths: [$out[].path], text: ([
+          if $scope == null then "The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report."
+          elif $out == [] then "`\($shown)` changes no path outside the approved scope: leave `confirmed` out of the report."
+          else
+            "`\($shown)` changes these paths outside the approved scope (\($scope | map(span) | join(", "))), a path with a backtick or a control character written as a JSON string:",
+            "",
+            ($out[] | "- \(.path | span)\(if .renamed then ", renamed to \(.renamed | span)" else "" end)"),
+            "",
+            "Answer for each: does the approved change need it, and do the plan\u0027s goal and decisions stay as they are?",
+            "",
+            "- Both yes: name it in the `verdict` report\u0027s `confirmed`, as `path` and `reason`, the reason one line saying why the change needs it. It then merges with no ask to Daniel, who reads each path and reason after the merge.",
+            "- The approved change does not need it: a finding, which asks the builder to take it out.",
+            "- Not clear: leave it out of `confirmed` and say why in `review.md`; the merge waits on the builder or on Daniel.",
+            "",
+            "Only this review\u0027s own `confirmed` counts once it stands: name again each path an earlier review confirmed and you still do."
+          end] | join("\n"))}
+      ' --arg shown "$shown" --slurpfile events <(printf '%s' "$events"))
+  values[outside_scope]=$(jq -r .text <<<"$derived")
+  outside_paths=$(jq -c .paths <<<"$derived")
 fi
 
 # The derived dropped_tests: each test the head removes, skips or focuses against the base, as the
@@ -1200,15 +1250,26 @@ if grep -qxF -- "$preferences_line" <<<"$text"; then
   text=${text//$'\n'"$preferences_line"/"$replacement"}
 fi
 
-args=(--arg preferences "$preferences") record_args=()
+# The key and value pairs given, as one JSON object. They go by the input: a list of changed paths
+# can pass what one argument holds.
+pairs_json() {
+  printf '%s\0' "$@" |
+    jq -Rs 'split("\u0000")[:-1] as $f | reduce range(0; $f | length; 2) as $i ({}; .[$f[$i]] = $f[$i + 1])'
+}
+pairs=(preferences "$preferences") record_pairs=()
 for key in "${used[@]}"; do
-  args+=(--arg "$key" "${values[$key]}")
-  [[ " ${fact_keys[*]} " == *" $key "* ]] || record_args+=(--arg "$key" "${values[$key]}")
+  pairs+=("$key" "${values[$key]}")
+  [[ " ${fact_keys[*]} " == *" $key "* ]] || record_pairs+=("$key" "${values[$key]}")
 done
-brief=$(render_template "$text" "$(jq -n '$ARGS.named' "${args[@]}")")
-# The brief's record: its template, project and every value but the task's facts, as filled.
-record_json=$(jq -n --arg template "$template" --arg project "$project" \
-  --argjson values "$(jq -n '$ARGS.named' "${record_args[@]}")" '{template: $template, project: $project, values: $values}')
+brief=$(render_template "$text" "$(pairs_json "${pairs[@]}")")
+# The brief's record: its template, project and every value but the task's facts, as filled, and the
+# paths outside_scope lists.
+record_json=$({
+  if ((${#record_pairs[@]})); then pairs_json "${record_pairs[@]}"; else echo '{}'; fi
+  printf '%s\n' "$outside_paths"
+} | jq -n --arg template "$template" --arg project "$project" \
+  '[inputs] as [$values, $outside] | {template: $template, project: $project, values: $values}
+    + (if $outside == null then {} else {outside_scope: $outside} end)')
 
 mkdir -p "$TEAM_HOME/tasks/$task"
 tmp=$TEAM_HOME/tasks/$task/.${file##*/}.$$ tmp_record=$TEAM_HOME/tasks/$task/.${record##*/}.$$

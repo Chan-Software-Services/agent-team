@@ -27,6 +27,10 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 {{proofs}}
 
+## Files outside the approved scope
+
+{{outside_scope}}
+
 ## GitHub checks
 
 {{> wait}}

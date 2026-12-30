@@ -547,6 +547,22 @@ guard_reviewed() {
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
 }
 
+# The refusal of paths outside the plan's scope that no review confirms, one path, or <count> of
+# them joined by commas: outside_scope <paths> <scope> [<count>]
+outside_scope() {
+  local why="outside the approved plan's scope ($2), and the review that stands for the head does not confirm that the change needs"
+  local ways="Have the builder take the change out, or put it to Daniel as a plan ask"
+  if [[ -n ${3:-} ]]; then echo "$3 changed paths are $why them: $1. $ways"; else echo "$1 is $why it. $ways"; fi
+}
+
+# A passing review of PR #5's head, logged now, that confirms each <path> outside the plan's scope
+# for its <reason>: confirmed <path> <reason>...
+confirmed() {
+  event T14 review "$(jq -cn --arg h "$head" '{verdict: "pass", head: $h,
+    findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: [],
+    confirmed: [$ARGS.positional as $a | range(0; $a | length; 2) | {path: $a[.], reason: $a[. + 1]}]}' --args "$@")"
+}
+
 # The line a refusal ends with: refusal_foot [<kind>], kind clear (the default: a reason the team
 # clears), untold (no reason can be told now) or unlogged (the start of the line when the refusal
 # could not be logged).

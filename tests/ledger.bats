@@ -819,15 +819,44 @@ null'
   assert_equal "$({ said withdrawn T1 task 1; said withdrawn T2 task 2; said restored T1 task 3; } | standing)" '["2"]'
 }
 
-@test "scope_reasons names each changed path outside the approved scope, a rename by both names, and none with no scope" {
+@test "scope_reasons names the unconfirmed paths outside the approved scope, a rename by both names, and none with no scope" {
   outside() {
-    jq -L "$REPO_ROOT/bin/lib" -r --argjson scope "$1" 'include "ledger"; include "upcast"; scope_reasons($scope)'
+    jq -L "$REPO_ROOT/bin/lib" -r --argjson scope "$1" --argjson confirmed "${2:-[]}" \
+      'include "ledger"; include "upcast"; scope_reasons($scope; $confirmed)'
   }
+  local why="and the review that stands for the head does not confirm that the change needs"
+  local ways="Have the builder take the change out, or put it to Daniel as a plan ask"
   local changed='[{"path": "src/a.py"}, {"path": "README.md"}, {"path": "docs/x.md"}, {"path": "old.md", "renamed": "src/new.md"}]'
   assert_equal "$(outside '["src/", "README.md"]' <<<"$changed")" \
-    "docs/x.md is outside the approved plan's scope: src/, README.md
-old.md, renamed to src/new.md, is outside the approved plan's scope: src/, README.md"
+    "2 changed paths are outside the approved plan's scope (src/, README.md), $why them: docs/x.md, old.md (renamed to src/new.md). $ways"
+  assert_equal "$(outside '["src/", "README.md"]' '[{"path": "docs/x.md", "reason": "r"}]' <<<"$changed")" \
+    "old.md, renamed to src/new.md, is outside the approved plan's scope (src/, README.md), $why it. $ways"
+  assert_equal "$(outside '["src/", "README.md"]' '[{"path": "docs/x.md", "reason": "r"}, {"path": "old.md", "reason": "r"}]' \
+    <<<"$changed")" ""
   assert_equal "$(outside null <<<"$changed")" ""
+  assert_equal "$(outside '["src/"]' <<<'[{"path": "a\nb"}]')" \
+    "\"a\\nb\" is outside the approved plan's scope (src/), $why it. $ways"
+  jq -cn '[range(33) | {path: "d/\(.)"}]' | outside '["src/"]' >"$BATS_TEST_TMPDIR/many"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/many")" \
+    "33 changed paths are outside the approved plan's scope (src/), $why them: $(seq -s ', ' -f 'd/%g' 0 29) and 3 more. $ways"
+}
+
+@test "confirmed_paths passes over a guard review, one resumed on a brief that still ends in guard-review-<k> too" {
+  # What a reviewer's confirming pass gives after a later pass with no confirmed by one on <brief>.
+  confirmed_after() {
+    jq -cn --arg brief "$1" '
+      def review($session; $brief; $more):
+        {event: "launch", role: "reviewer", $session, $brief},
+        ({event: "review", verdict: "pass", head: "c1d2e3f4", report: "report-\($session)"} + $more),
+        {event: "done", role: "reviewer", $session, report_id: "report-\($session)"};
+      review("r0000001"; "brief-review"; {confirmed: [{path: "docs/x.md", reason: "r"}]}),
+      review("r0000002"; $brief; {})' |
+      jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; confirmed_paths("c1d2e3f4")'
+  }
+  local first='[{"path":"docs/x.md","reason":"r"}]'
+  assert_equal "$(confirmed_after brief-guard-review-1)" "$first"
+  assert_equal "$(confirmed_after brief-resume-guard-review-1)" "$first"
+  assert_equal "$(confirmed_after brief-rereview-2)" "[]"
 }
 
 @test "a standing merge word and its withdrawal meet the contract, each naming a project, a message and its channel" {

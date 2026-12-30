@@ -203,6 +203,15 @@ def finding_numbers_problems:
 # How a review's guarded, a list, holds something other than guarded areas.
 def guarded_problems: .[] | select(IN(guarded_areas[]) | not) | "\(tojson): not a guarded area";
 
+# How a review's confirmed, a list, is not one of {path, reason}, each path named once and each
+# reason one line of text.
+def confirmed_problems:
+  (.[] | select((type == "object" and (keys == ["path", "reason"]) and (.path | type == "string" and . != "")) | not)
+    | "\(tojson): not {path, reason}"),
+  (.[] | objects | select(keys == ["path", "reason"] and (.reason | type == "string" and test("\\S") and (test("[\n\r]") | not) | not))
+    | "\(.path | tojson): its reason is not one line of text"),
+  (group_by(.path?)[] | select(length > 1 and (.[0].path? | type) == "string") | "\(.[0].path | tojson): named \(length) times");
+
 # How a scope entry is not a clean repository path, a file or a directory ending in /; nothing for
 # one that is.
 def path_problem:
@@ -1533,13 +1542,35 @@ def pr_project($url):
 # it, any other that path only.
 def in_scope($scope): . as $path | any($scope[]; . as $entry | if endswith("/") then $path | startswith($entry) else $path == $entry end);
 
-# Why the changed paths (the input, pr_file_reasons' PR_CHANGED: {path} and, for a rename's old
-# path, {path, renamed}) are not within the approved plan's scope $scope, one string per path
-# outside (in_scope), none when $scope is null.
-def scope_reasons($scope):
-  def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
-  select($scope != null) | .[] | select(.path | in_scope($scope) | not)
-  | "\(name) is outside the approved plan's scope: \($scope | join(", "))";
+# The changed paths (the input, pr_file_reasons' PR_CHANGED: {path} and, for a rename's old path,
+# {path, renamed}) outside the approved plan's scope $scope (in_scope), none when $scope is null.
+def outside_scope($scope): select($scope != null) | .[] | select(.path | in_scope($scope) | not);
+
+# A path as a message names it: as it is, or as a JSON string when it holds a control character.
+def shown_path: if test("[[:cntrl:]]") then tojson else . end;
+
+# Why the changed paths (the input, as outside_scope reads them) are not within the approved plan's
+# scope $scope: one string however many paths, naming the first 30, or nothing when each path
+# outside is one $confirmed names, the confirmed_paths of the head, or $scope is null.
+def scope_reasons($scope; $confirmed):
+  (reduce $confirmed[] as $c ({}; .[$c.path] = true)) as $needed
+  | [outside_scope($scope) | select($needed[.path] | not)] as $out
+  | ($out | length) as $n
+  | "outside the approved plan's scope (\($scope // [] | join(", "))), and the review that stands for the head does not confirm that the change needs" as $why
+  | "Have the builder take the change out, or put it to Daniel as a plan ask" as $ways
+  | if $n == 0 then empty
+    elif $n == 1 then $out[0]
+      | "\(.path | shown_path)\(if .renamed then ", renamed to \(.renamed | shown_path)," else "" end) is \($why) it. \($ways)"
+    else "\($n) changed paths are \($why) them: \($out[:30]
+        | map("\(.path | shown_path)\(if .renamed then " (renamed to \(.renamed | shown_path))" else "" end)") | join(", ")
+        )\(if $n > 30 then " and \($n - 30) more" else "" end). \($ways)"
+    end;
+
+# The changed paths (the input, as outside_scope reads them) outside the scope $scope that
+# $confirmed, the confirmed_paths of the head, names, each once, as {path, reason} in its order.
+def confirmed_outside($scope; $confirmed):
+  (reduce outside_scope($scope) as $c ({}; .[$c.path] = true)) as $out
+  | [$confirmed[] | select($out[.path])];
 
 # How the scope $scope (scope.txt's lines, or null for none) goes past the one Daniel approved, over
 # the task's events: {ts, paths}, ts their latest approval's (a voided one is not theirs) and paths
@@ -1595,10 +1626,11 @@ def review_launch($i):
 # (review_launch), or null where that is not known.
 def review_project($i): review_launch($i) | .project? // null;
 
-# Whether a brief's name, a launch's (launch_brief), is a guard review's, guard-review-<k> as
-# team-next names it; and whether the review at index $i of the task's events is a guard review: one
-# whose reviewer works from such a brief.
-def guard_brief: strings | test("^brief-guard-review-[0-9]+$");
+# Whether a brief's name, a launch's (launch_brief), is a guard review's: it ends in
+# guard-review-<k>, as team-next names it, or as a resume brief of its own does
+# (brief-resume-guard-review-1); and whether the review at index $i of the task's events is a guard
+# review: one whose reviewer works from such a brief.
+def guard_brief: strings | test("(^|-)guard-review-[0-9]+$");
 def guard_review($i): review_launch($i) | any(.brief? | guard_brief; .);
 
 # The indexes of the task's reviews made in $project, in ledger order: every review when $project
@@ -1650,13 +1682,33 @@ def reviewed_head_by($head; match):
 def reviewed_head($head): reviewed_head_by($head; same_head(.[0]; .[1]));
 def exact_reviewed_head($head): reviewed_head_by($head; exact_head(.[0]; .[1]));
 
-# The indexes of the task's reviews of the head whose review stands for $head (reviewed_head), in
-# ledger order: its guard reviews when $guard is true, else the others, whose latest is the review
-# that stands for $head.
+# The task's events without its guard reviews, which stand for no head as its first review does, and
+# neither confirm a path nor take a confirmation away.
+def without_guard_reviews:
+  . as $events
+  | [range(length) | select(. as $i | $events[$i].event != "review" or ($events | guard_review($i) | not)) | $events[.]];
+
+# The head whose review that is no guard review stands for $head: its reviewed_head with no guard
+# review counted, so for a caught-up head only a guard review was made of, the head it was made
+# from.
+def confirming_head($head): without_guard_reviews | reviewed_head($head);
+
+# The indexes of the task's reviews that stand for $head, in ledger order: the guard reviews of its
+# reviewed_head when $guard is true, else the others, those of its confirming_head, whose latest is
+# the review that stands for $head.
 def head_reviews($head; $guard):
-  . as $events | reviewed_head($head) as $reviewed
+  . as $events
+  | (if $guard then reviewed_head($head) else confirming_head($head) end) as $reviewed
   | [range(length) | select($events[.] | .event == "review" and same_head(.head; $reviewed))
       | select(. as $i | $events | guard_review($i) == $guard)];
+
+# The paths outside the approved plan's scope that the review standing for $head (head_reviews)
+# confirms the change needs, as its confirmed list, {path, reason} each, while it is a pass. None
+# from a review with no such list, one logged before reviews confirmed paths among them.
+def confirmed_paths($head):
+  . as $events
+  | (head_reviews($head; false) | last) as $stands
+  | if $stands != null and $events[$stands].verdict == "pass" then $events[$stands].confirmed // [] else [] end;
 
 # A base's rules, from GitHub's answers for it: the branch's JSON as input (branches/<base>, whose
 # protection is classic protection, on unless it says enabled false), $rules the pages of
@@ -2001,10 +2053,10 @@ def round_wait($project; $repo):
     else failed_ci_after(checks_from($r; $project); $repo) as $c
       | if $c != null and round_untaken($c; $project) then {review: $r, ci: $c} else null end end;
 
-# The head whose review stands for $head, as a reason names it: with $head when it is another's.
-def reviewed_head_named($head):
-  reviewed_head($head) as $reviewed
-  | "\($reviewed[:7])\(if same_head($reviewed; $head) then "" else " (caught up to \($head[:7]))" end)";
+# The head $reviewed whose review stands for $head, as a reason names it: with $head when it is
+# another's.
+def reviewed_head_named($reviewed; $head):
+  "\($reviewed[:7])\(if same_head($reviewed; $head) then "" else " (caught up to \($head[:7]))" end)";
 
 # Why a review, the input, does not let its head merge, whoever made it, one string per reason, each
 # after the words $latest that name it: it must be a pass and have counted no serious finding
@@ -2032,7 +2084,7 @@ def guard_review_reasons($head; $areas):
   | (head_reviews($head; false) | last) as $stands
   | (head_reviews($head; true) | last) as $guard
   | (if $stands == null then null else review_launch($stands).session? end) as $reviewer
-  | reviewed_head_named($head) as $named
+  | reviewed_head_named(reviewed_head($head); $head) as $named
   | if $guard == null or ($events[$guard].verdict != "pass" and $reviewer != null and launched_after($guard; $reviewer)) then
       "the change is guarded (\($areas | join(", "))) and no guard review has passed \($named): "
         + (if $stands != null and $events[$stands].report != null
@@ -2044,19 +2096,19 @@ def guard_review_reasons($head; $areas):
 
 # Why the reviews of the head $head of the PR $url do not let it merge, over the task's events, one
 # string per reason, none when they do. The review that stands for the head, the latest of
-# head_reviews that is no guard review, so a head team-catch-up made with no review of its own
-# stands on the review of the one it was made from (both named), must be there, hold as
-# review_reasons judges it and have logged its guarded list; and when that list names an area, a
-# guard review must have passed the head too (guard_review_reasons). What an earlier review counted
-# is that review's alone. A review logged before the PR's first pr event does not stand for the PR,
-# as in the lifecycle's reviews_before; with no pr event of the PR, every review counts.
+# head_reviews that is no guard review, so a head team-catch-up made with no review of its own, or a
+# guard review alone, stands on the review of the one it was made from (both named), must be there,
+# hold as review_reasons judges it and have logged its guarded list; and when that list names an
+# area, a guard review must have passed the head too (guard_review_reasons). What an earlier review
+# counted is that review's alone. A review logged before the PR's first pr event does not stand for
+# the PR, as in the lifecycle's reviews_before; with no pr event of the PR, every review counts.
 def review_gate_reasons($url; $head):
   . as $events
   | repo_ends as $ends
   | def pr_key: canonical_url($ends) | lifecycle_pr_key(.) | ascii_downcase;
   ($url | pr_key) as $pr
   | ([.[] | .event == "pr" and (.url | pr_key) == $pr] | index(true) // 0) as $opened
-  | reviewed_head_named($head) as $named
+  | reviewed_head_named(confirming_head($head); $head) as $named
   | (head_reviews($head; false) | last) as $latest
   | if $latest == null or $latest < $opened then
       "no review of the head \($named) is logged\(if $latest == null then "" else " since its PR opened" end), so no reviewer has passed it"
@@ -2071,9 +2123,9 @@ def review_gate_reasons($url; $head):
 
 # The merge-word-refused of the PR $url with word "default" that still stands for the head $head,
 # over the task's events, or null: the latest of the PR, when it names $head (same_head) and nothing
-# logged after it may have ended its cause: a plan-approved or branch-renamed of the task or a
-# passing review, a guard review's too, of the head whose review stands for $head (later in the
-# events), or a merge-default-restored covering the PR (default_covers, in $withdrawals,
+# logged after it may have ended its cause: a plan-approved or branch-renamed of the task, a
+# passing review that stands for $head (head_reviews), a guard review's too, both later in the
+# events, or a merge-default-restored covering the PR (default_covers, in $withdrawals,
 # default_events', told apart by its ts, strictly later, since the ledger's order holds only within
 # a task).
 def merge_refusal($url; $head; $project; $withdrawals):
@@ -2082,10 +2134,10 @@ def merge_refusal($url; $head; $project; $withdrawals):
   | ([to_entries[] | .value + {i: .key}
       | select(.event == "merge-word-refused" and (.word // "default") == "default" and (.url | strings | rtrimstr("/")) == $url)]
      | last) as $refused
-  | reviewed_head($head) as $reviewed
+  | (head_reviews($head; false) + head_reviews($head; true)) as $reviews
   | if $refused == null or (same_head($refused.head; $head) | not) then null
-    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed"
-          or (.event == "review" and .verdict == "pass" and same_head(.head; $reviewed))) then null
+    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed")
+         or any($reviews[]; . > $refused.i and $events[.].verdict == "pass") then null
     elif any($withdrawals[]; .event == "merge-default-restored" and .ts > $refused.ts and default_covers($task; $project)) then null
     else $refused end;
 
