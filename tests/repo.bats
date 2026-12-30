@@ -6934,13 +6934,13 @@ gotchas_problems() {
   assert_equal "$output" ""
 }
 
-# The templates in templates/briefs/ (not the partials: those in its directories, and guards.md)
-# but ops whose ## Rules section lacks the gotchas line, read from the code checkout, one per line:
+# The templates in templates/briefs/ (not the partials, those in its directories) but ops whose
+# ## Rules section lacks the gotchas line, read from the code checkout, one per line:
 # briefs_without_gotchas <dir>
 briefs_without_gotchas() {
   local file
   for file in "$1"/*.md; do
-    [[ $(basename "$file") != @(ops|guards).md ]] || continue
+    [[ $(basename "$file") != ops.md ]] || continue
     awk '/^## / { rules = ($0 == "## Rules") }
       rules && $0 == "Read `{{team_code}}/sops/platform-gotchas.md` before your first command." { found = 1 }
       END { exit !found }' "$file" || basename "$file"
@@ -7038,7 +7038,7 @@ briefs_without_gotchas() {
 }
 
 # What holds a lead to writing no code is its toolkit's settings and definition, so a change to
-# either comes back for Daniel's per-head word.
+# either merges only on a guard review's pass too.
 @test "each file of the lead toolkit is a guardrail" {
   local path patterns
   patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
