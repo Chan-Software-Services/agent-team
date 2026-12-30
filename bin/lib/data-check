@@ -56,12 +56,13 @@ ALLOWED_KEY="crates/fetch-sites/src/yt-dlp.gpg 100644 98445c3987163b14be0d170ee6
 
 # What the lines <path> adds hold that this policy refuses (the whole blob <sha> when git
 # takes it for binary), or nothing: refused_text <sha> <path>
-# grep, sed and cut read bytes (LC_ALL=C), so the caller's locale does not decide which added lines
-# are read. A NUL, which git does not look for past a file's first bytes, is dropped before the
+# The filters read bytes (LC_ALL=C), so the caller's locale does not decide which added lines are
+# read. A NUL, which git does not look for past a file's first bytes, is dropped before the
 # substitution, where bash would drop it with a warning.
 refused_text() {
   local diff
-  diff=$(git diff "${range[@]}" -U0 --no-color --no-ext-diff --no-textconv -- ":(literal)$2" | tr -d '\0')
+  diff=$(git diff "${range[@]}" -U0 --no-color --no-ext-diff --no-textconv -- ":(literal)$2" |
+    LC_ALL=C tr -d '\0')
   if LC_ALL=C grep -q '^Binary files ' <<<"$diff"; then
     git cat-file blob "$1" | refused_emails "$policy" "$owner"
   else
