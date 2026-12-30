@@ -1969,6 +1969,20 @@ as_macos() {
   done
 }
 
+# one_long_line <text>...: print about 1 MB in one line: 10 runs of 100,000 characters that an
+# address may hold, with each <text> after one of the first of them. A search that tries each
+# character of a run as the start of an address takes minutes on it.
+one_long_line() {
+  local run=QmFzZTY0 n
+  while ((${#run} < 100000)); do run+=$run; done
+  run=${run:0:100000}
+  for ((n = 1; n <= 10; n++)); do
+    printf '"%s",' "$run"
+    ((n > $#)) || printf '"%s",' "${!n}"
+  done
+  echo
+}
+
 # Build a bare repo as origin and a primary clone at $HOME/projects/<name>, with one commit on
 # <branch> (default main) pushed; prints the clone's path.
 make_repo() {
@@ -2127,6 +2141,17 @@ week_reading() {
     '{at: $at, ok: true, why: null,
       reading: {at: $at, machine: "home-pc", source: "usage", windows: {seven_day: {used: $used, resets_at: $resets}}, models: []}}' \
     >"$state/quota-usage.json"
+}
+
+# day_reading <machine> <at epoch> <week used> <resets_at>: a reading of the week alone, appended
+# to <machine>'s quota day file of <at> in the team home.
+day_reading() {
+  local at
+  at=$(date -u -d "@$2" +%FT%TZ)
+  mkdir -p "$TEAM_HOME/usage/$1/quota"
+  jq -cn --arg m "$1" --arg at "$at" --argjson used "$3" --arg reset "$4" \
+    '{at: $at, machine: $m, windows: {seven_day: {used: $used, resets_at: $reset}}, models: []}' \
+    >>"$TEAM_HOME/usage/$1/quota/${at%%T*}.jsonl"
 }
 
 # week_resets_in_3_days: RESETS, the week's reset 3 days from now, and RESET, as the texts say it.

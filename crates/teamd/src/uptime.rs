@@ -15,6 +15,7 @@ use team_core::items::notices::{
 };
 use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Error, LeaseReason, TeamdReason};
+use team_model::event::NewEvent;
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::NoticeSource;
 use team_model::lease::Time;
@@ -849,7 +850,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
         if !answered {
             let why = probe.reason.unwrap_or_else(|| "no HTTP status".to_owned());
             let mut kept = counts();
-            kept.written = Some(now.clone());
+            kept.written = Some(now.to_string());
             keep(kept);
             answer.lines.push(format!(
                 "cannot reach the internet: {KNOWN_GOOD}: {why}; {failing} failing check(s) not counted"
@@ -861,7 +862,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
         }
     }
     let _judging = teamd_notices::judging(shared).await;
-    let counted = count(&counts(), &checks, &results, &now);
+    let counted = count(&counts(), &checks, &results, now.as_str());
     keep(counted.counts.clone());
     let row = row()?;
     let held = resumed(standing(shared), &counted.counts);
@@ -886,7 +887,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
             row,
             wanted: &wanted,
             taken_at: taken_at.as_deref(),
-            now: &now,
+            now: now.as_str(),
             remind_minutes: Some(REMIND_MINUTES),
             dropped: &gone,
         },
@@ -895,16 +896,16 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
     answer
         .lines
         .extend(lines(&counted.counts, &checks, &plan.closed));
-    let mut logged: Vec<String> = plan
+    let mut logged: Vec<NewEvent> = plan
         .opened
         .iter()
         .filter_map(|id| plan.notices.iter().find(|notice| notice.id == *id))
-        .map(|notice| opened_line(notice).to_string())
-        .collect();
+        .map(opened_line)
+        .collect::<Result<_, _>>()?;
     logged.extend(
         plan.closed
             .iter()
-            .map(|closed| closed_line(&closed.notice.id, closed.why, &now).to_string()),
+            .map(|closed| closed_line(&closed.notice.id, closed.why, &now)),
     );
     if !logged.is_empty() {
         match append_all(shared, logged, None).await {
@@ -917,7 +918,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
             }
         }
     }
-    for due in dues(&plan, &counted.counts, &checks, &now, &zone) {
+    for due in dues(&plan, &counted.counts, &checks, now.as_str(), &zone) {
         let (posted, more) = act(shared, row, &due).await;
         if more.is_some() {
             answer.push = more;
@@ -968,13 +969,13 @@ async fn act(
         .map(|notice| EffectKey {
             effect: EffectKind::DoorPost.into(),
             target: "coordinator".to_owned(),
-            key: effect_key(&notice.id, due.act, &now),
+            key: effect_key(&notice.id, due.act, now.as_str()),
         })
         .collect();
     let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
-    let claims: Result<Vec<String>, Error> = keys
+    let claims: Result<Vec<NewEvent>, Error> = keys
         .iter()
-        .map(|key| effects::claim(&mut machine, task.as_str(), key, &now))
+        .map(|key| effects::claim(&mut machine, task.as_str(), key, now.as_str()))
         .collect();
     let claimed = match claims {
         Ok(lines) => posts::claim_all(shared, lines).await,
@@ -994,7 +995,7 @@ async fn act(
     let message: Option<DoorRef> = outcome.messages.first().cloned();
     let mut lines = Vec::new();
     for (key, (notice, own)) in keys.iter().zip(due.notices.iter().zip(&due.texts)) {
-        match effects::settle(&mut machine, task.as_str(), key, &settle, &at) {
+        match effects::settle(&mut machine, task.as_str(), key, &settle, at.as_str()) {
             Ok(line) => lines.push(line),
             Err(error) => {
                 posted.reason = Some(error.to_string());
@@ -1008,13 +1009,13 @@ async fn act(
         };
         match (due.act, ok, &message) {
             (Do::Post, true, _) => {
-                lines.push(surfaced_line(notice, &outcome.messages, shown, &at).to_string());
+                lines.push(surfaced_line(notice, &outcome.messages, shown, &at));
             }
             (Do::Remind, true, Some(message)) => {
-                lines.push(reminded_line(&notice.id, message, &at).to_string());
+                lines.push(reminded_line(&notice.id, message, &at));
             }
             (Do::End, _, _) if ok || !row.retry_end => {
-                lines.push(ended_line(&notice.id, &at, !ok).to_string());
+                lines.push(ended_line(&notice.id, &at, !ok));
             }
             _ => {}
         }

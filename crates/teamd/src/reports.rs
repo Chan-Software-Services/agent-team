@@ -4,12 +4,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
+use team_core::ledger;
 use team_core::reports::Context;
 use team_core::reports::facts;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::{Batch, Request};
 use team_model::error::{Class, Error, LedgerReason, Reason, ReportReason, TeamdReason};
+use team_model::event::NewEvent;
 use team_model::ids::TaskId;
 use team_model::models::RESUMES;
 use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
@@ -231,7 +233,8 @@ async fn review(
         .brief
         .iter()
         .filter_map(|brief| {
-            let head = record(brief)?.pointer("/values/head")?.as_str()?.to_owned();
+            let worked_from = record_worked_from(brief, record)?;
+            let head = worked_from.pointer("/values/head")?.as_str()?.to_owned();
             Some((brief.clone(), head))
         })
         .collect();
@@ -258,18 +261,26 @@ fn paths_outside_scope(
     brief: &str,
     record: impl Fn(&str) -> Option<serde_json::Value>,
 ) -> Option<Vec<String>> {
+    let worked_from = record_worked_from(brief, record)?;
+    let paths = worked_from.get("outside_scope")?.as_array()?.iter();
+    Some(
+        paths
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+fn record_worked_from(
+    brief: &str,
+    record: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
     let mut read = HashSet::new();
     let mut brief = brief.to_owned();
     while read.insert(brief.clone()) {
         let record = record(&brief)?;
         let template = record.get("template").and_then(serde_json::Value::as_str);
         if !template.is_some_and(|template| RESUMES.contains(&template)) {
-            let paths = record.get("outside_scope")?.as_array()?.iter();
-            return Some(
-                paths
-                    .filter_map(|path| path.as_str().map(str::to_owned))
-                    .collect(),
-            );
+            return Some(record);
         }
         let resumed = Path::new(record.pointer("/values/brief")?.as_str()?);
         brief = resumed.file_stem()?.to_str()?.to_owned();
@@ -333,12 +344,17 @@ async fn append(
     events: &[serde_json::Value],
 ) -> Appended {
     let ts = format!("{:.0}", SystemClock.now());
+    let read: Result<Vec<NewEvent>, Error> = events
+        .iter()
+        .map(|event| ledger::read(&event_line(event, stamp, &ts), WRITER))
+        .collect();
+    let events = match read {
+        Ok(events) => events,
+        Err(error) => return Appended::Refused(error),
+    };
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events
-            .iter()
-            .map(|event| event_line(event, stamp, &ts))
-            .collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: Some(stamp.id.to_owned()),
     };
@@ -449,7 +465,7 @@ async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<OwedRead, Error>> {
     answer.await.ok()
 }
 
-fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {
+fn append_blocking(jobs: &mpsc::Sender<Job>, event: NewEvent) -> Result<(), Error> {
     let stopped = || Error::from(LedgerReason::WriterStopped);
     let request = Request {
         writer: WRITER.to_owned(),
