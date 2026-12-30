@@ -2438,9 +2438,9 @@ denied_in() {
   denied_in_new "$@" || new=$?
   denied_in_old "$@" || old=$?
   if [[ $new == "$old" ]]; then
-    { echo "# denied-both $new" >&3; } 2>/dev/null || :
+    { echo "timing: denied-both same $new" >&3; } 2>/dev/null || :
   else
-    { printf '# denied-DIFF new %s old %s: %s | %q\n' "$new" "$old" "$1" "$2" >&3; } 2>/dev/null || :
+    { printf 'timing: denied-both DIFF new %s old %s: %s | %q\n' "$new" "$old" "$1" "$2" >&3; } 2>/dev/null || :
     exit 1
   fi
   return "$new"
