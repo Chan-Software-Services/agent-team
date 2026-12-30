@@ -31,8 +31,10 @@ The review is no task: it opens no thread and changes no code.
    Keep as many of the order's first ids as one current item's line holds, in place of that project's earlier item (`team-current done <its id>`), and end the id of each urgent or security item among them with `*`: `team-current add next - "<project> queue-ready: open as queue-review step 3 says, from this order: <id>, <id>*" --where projects/<project>/goals.md --review-by <the next review's day, at most 7 days off>`.
 3. **Open.** While `team queue list` says there is room, run `team-open --queued <id>` for the proposal its `queue-ready` line names.
    Stop at "no room", or at `team-open`'s exit 75 for room; the rest stay ranked ready for the sweep's `queue-ready`.
-   When a current item holds the order of the named item's project, open instead the first item of that order that is still ready, at this step and at the sweep's `queue-ready` alike; once none of its ids is still ready, order what is ready by the page again, as step 2 says, and write a new item.
-   That order never delays an urgent or security item: open the named one when its id in the current item ends with `*`, and open one that the current item does not hold, judged by its body, before any item of that project that `team queue list` ranks after it.
+   When a current item holds the order of the named item's project, choose, at this step and at the sweep's `queue-ready` alike, only among the named item and the ready items `team queue list` ranks after it with no other project's ready item between, so that no other project loses its turn to the page.
+   Of those, open the first of them whose id in the current item ends with `*`, else the first of the order among them, else the named one.
+   Once none of the order's ids is still ready, order what is ready by the page again, as step 2 says, and write a new item.
+   That order never delays an urgent or security item: open one that the current item does not hold, judged by its body, before any item of that project that `team queue list` ranks after it.
    The hold follows the item you open, never the one named: when `team queue list` marks it `alone`, hold the project's other open tasks first.
 4. **Hand off.** When at least one line waits on Daniel, write the list to a file (`mktemp`).
    - Its first line is `# Queue review <YYYY-MM-DD>`.

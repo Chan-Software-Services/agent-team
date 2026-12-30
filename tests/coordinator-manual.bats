@@ -1657,9 +1657,10 @@ skill_step() { # <skill> <n>
   open=$(skill_step queue-review 3)
   # The written order leaves an urgent or security item where the queue's rank has it.
   assert_contains "$sort" "give such an item, in the order, the place the queue's rank gives it among the project's ready items"
-  assert_contains "$open" 'open instead the first item of that order that is still ready'
+  # The order moves only items the queue ranks together, and a marked one of them goes first.
+  assert_contains "$open" "the ready items \`team queue list\` ranks after it with no other project's ready item between"
   assert_contains "$sort" 'end the id of each urgent or security item among them with `*`'
-  assert_contains "$open" 'open the named one when its id in the current item ends with `*`'
+  assert_contains "$open" 'open the first of them whose id in the current item ends with `*`, else the first of the order among them, else the named one'
   assert_contains "$open" 'open one that the current item does not hold, judged by its body, before any item of that project that `team queue list` ranks after it'
   # A hold for an item that runs alone goes with the item opened, not the one named.
   assert_contains "$open" 'The hold follows the item you open, never the one named: when `team queue list` marks it `alone`'
