@@ -1111,7 +1111,7 @@ refusals_section() {
   refused 2026-11-23T20:00:00Z T40 "command-guard refused a jar move before the period"
   refused 2026-11-24T01:00:00Z T31 "command-guard: a glob in the pantry"
   refused 2026-11-24T02:00:00Z T8 "refused by rules:pantry-glob"
-  refused 2026-11-24T03:00:00Z T44 "table:pantry-moves says no"
+  refused 2026-11-24T03:00:00Z T44 "rules:pantry-moves says no"
   refused 2026-11-24T04:00:00Z T12 "Command-Guard: a move of jars"
   refused 2026-11-24T05:00:00Z T9 $'command-guard refused the jar move,\n\tand the suite would exit 77'
   event 2026-11-24T05:30:00Z T9 closed
@@ -1128,6 +1128,9 @@ refusals_section() {
   refused 2026-11-24T13:00:00Z T20 "Scratch-Only-Edits refused the shelf note"
   refused 2026-11-24T14:00:00Z T21 "the session records guard refused the list of jams"
   refused 2026-11-24T15:00:00Z T22 "Claude Code's built-in safety check asked about the cellar"
+  refused 2026-11-24T16:00:00Z T23 "content-scan refused at secrets:pantry-key"
+  refused 2026-11-24T17:00:00Z T24 "reply-scan refused at secrets:pantry-key"
+  refused 2026-11-24T18:00:00Z T25 "the larder was kept shut (table:too-wide)"
   stub_reply team-sweep '[{"task": "T5", "kind": "silent", "text": "T5 silent: T5-builder quiet for 40 min"}]' 1
   run_bin -0 --separate-stderr team-digest draft
   assert_equal "$stderr" ""
@@ -1136,11 +1139,13 @@ refusals_section() {
 - auto mode: 3, in T8, T13; such as: auto mode called the jar label unclear
 - deny or permission rule: 2, in T16; such as: You don't have permission to use the attic
 - no reason given: 2, in T14, T15; such as: the drawer stuck
+- session-records-guard: 2, in T21, T25; such as: the larder was kept shut (table:too-wide)
 - team-heavy: 2, in T17, T18; such as: the run was turned back
 - Claude Code's built-in check: 1, in T22; such as: Claude Code's built-in safety check asked about the cellar
+- content-scan: 1, in T23; such as: content-scan refused at secrets:pantry-key
 - pre-commit hook: 1, in T19; such as: ${long:0:157}...
-- scratch-only-edits: 1, in T20; such as: Scratch-Only-Edits refused the shelf note
-- session-records-guard: 1, in T21; such as: the session records guard refused the list of jams"
+- reply-scan: 1, in T24; such as: reply-scan refused at secrets:pantry-key
+- scratch-only-edits: 1, in T20; such as: Scratch-Only-Edits refused the shelf note"
   assert_equal "$(grep '^\*\*[SRU]' <<<"$output" | paste -sd ' ')" "**Stuck** **Refused, and gone past** **Usage and warnings**"
 }
 
