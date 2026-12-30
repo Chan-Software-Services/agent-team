@@ -409,9 +409,9 @@ stow_stowing() {
 }
 
 # Whether <task> is stowed from this machine already: it has no unfinished work (unfinished_roles),
-# which a round handed to its builder since the stow, or a worker's answer to its STOW with work
-# left, gives it with no launch, and its latest machine event is a stowed of this machine, with the
-# worktrees <worktrees> when they are given:
+# which a round handed to its builder since the stow, or an answer to STOW with work left from a
+# worker whose launch had ended, gives it with no launch, and its latest machine event is a stowed
+# of this machine, with the worktrees <worktrees> when they are given:
 # stowed_here <task> [<worktrees>]
 stowed_here() {
   task_events "$1" | ledger_jq 'unfinished_roles == []

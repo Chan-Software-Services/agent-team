@@ -19,9 +19,9 @@
 # already, from this machine or another, with no such launch since, keeps the names of the workers
 # that wait.
 # A task is stowed from a machine already when it has no unfinished work (a builder a review brought
-# back since its stowed, with no launch, is some, and so is a worker that answered its STOW with
-# work left after that stowed) and its latest machine event (stowed, launch, worktree-moved) is a
-# stowed from that machine.
+# back since its stowed, with no launch, is some, and so is a worker whose launch had ended and that
+# answered its STOW with work left after that stowed) and its latest machine event (stowed, launch,
+# worktree-moved) is a stowed from that machine.
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
 #   lease       This machine holds the lease, confirmed against origin (team lease check), or
