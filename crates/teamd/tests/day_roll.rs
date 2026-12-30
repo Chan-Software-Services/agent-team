@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-mod support;
+mod home;
 
 use std::collections::HashMap;
 use std::fs;
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use home::{Engine, Home};
 use serde_json::{Value, json};
-use support::{Layout, Served};
 use team_api::client::{Client, ClientError, Next};
 use team_api::door::{
     ConversationArchiveAnswer, ConversationOpenAnswer, DoorFailure, DoorFailureClass, DoorWork,
@@ -22,7 +22,7 @@ use team_api::door::{
 use team_api::wire::{
     DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
 };
-use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
+use team_clock::{Clock, SystemClock};
 use team_core::door_post;
 use team_core::items::todos;
 use team_core::sessions::Listed;
@@ -30,7 +30,7 @@ use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::ids::{DoorKind, DoorRef};
 use team_platform::Platform;
-use teamd::background::{Asked, Background};
+use teamd::background::Background;
 use teamd::{day_roll, doors};
 
 const SAT: &str = "2026-12-05";
@@ -279,12 +279,12 @@ struct Setup {
     assistant: bool,
     holder: Option<&'static str>,
     zone: Option<&'static str>,
-    asked: Option<Asked>,
+    jobs: &'static [Background],
 }
 
 struct Town {
-    served: Served,
-    clock: Arc<FakeClock>,
+    served: Engine,
+    home: Home,
     script: Arc<Mutex<Script>>,
     runtime: tokio::runtime::Runtime,
     stop: Arc<AtomicBool>,
@@ -355,10 +355,6 @@ fn wait_for(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-fn time(text: &str) -> Timestamp {
-    text.parse().expect("a time")
-}
-
 impl Town {
     fn new(lines: &[Value], now: &str) -> Town {
         Town::set_up(lines, now, &Setup::default())
@@ -374,34 +370,29 @@ impl Town {
 
     fn set_up(lines: &[Value], now: &str, setup: &Setup) -> Town {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-        let layout = Layout::new(Some(std::process::id())).ledger(&text);
+        let home = Home::new();
+        home.write_ledger(&text);
         symlink(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
-            layout.code.join("bin/lib"),
+            home.code().join("bin/lib"),
         )
         .expect("the scanner");
-        let config = layout.platform.config_dir();
-        fs::create_dir_all(&config).expect("the config directory");
-        fs::write(config.join("machine"), "box-1\n").expect("the machine is named");
-        fs::write(config.join("home"), format!("{}\n", layout.home.display()))
-            .expect("the team home is named");
-        hold(layout.platform.as_ref(), setup.holder.unwrap_or(HERE));
+        fs::write(
+            home.config().join("home"),
+            format!("{}\n", home.records().display()),
+        )
+        .expect("the team home is named");
+        hold(home.platform().as_ref(), setup.holder.unwrap_or(HERE));
         if let Some(zone) = setup.zone {
-            set_zone(&layout.home, zone);
+            set_zone(&home.records(), zone);
         }
-        let clock = Arc::new(FakeClock::new(time(now)));
-        let mut parts = layout.parts();
-        parts.clock = Arc::clone(&clock) as _;
-        if setup.assistant {
-            parts.observe = Arc::new(|| Ok(vec![assistant()]));
-        }
-        if let Some(asked) = &setup.asked {
-            parts.asked = asked.clone();
-        }
-        let served = layout.serve(parts);
+        home.clock_at(now);
+        let served = home.serve_with(setup.jobs, |parts| {
+            if setup.assistant {
+                parts.observe = Arc::new(|| Ok(vec![assistant()]));
+            }
+        });
         let platform = Arc::clone(served.platform());
-        doors::write_token(platform.as_ref(), DoorKind::Discord, false)
-            .expect("the token is written");
         assert!(served.shared.doors.reload(platform.as_ref()).is_empty());
         let token = fs::read_to_string(doors::token_path(platform.as_ref(), DoorKind::Discord))
             .expect("the token reads");
@@ -440,7 +431,7 @@ impl Town {
             .expect("a runtime");
         Town {
             served,
-            clock,
+            home,
             script,
             runtime,
             stop,
@@ -487,7 +478,7 @@ impl Town {
     }
 
     fn set(&self, now: &str) {
-        self.clock.set(time(now));
+        self.home.move_clock(now);
     }
 
     fn beat(&self) {
@@ -1468,11 +1459,11 @@ fn held_by_box_2(mut line: Value) -> Value {
     line
 }
 
-fn on_box_2(lines: Vec<Value>, now: &str, asked: Asked) -> Town {
+fn on_box_2(lines: Vec<Value>, now: &str, jobs: &'static [Background]) -> Town {
     let lines: Vec<Value> = lines.into_iter().map(held_by_box_2).collect();
     let setup = Setup {
         holder: Some("box-2"),
-        asked: Some(asked),
+        jobs,
         ..Setup::default()
     };
     Town::set_up(&lines, now, &setup)
@@ -1484,7 +1475,7 @@ fn a_takeover_posts_no_second_head_over_the_last_holders() {
     lines.extend(posted(TUE));
     lines.push(surfaced("a1", 1, &head_of(TUE)));
     lines.push(surfaced("b2", 2, &head_of(TUE)));
-    let town = on_box_2(lines, &at(TUE, "00:05"), support::only([]));
+    let town = on_box_2(lines, &at(TUE, "00:05"), &[]);
     town.beat();
     assert_eq!(town.jobs(), []);
 
@@ -1517,11 +1508,7 @@ fn a_head_the_last_holder_claimed_and_left_open_is_not_posted_over_the_claim() {
 fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
     let mut lines = monday_and(archived(MON));
     lines.push(post_claim(TUE));
-    let town = on_box_2(
-        lines,
-        &at(TUE, "00:05"),
-        support::only([Background::LateNotices]),
-    );
+    let town = on_box_2(lines, &at(TUE, "00:05"), &[Background::LateNotices]);
     town.beat();
     assert_eq!(town.jobs(), []);
 
