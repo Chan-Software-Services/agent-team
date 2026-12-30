@@ -6,7 +6,8 @@ use team_core::items::notices::{
     opened_line, reminded_line, surfaced_line,
 };
 use team_core::replay;
-use team_model::ids::{DoorRef, ItemId};
+use team_model::event::NewEvent;
+use team_model::ids::{DoorRef, ItemId, Ts};
 use team_model::item::notice_source;
 
 const NOW: &str = "2026-12-09T12:00:00Z";
@@ -14,6 +15,18 @@ const TAKEN: &str = "2026-12-09T08:00:00Z";
 
 fn id(text: &str) -> ItemId {
     ItemId::new(text).expect("an item id")
+}
+
+fn at(text: &str) -> Ts {
+    Ts::new(text).expect("a stamp")
+}
+
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("the event's fields"))
+}
+
+fn opened_value(notice: &Notice) -> Value {
+    value(&opened_line(notice).expect("the opened event"))
 }
 
 fn message(text: &str) -> DoorRef {
@@ -166,12 +179,12 @@ fn rule_4_a_notice_opens_holding_the_judgings_taken_at_and_its_opened_line_names
         None,
     );
     assert_eq!(plan.notices[0].holding.as_deref(), Some(TAKEN));
-    assert_eq!(opened_line(&plan.notices[0])["holding"], json!(TAKEN));
-    let replayed = replayed(&[opened_line(&plan.notices[0])]);
+    assert_eq!(opened_value(&plan.notices[0])["holding"], json!(TAKEN));
+    let replayed = replayed(&[opened_value(&plan.notices[0])]);
     assert_eq!(replayed[0].holding.as_deref(), Some(TAKEN));
     let plan = judge("quota", &[], &[wanted("week/70", "x")], None, None);
     assert_eq!(plan.notices[0].holding, None);
-    assert!(opened_line(&plan.notices[0]).get("holding").is_none());
+    assert!(opened_value(&plan.notices[0]).get("holding").is_none());
 }
 
 #[test]
@@ -531,7 +544,7 @@ fn settled(key: &str, outcome: &str, at: &str) -> [Value; 2] {
 fn the_ledger_keeps_a_notices_open_tried_posted_reminded_ended_and_closed() {
     let mut opened = notice("health", "checkpoint", State::Open);
     opened.detail = Some(json!({"reason": "403"}));
-    let mut lines = vec![opened_line(&opened)];
+    let mut lines = vec![opened_value(&opened)];
     lines.extend(settled(
         "notice/health/checkpoint/post",
         "failed",
@@ -548,13 +561,17 @@ fn the_ledger_keeps_a_notices_open_tried_posted_reminded_ended_and_closed() {
         )
     );
     let posted = message("1001");
-    lines.push(surfaced_line(
+    lines.push(value(&surfaced_line(
         &opened,
         std::slice::from_ref(&posted),
         "checkpoint posts",
-        "2026-12-09T09:32:00Z",
-    ));
-    lines.push(reminded_line(&opened.id, &posted, "2026-12-09T10:32:00Z"));
+        &at("2026-12-09T09:32:00Z"),
+    )));
+    lines.push(value(&reminded_line(
+        &opened.id,
+        &posted,
+        &at("2026-12-09T10:32:00Z"),
+    )));
     let read = replayed(&lines);
     let first = read.first().expect("posted");
     assert_eq!(
@@ -578,7 +595,11 @@ fn the_ledger_keeps_a_notices_open_tried_posted_reminded_ended_and_closed() {
         (first.state, first.ended.as_deref()),
         (State::Ended, Some("2026-12-09T11:00:00Z"))
     );
-    lines.push(ended_line(&opened.id, "2026-12-09T11:00:01Z", true));
+    lines.push(value(&ended_line(
+        &opened.id,
+        &at("2026-12-09T11:00:01Z"),
+        true,
+    )));
     assert!(replayed(&lines).is_empty());
 }
 
@@ -586,11 +607,15 @@ fn the_ledger_keeps_a_notices_open_tried_posted_reminded_ended_and_closed() {
 fn a_silent_close_and_an_earlier_holdings_close_are_item_closed_lines_naming_why() {
     let opened = notice("tmp", "tmp", State::Open);
     let lines = vec![
-        opened_line(&opened),
-        closed_line(&opened.id, Why::Unposted, "2026-12-09T10:00:00Z"),
+        opened_value(&opened),
+        value(&closed_line(
+            &opened.id,
+            Why::Unposted,
+            &at("2026-12-09T10:00:00Z"),
+        )),
     ];
     assert!(replayed(&lines).is_empty());
-    let close = closed_line(&opened.id, Why::EarlierHolding, NOW);
+    let close = value(&closed_line(&opened.id, Why::EarlierHolding, &at(NOW)));
     assert_eq!(
         (close.get("reason"), close.get("note")),
         (Some(&json!("superseded")), Some(&json!("earlier-holding")))
@@ -601,8 +626,12 @@ fn a_silent_close_and_an_earlier_holdings_close_are_item_closed_lines_naming_why
 fn a_notice_opened_again_after_its_close_takes_a_new_id_the_ledger_accepts() {
     let first = notice("tmp", "tmp", State::Open);
     let mut lines = vec![
-        opened_line(&first),
-        closed_line(&first.id, Why::Unposted, "2026-12-09T10:00:00Z"),
+        opened_value(&first),
+        value(&closed_line(
+            &first.id,
+            Why::Unposted,
+            &at("2026-12-09T10:00:00Z"),
+        )),
     ];
     let mut replay_lines: String = lines.iter().map(|line| format!("{line}\n")).collect();
     replay_lines.push('\n');
@@ -613,7 +642,7 @@ fn a_notice_opened_again_after_its_close_takes_a_new_id_the_ledger_accepts() {
     let mut second = notice("tmp", "tmp", State::Open);
     second.id = again;
     second.opened = NOW.to_owned();
-    lines.push(opened_line(&second));
+    lines.push(opened_value(&second));
     assert_eq!(replayed(&lines).len(), 1);
 }
 
@@ -643,7 +672,7 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
         &notices::Notices::new(),
         &mut effects,
         Some(TAKEN),
-        NOW,
+        &at(NOW),
     )
     .expect("moved");
     assert_eq!(
@@ -659,11 +688,7 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
             id("notice/uptime/proj/site")
         ]
     );
-    let lines: Vec<Value> = moved
-        .lines
-        .iter()
-        .map(|line| serde_json::from_str(line).expect("JSON"))
-        .collect();
+    let lines: Vec<Value> = moved.lines.iter().map(value).collect();
     let read = replayed(&lines);
     let shown: Vec<(String, State, Option<String>, Option<String>)> = read
         .iter()
@@ -713,7 +738,8 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
         let event = team_model::upcast::upcast(1, line).expect("an event");
         again.apply(&event);
     }
-    let twice = notices::moved(&record, &again, &mut effects, Some(TAKEN), NOW).expect("moved");
+    let twice =
+        notices::moved(&record, &again, &mut effects, Some(TAKEN), &at(NOW)).expect("moved");
     assert!(twice.opened.is_empty());
 }
 
@@ -781,14 +807,17 @@ fn a_digest_notice_takes_each_judgings_text_through_an_item_surfaced_in_the_dige
     );
     assert!(again.retexted.is_empty());
 
-    let line = notices::digest_line(&plan.retexted[0], "2026-12-09T10:05:00Z");
+    let line = value(&notices::digest_line(
+        &plan.retexted[0],
+        &at("2026-12-09T10:05:00Z"),
+    ));
     assert_eq!(
         line,
         json!({"ts": "2026-12-09T10:05:00Z", "task": "team", "event": "item-surfaced",
             "item": "notice/tmp", "place": "digest", "messages": [],
             "text": "/tmp on m1 is 61% full"})
     );
-    let read = replayed(&[opened_line(&held[0]), line]);
+    let read = replayed(&[opened_value(&held[0]), line]);
     let kept = read.first().expect("kept");
     assert_eq!(
         (kept.state, kept.text.as_str(), kept.posted.clone()),

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use team_api::wire::ScheduleStatus;
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::effects::{self, Claim, check};
@@ -18,6 +18,7 @@ use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, LaunchSpec};
 use team_model::effect::Effects;
 use team_model::error::{Error, PlatformReason};
+use team_model::event::NewEvent;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform, ProcessSpec, Stdio};
 use teamd::schedule::{Notices, Scheduler, Ticked};
@@ -675,7 +676,7 @@ impl Coordinated {
             found.to_vec(),
             effects,
             &mut |line| {
-                ledger.push(line);
+                ledger.push(text(&line));
                 Ok(())
             },
         )
@@ -773,17 +774,23 @@ fn no_notice_is_written_while_the_coordinator_is_away_and_it_goes_on_its_return(
     assert_eq!(machine.effects(), sent_and_done(REPORT));
 }
 
+fn text(event: &NewEvent) -> String {
+    Value::Object(event.object().expect("an event")).to_string()
+}
+
 #[test]
 fn a_claim_handed_over_after_the_start_is_settled_once_beside_the_starts_own() {
     let [at_start, later] = ["20261203T115900Z-9f8e7d", "20261203T115930Z-1c2d3e"];
     let claimed = |id: &str| {
-        effects::claim(
-            &mut Effects::default(),
-            "T7",
-            &notice(id).key(),
-            "2026-12-03T11:59:59Z",
+        text(
+            &effects::claim(
+                &mut Effects::default(),
+                "T7",
+                &notice(id).key(),
+                "2026-12-03T11:59:59Z",
+            )
+            .expect("the claim"),
         )
-        .expect("the claim")
     };
     let mut machine = Coordinated::resuming("2026-12-03T12:01:00Z", vec![claimed(at_start)]);
     machine.coordinator();
@@ -988,7 +995,7 @@ fn the_session_list_is_read_only_while_a_notice_or_a_claim_is_pending() {
         "2026-12-03T12:00:05Z",
     )
     .expect("the claim");
-    let resuming = Coordinated::resuming("2026-12-03T12:00:10Z", vec![claimed]);
+    let resuming = Coordinated::resuming("2026-12-03T12:00:10Z", vec![text(&claimed)]);
     assert!(
         resuming.notices.pending(&[], &effects_of(&resuming)),
         "a claim left standing is pending until it is settled"

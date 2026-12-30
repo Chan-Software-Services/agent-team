@@ -390,6 +390,29 @@ unlisted() {
   assert_equal "$(check_events | jq -r .exit)" 0
 }
 
+@test "the boxes the first review listed run, a guard review's pass after it changing none" {
+  with_checks "bin/check one"
+  guard_reviewed
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(ran | cut -d' ' -f2-)" "$head one"
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "a guard review's findings on a guarded head logged while a check runs refuse, the pass standing" {
+  with_checks "bin/check one"
+  scope src/ .github/ bin/
+  files .github/workflows/deploy.yml
+  guard_reviewed
+  # The same reviewer's launch and done stand, so the findings logged below are a guard review's.
+  local report
+  report=$(jq -r 'select(.event == "done" and .report_id != null) | .report_id' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  check_does "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"review\", verdict: \"findings\", head: \"$head\", report: \"$report\"}' >>'$TEAM_HOME/ledger.jsonl'"
+  run_bin -1 --separate-stderr team-merge T14
+  not_merged
+  assert_contains "$stderr" "  the latest guard review of the head ${head:0:7}, at 2026-10-22T04:00:00Z, is findings, not pass"
+  assert_equal "$(check_events | jq -r .exit)" 0
+}
+
 @test "merges withdrawn while a check runs merge nothing, the pass standing" {
   with_checks "bin/check one"
   check_does "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"merge-default-withdrawn\", scope: \"task\", message: \"1562676874444800000\", channel: \"1563\"}' >>'$TEAM_HOME/ledger.jsonl'"
