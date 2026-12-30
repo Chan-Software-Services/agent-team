@@ -28,7 +28,7 @@
 # kind but spawn, team-model for every kind but names and spawn, and teamd, which is the process,
 # for files and spawn alone.
 # Of "The record", it counts as the kind event-key, in each .rs file under src/ of every crate but
-# team-model's event module (src/event.rs and src/event/), whose typed event builds every ledger
+# team-model's event module (src/event.rs and src/event/), whose NewEvent writes every ledger
 # line, the lines that write the key by name: "event": in a JSON literal or in a string, or
 # insert("event".
 # Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
