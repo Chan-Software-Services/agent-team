@@ -142,7 +142,7 @@ reruns_logged() {
   # A build that does not know on_pass would read the line as a builder's delivery, so it must
   # refuse it: the line's schema version is above 3, the last one with no such field.
   assert_equal "$(jq -c 'select(.on_pass) | .v > 3' "$TEAM_HOME/ledger.jsonl")" true
-  event ci"$(jq -cn --arg url "$url" --arg h "$moved" '{url: $url, head: $h, outcome: "passed"}')"
+  event ci "$(jq -cn --arg url "$url" --arg h "$moved" '{url: $url, head: $h, outcome: "passed"}')"
   run_bin -1 --separate-stderr team-sweep
   assert_contains "$output" "T7 merge-due: awaiting the merge of $url"
 }
