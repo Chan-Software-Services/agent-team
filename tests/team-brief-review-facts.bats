@@ -217,6 +217,7 @@ review() {
   put crates/a/src/lib.rs 'pub fn total() {}' '#[cfg(test)]' 'mod tests {' '    #[tokio::test]' \
     '    pub(crate) async fn adds_up() {}' '}'
   put crates/a/tests/gone.rs '#[test]' 'fn goes_with_its_file() {}'
+  put crates/a/tests/parked.rs '#[test]' 'fn parked_total() {}'
   on_base T14 main
   put crates/a/tests/cart.rs "const QUOTE: char = '\"';" '#[test]' 'fn new_name() {}' \
     '#[test]' '#[ignore = "flaky on CI"]' 'fn flaky() {}'
@@ -224,6 +225,7 @@ review() {
     '#[test]' 'fn moves() {}'
   put crates/a/src/lib.rs 'pub fn total() {}'
   rm "$wt/crates/a/tests/gone.rs"
+  mv "$wt/crates/a/tests/parked.rs" "$wt/crates/a/tests/parked.rs.off"
   head=$(commit_all "test: drop some")
   review "$head"
   assert_equal "$(dropped "$output")" "\`origin/main...$head\` drops these tests:
@@ -236,7 +238,8 @@ review() {
 - \`crates/a/tests/cart.rs\`: \`one_line\`, removed
 - \`crates/a/tests/cart.rs\`: 1 more skip marker, the first \`#[ignore]\`
 - \`crates/a/tests/gone.rs\`: \`goes_with_its_file\`, removed with its file
-- \`crates/a/tests/list.rs\`: 1 more skip marker, the first \`#[cfg_attr(.., ignore)]\`"
+- \`crates/a/tests/list.rs\`: 1 more skip marker, the first \`#[cfg_attr(.., ignore)]\`
+- \`crates/a/tests/parked.rs.off\`: \`parked_total\`, removed"
 }
 
 @test "Rust: comments, strings, #[cfg(test)] and a file with no test declare no test and mark nothing" {
@@ -245,13 +248,16 @@ review() {
   put crates/a/src/lib.rs 'pub fn total() -> u32 { 1 }' '#[cfg(test)]' 'mod tests {}' \
     '// #[test]' '// fn in_a_line_comment() {}' '/* /* nested */' '#[test]' 'fn in_a_block_comment() {}' '*/' \
     'const SOURCE: &str = r#"' 'one " quote' '#[test]' 'fn in_a_raw_string() {}' '"#;'
+  local macro=('macro_rules! written {' '    ($($name:ident),*) => {$(' '        #[test]' '        fn $name() {}' '    )*};' '}')
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds, drops);'
   on_base T14 main
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds);'
   put crates/a/src/lib.rs 'pub fn total() -> u32 { 2 }' '// #[ignore]' '/// Not #[ignore = "yet"].' \
     'const HINT: &str = "add \" #[ignore] to skip";'
   head=$(commit_all "refactor: change the code alone")
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test a macro writes is not read, so look for one by hand."
 }
 
 @test "a test removed while another of its name stays is listed, by each name's count over the changed test files; a move between files still is not" {
@@ -290,7 +296,7 @@ review() {
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test a macro writes is not read, so look for one by hand."
 }
 
 @test "the list holds 30 items, then one line naming how many more and their files" {
