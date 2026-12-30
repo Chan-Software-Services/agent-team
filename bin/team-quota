@@ -113,11 +113,12 @@
 # newest usage reading while at most 30 minutes old, else null)}; with no reading at all, model_note
 # is null unless model_problem is set.
 # forecast is when the week reaches quota_reserve, the use at which launches stop (team-capacity),
-# at the rate since its last reading from 24 hours or more before, or since the week began while
-# that is less than 24 hours ago: {at}, or null when that is not before the reset, the week is not
-# fresh, its use did not rise, it has reached the stop, quota_reserve is 100, capacity.json cannot
-# be read, or, once the week is 24 hours old, the day files read for it hold no reading of it from
-# a day ago or earlier. The rate takes each hour's highest use.
+# at the rate since its last reading from the clock hour a day before week's at, or an earlier one,
+# or, while the week began less than a day before it, since it began, over an hour at least: {at},
+# or null when that is not before the reset, the week is not fresh, its use did not rise, it has
+# reached the stop, quota_reserve is 100, capacity.json cannot be read or is malformed, or, once the
+# week is a day old, the day files read for it hold no reading of it from that hour or earlier. The
+# rate takes each hour's highest use.
 # week is how much of the week is used, the one answer for that, or null when no reading holds the
 # week: {used, resets_at, reset, reset_text, at, age_minutes, fresh (age_minutes at most 60), source
 # ("usage" or "line")}. It is the week of the newest usage reading that holds one, while that is at
@@ -597,9 +598,9 @@ now as $now
            reset_text: (if $reset then "reset at \($t | clock), since this reading" else "resets \($t | clock)" end),
            crossed: (if $reset then [] else [$thresholds[] | select($w.used >= .)] end)};
 # When the week reaches $reserve percent, where launches stop, at the rate since the last reading
-# from 24 hours or more before, or since the week began when that is less than 24 hours before $week
-# was read: {at}, or null when that is not before the reset, or there is too little to say. $hours
-# is the hours of newest_readings.
+# from the clock hour a day before $week was read or an earlier one, or, when the week began less
+# than a day before, since it began, over an hour at least: {at}, or null when that is not before
+# the reset, or there is too little to say. $hours is the hours of newest_readings.
   def forecast($week; $hours; $reserve):
     if $week == null or $week.reset or ($week.fresh | not) or $reserve == null or $reserve == 100 then null
     else ($week.at | fromdateiso8601) as $t
