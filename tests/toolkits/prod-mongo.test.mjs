@@ -12,8 +12,10 @@
 // prepared commands are run with bash, as Daniel would, by the lock's mongoimport and mongorestore
 // against "production" as a user that may write; spies of both first on the server's PATH prove
 // the server never starts either.
-// Every backups folder lives under ~/.cache/agent-team-tests/, since a dump of real data is never
-// kept in a temporary directory, and is removed when the file exits.
+// Every backups folder lives under agent-team-tests/ in the cache folder, $XDG_CACHE_HOME when that
+// is an absolute path, else ~/.cache, and is removed when the file exits. A write-confined session
+// sets the variable, since it cannot write ~/.cache. A dump of real data is never kept in a temporary
+// directory or a git checkout, so the file stops before it makes a folder the server's rule refuses.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -21,8 +23,9 @@ import { accessSync, chmodSync, constants, cpSync, existsSync, lstatSync, mkdirS
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { createServer } from "node:net";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { roomRefusal, stampOf } from "../../servers/prod-mongo/backup.mjs";
 import { capped, changeLine, compareCollections, compareDatabases, differs, fieldName, idLimit, printableId, snapshotBsonGz, snapshotDatabase, snapshotDump } from "../../servers/prod-mongo/changes.mjs";
@@ -33,7 +36,7 @@ import { allowedStages, invariantsPath, readInvariants, readOnlyRefusal } from "
 import { rehearsalAnswer } from "../../servers/prod-mongo/rehearse.mjs";
 import { checkoutRefusal, resolveRef } from "../../servers/prod-mongo/repository.mjs";
 import { restoreLimit } from "../../servers/prod-mongo/restore.mjs";
-import { destinationRefusal, dumpByStamp } from "../../servers/prod-mongo/root.mjs";
+import { destinationRefusal, dumpByStamp, rootContext } from "../../servers/prod-mongo/root.mjs";
 import { createRoot as throwawayRoot, oneMongod as throwawayMongod, perThreadCaches as throwawayCaches, removeThrowaway, startThrowaway, teamLabel, throwawayImage, throwawayName } from "../../servers/prod-mongo/throwaway.mjs";
 import { opStub, repoRoot, startToolkitServer, stubDir, tempDir, testPath } from "./helpers/mcp.mjs";
 import { createRoot, dataOnTmpfs, mongoImage, oneMongod, perThreadCaches, startMongo } from "./helpers/mongo.mjs";
@@ -61,8 +64,11 @@ if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: inst
 if (existsSync(join(toolsDir, "op"))) throw new Error(`a real op is beside mongodump, in ${toolsDir}`);
 const mongodumpVersion = /^mongodump version: (\S+)$/m.exec(execFileSync(join(toolsDir, "mongodump"), ["--version"], { encoding: "utf8" }))[1];
 
-// Every backups folder and test HOME lives here, under the developer's own home.
-const testRoot = join(homedir(), ".cache", "agent-team-tests", `prod-mongo-${randomBytes(6).toString("hex")}`);
+// Every backups folder and test HOME lives here.
+const cacheHome = isAbsolute(process.env.XDG_CACHE_HOME ?? "") ? process.env.XDG_CACHE_HOME : join(homedir(), ".cache");
+const testRoot = join(cacheHome, "agent-team-tests", `prod-mongo-${randomBytes(6).toString("hex")}`);
+const refusal = destinationRefusal(testRoot, rootContext(testRoot));
+if (refusal) throw new Error(refusal);
 mkdirSync(testRoot, { recursive: true, mode: 0o700 });
 process.on("exit", () => rmSync(testRoot, { recursive: true, force: true }));
 let homes = 0;
@@ -230,6 +236,39 @@ test("the tools are the tools/list the skill's eval mocks give the server", asyn
   await withServer(async (server) => {
     assert.deepEqual(evalMockTools("prod-mongo", "prod-mongo"), await server.listTools(), "toolkits/prod-mongo/evals/mocks/prod-mongo/_tools.json");
   });
+});
+
+// This file again, for its one test of the MCP config, with a HOME and a cache folder of the caller's;
+// DOCKER_CONFIG keeps the docker of this run.
+function runThisFile({ home, cache }) {
+  const env = { ...process.env, HOME: home, XDG_CACHE_HOME: cache, DOCKER_CONFIG: process.env.DOCKER_CONFIG ?? join(homedir(), ".docker") };
+  delete env.NODE_TEST_CONTEXT;
+  const args = ["--test", "--test-name-pattern", "^the MCP config names one server", fileURLToPath(import.meta.url)];
+  return spawnSync(process.execPath, args, { env, encoding: "utf8", timeout: 240_000 });
+}
+
+test("a run that cannot write ~/.cache makes the file's folder under XDG_CACHE_HOME", () => {
+  const home = newHome();
+  mkdirSync(join(home, ".cache"), { mode: 0o500 });
+  const cache = newHome();
+  const run = runThisFile({ home, cache });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(join(cache, "agent-team-tests")), []);
+});
+
+test("a cache folder a dump may not sit in stops the file before it makes a folder there", () => {
+  const checkout = newHome();
+  mkdirSync(join(checkout, ".git"));
+  const refused = [
+    [tempDir("cache"), "is inside a shared temporary directory"],
+    [join(checkout, "cache"), "is inside a git checkout"],
+  ];
+  for (const [cache, reason] of refused) {
+    const run = runThisFile({ home: newHome(), cache });
+    assert.notEqual(run.status, 0, `${cache} was taken`);
+    assert.match(run.stdout + run.stderr, new RegExp(reason));
+    assert.ok(!existsSync(join(cache, "agent-team-tests")), `a folder was made under ${cache}`);
+  }
 });
 
 describe("backup", () => {
