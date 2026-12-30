@@ -44,9 +44,9 @@
 # By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, or from 1 for a picked list (plan --files), whose largest ends within 30 minutes by
-# seconds at the speed of the median runner of the run that wrote them (tests/shards update), so a
-# runner 1.67 times as slow as that reaches the shard job's 50 minutes; a shard still over at 8 is a
-# warning annotation. future-clock's count is planned the same way over its touched files alone
+# seconds at the speed of the median runner of the run that wrote them (tests/shards update), so
+# a runner 1.67 times as slow as that reaches the shard job's 50 minutes; a shard still over at 8 is
+# a warning annotation. future-clock's count is planned the same way over its touched files alone
 # (tests/shards plan --files), from 1.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
