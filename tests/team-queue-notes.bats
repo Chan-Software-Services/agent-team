@@ -335,6 +335,6 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   run_bin -0 team findings --help
   assert_contains "$output" "  team findings triage <FINDING> <command>"
   run_bin -0 team findings triage --help
-  assert_contains "$output" "  team findings triage <FINDING> patch <PROPOSAL>"
+  assert_contains "$output" "  team findings triage <FINDING> patch [--pattern <SLUG>] <PROPOSAL>"
   assert_contains "$output" "  team findings triage <FINDING> drop"
 }
