@@ -237,6 +237,39 @@ fn an_index_link_that_leads_nowhere_fails_the_check_and_is_named() {
 }
 
 #[test]
+fn an_index_that_is_no_plain_file_fails_the_check_and_is_named() {
+    let linked = |index: &Path| {
+        let good = index.with_file_name("elsewhere.txt");
+        std::fs::write(&good, "- [the a](a.md)\n").expect("a good index");
+        std::os::unix::fs::symlink(&good, index).expect("the link");
+    };
+    let dead = |index: &Path| {
+        std::os::unix::fs::symlink(index.with_file_name("nothing"), index).expect("the link");
+    };
+    let directory = |index: &Path| std::fs::create_dir(index).expect("a directory");
+    let no_plain_file =
+        "it is no plain file, so the memories are not checked: put a plain file there";
+    for (index_is, cause) in [
+        (&linked as &dyn Fn(&Path), no_plain_file),
+        (&dead, "No such file or directory (os error 2)"),
+        (&directory, no_plain_file),
+    ] {
+        let home = home();
+        write(home.path(), "memory/alpha/a.md", &memory("a"));
+        let index = home.path().join("memory/alpha/MEMORY.md");
+        index_is(&index);
+        for words in [&[][..], &["alpha"]] {
+            let (code, out, err) = run(home.path(), words);
+            assert_eq!((code, out.as_str()), (Some(75), ""), "{words:?}");
+            assert!(
+                err.contains(&format!("could not read {}: {cause}", index.display())),
+                "{err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mark_prints_each_files_mark_with_no_teamd_and_a_stamp_leaves_it_as_it_was() {
     use team_model::memory::{Checker, mark, stamp};
     let home = home();
