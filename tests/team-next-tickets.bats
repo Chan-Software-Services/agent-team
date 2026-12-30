@@ -253,6 +253,93 @@ two_phases() {
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
 }
 
+# late_ticket: two_phases with ticket 03 in phase 1 too, its commit (late) on the task branch and
+# its last box one that could be ticked only on the merged code.
+late_ticket() {
+  two_phases
+  ticket 03-third "Blocked by: 01" "Phase: 1"
+  late=$(commit three.txt "feat: ticket 03")
+}
+
+# merged_then_done <merged head> <ticket 03's commits as JSON>: phase 1's merge of that head, then
+# 03 marked done, after it.
+merged_then_done() {
+  event merged "$(jq -cn --arg url "$url" --arg h "$1" '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge",
+    project: "proj", phases_left: [1, 2]}')"
+  event ticket-done "$(jq -cn --argjson c "$2" '{ticket: "03", commits: $c, ts: "2026-11-01T10:02:00Z"}')"
+}
+
+# into_main <commit>: origin's main takes it with a merge commit.
+into_main() {
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #9 from owner/feat/T7-toil" "$1"
+  git -C "${primary:?}" push -q origin main
+}
+
+# late_held: the refusal of phase 2 over ticket 03, done after the merge with work nothing shows in
+# it.
+late_held() {
+  echo "phase 2 waits: phase 1 has not merged whole in proj: ticket 03 was marked done at 2026-11-01T10:02:00Z, after the merge at 2026-11-01T10:00:00Z, and git shows its commit neither in that merge nor in origin/main as last fetched, so the phase holds the branch until a PR with that work merges; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+}
+
+@test "cap 1's --fill counts a ticket marked done after its phase's merge as merged when the merge holds its commit" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" "[\"$late\"]"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill counts a late ticket whose commit only the merged head holds, as after a squash merge" {
+  local late
+  late_ticket
+  git -C "${primary:?}" merge -q --squash "$late"
+  git -C "${primary:?}" commit -q -m "feat: phase 1 (#9)"
+  git -C "${primary:?}" push -q origin main
+  # The task branch takes the squash, as the refusal of a branch with commits its base lacks says.
+  git -C "${wt:?}" merge -q --no-edit main
+  merged_then_done "$late" "[\"$late\"]"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill counts a late ticket whose commit only origin's base holds" {
+  local late
+  late_ticket
+  into_main "$late"
+  merged_then_done "$sha" "[\"$late\"]"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill holds a later phase over a late ticket with a commit made after the merge, until that merges" {
+  local late after
+  late_ticket
+  into_main "$late"
+  after=$(commit four.txt "fix: ticket 03, after the merge")
+  # The last of its commits is the one that counts.
+  merged_then_done "$late" "[\"$late\", \"$after\"]"
+  refused "$(late_held)" T7 --fill
+  into_main "$after"
+  event merged "$(jq -cn --arg url "$url" --arg h "$after" '{pr: 10, url: $url, merge: "m2", head: $h, by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill holds a later phase over a late ticket with no commit git can tell by" {
+  local late commits
+  late_ticket
+  into_main "$late"
+  merged_then_done "$late" '[]'
+  refused "$(late_held)" T7 --fill
+  # Marked done again, with a commit the repository does not hold, then with a name that is no sha.
+  for commits in '["0123456"]' '["main"]'; do
+    event ticket-done "$(jq -cn --argjson c "$commits" '{ticket: "03", commits: $c, ts: "2026-11-01T10:02:00Z"}')"
+    refused "$(late_held)" T7 --fill
+  done
+}
+
 @test "cap 1's --fill starts no later phase beside an open PR of an earlier one, but adds a ticket to the open PR's own phase" {
   two_phases
   # Phase 2 was built beside phase 1, whose PR merged once 02 was done, so its merge left only
