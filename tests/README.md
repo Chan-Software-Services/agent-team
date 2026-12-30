@@ -52,7 +52,7 @@ The sandbox clears `TEAM_HEAVY_HELD`, `TEAM_RUN_ENTRY`, `AGENT_TEAM_TASK` and `T
 
 ## Tests by name
 
-On the machine a worker runs the tests its change reaches by their names, and CI runs the rest (`docs/adr/`'s [a worker runs the tests its change reaches by name](../docs/adr/2026-12-26-a-worker-runs-the-tests-its-change-reaches-by-name.md)).
+On the machine a worker runs the tests its change reaches by their names, and CI runs the rest (`docs/adr/`'s [CI runs what a change reaches, and the merge queue the whole suite](../docs/adr/2026-12-30-ci-runs-what-a-change-reaches-and-the-merge-queue-runs-the-whole-suite.md)).
 Each runner names a test its own way:
 
 - bats: `tests/vendor/bats-core/bin/bats -f '<part of one name>|<part of another>' tests/<name>.bats`
