@@ -595,9 +595,9 @@ fn the_check_help_says_what_a_shell_file_is_and_what_is_exempt_there() {
     for part in [
         "A shell file is one named .sh or .bash, or one with no extension whose #! line names sh or bash.",
         "A .bats file is not one.",
-        "Exempt there are the #! line, the license header (the file's first comment, naming an SPDX license\nor starting with Copyright)",
+        "Exempt there are the #! line, the license header (the file's first comment, with no code before it,\nnaming an SPDX license or starting with Copyright)",
         "ShellCheck directive",
-        "disable=, enable=,\nsource=, source-path=, shell=, external-sources= or extended-analysis=",
+        "disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=",
     ] {
         assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
     }

@@ -14,12 +14,12 @@ Measured against bash's own parse, that grammar gave an error node in 48 of this
 Counting such a file hides comments, and refusing it refuses a valid script.
 
 So the crate has a small reader of shell that finds only where comments are, tracking quotes, expansions, here-documents, `case` patterns and regexes.
-It is judged by what bash itself reads as a comment (`bash --posix` for a script of `sh`), and it agreed with bash on every comment of 868 scripts.
-A script that leaves something open at its end, or uses a form the reader does not know, is named as unreadable and fails the check, never counted as holding no comments.
+It is judged by what bash itself reads as a comment (`bash --posix` for a script of `sh`), and it agreed with bash on every comment outside backticks of 868 scripts.
+A script that leaves something open at its end, closes what it never opened, or uses `${ command; }`, is named as unreadable and fails the check, never counted as holding no comments.
 
 ## Consequences
 
-- A form of shell the reader does not know shows as a script named unreadable, and is added to the reader with a case in its table of tests.
+- A form of shell the reader does not know shows as a script named unreadable when it leaves the reader with something open or closing nothing, and is added to the reader with a case in its table of tests.
 - A change to the reader is compared with bash's parse (`bash --pretty-print`, which runs nothing) on real scripts before it merges, by the test of `shell.rs` that is run by hand, `agrees_with_bash_on_named_scripts`.
 - A misreading that leaves nothing open would not show, which is why that comparison is run on every change to the reader.
 - [ADR 0022](0022-only-a-guards-shell-reading-waits-for-step-8.md) keeps a reader that decides a guard's verdict in Python: no guard's verdict depends on this one, whose failure holds back a commit or a merge and never lets a command through, so it does not bind this reader, and no guard may call it.

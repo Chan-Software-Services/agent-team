@@ -103,17 +103,16 @@ A .bats file is not one.
 
 In a shell file a comment is what bash reads as one, a comment after code included: never a # in a
 string, a word, an expansion or a here-document's body.
-Exempt there are the #! line, the license header (the file's first comment, naming an SPDX license
-or starting with Copyright) and a ShellCheck directive (shellcheck and then disable=, enable=,
-source=, source-path=, shell=, external-sources= or extended-analysis=).
+Exempt there are the #! line, the license header (the file's first comment, with no code before it,
+naming an SPDX license or starting with Copyright) and a ShellCheck directive (shellcheck and then
+disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=).
 
 In any language a file with @generated or DO NOT EDIT in a comment of its first five lines is
 skipped.
 A file that cannot be read fails the check by name, a shell file with a quote, a parenthesis, a
 here-document or a case left open among them, or with a ${ command; }.";
 
-const WHICH_FILES_ARE_READ: &str =
-    "comment-check check --help says which files are read and which comments are exempt.";
+const WHICH_FILES_ARE_READ: &str = "comment-check check --help says which files are read and which comments of a shell file are exempt.";
 
 const WIDTH_HELP: &str = r"Fail on a comment line over 100 characters or cut short mid-sentence, in the paths the [width]
 table of comment-check.toml names.
