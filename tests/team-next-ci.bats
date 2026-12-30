@@ -4,6 +4,8 @@
 # the PR's checks through the team-ci-wait stub (ci_wait_ends), reruns infrastructure, hands a red
 # check back as a round, and is refused or stopped where a wait does not fit. What a passed wait
 # prints is tests/team-next-merge.bats'. The sandbox is helpers/team-next's.
+# One test reads bin/team-next's own code instead, for each gh call of it that writes, and holds
+# them against the writes its --help names.
 
 load helpers/common
 load helpers/github-api
@@ -550,7 +552,75 @@ proposed_by_hand() {
   assert_contains "$output" "sent findings back, or a ci of outcome failed on a PR of its repo, or naming"
   assert_contains "$output" "with infrastructure and roll-up failures alone: reruns each never-started,"
   assert_contains "$output" "so once a check and head until Daniel's word re-arms it after the blocked"
-  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict, --ci's reruns, and the merge"
+}
+
+# gh_writes <script>: a "line <n>: gh <two words>" line for each gh call of the script's code that
+# is no known read: gh pr view, or gh api of one repos/ path and nothing else. Its comments and the
+# text it only prints make no call. A call built of an array is named by the first two words of each
+# <name>=(...) the script gives that array. A gh held by an assignment or written in a heredoc is
+# printed too, as unread.
+gh_writes() {
+  python3 -I - "$REPO_ROOT/bin/lib" "$1" <<'PY'
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import command_text
+
+with open(sys.argv[2], encoding="utf-8") as script:
+    lines = script.read().split("\n")
+# Each gh is marked with its line, which a call of it then names.
+text = "\n".join(re.sub(r"\b(owner_)?gh\b", lambda gh: f"{gh[0]}@{n}", line) for n, line in enumerate(lines, 1))
+call = re.compile(r"(?:.*/)?(?:owner_)?gh@(\d+)")
+walked = list(command_text.commands(text))
+arrays, found = {}, set()
+for command in walked:
+    for assignment in command.assignments:
+        if array := re.match(r"(\w+)=\((\S+) ([^\s)]+)", assignment):
+            arrays.setdefault(array[1], set()).add(f"{array[2]} {array[3]}")
+        if held := re.search(r"""=(?:\(.*|["']?)\b(?:owner_)?gh@(\d+)""", assignment):
+            found.add((int(held[1]), f"unread: {assignment}"))
+for command in walked:
+    words = [word for wrapper in command.wrappers for word in wrapper] + list(command.words)
+    gh = next(((at, match) for at, word in enumerate(words) if (match := call.fullmatch(word))), None)
+    if gh is None:
+        continue
+    at, match = gh
+    args = words[at + 1 :]
+    if args[:2] == ["pr", "view"] or (len(args) == 2 and args[0] == "api" and args[1].startswith("repos/")):
+        continue
+    form = " ".join(args[:2])
+    if len(args) == 1 and (array := re.fullmatch(r"\$\{(\w+)\[@\]\}", args[0])):
+        form = " + ".join(sorted(arrays.get(array[1], []))) or form
+    found.add((int(match[1]), f"gh {form}"))
+for heredoc in command_text.read_command(text).heredocs:
+    for held in re.finditer(r"\bgh@(\d+)", text[slice(*heredoc.body)]):
+        found.add((int(held[1]), "unread: gh in a heredoc"))
+for n, form in sorted(found):
+    print(f"line {n}: {form}")
+PY
+}
+
+@test "--help names each write to GitHub that team-next's own code makes, and it makes no other" {
+  # Each write, and the words the header's sentence names it by. A new write fails here until it is
+  # added to both, and a new read until gh_writes knows it.
+  local -A named=(["gh run rerun"]="--ci's reruns" ["gh pr close"]="the close of a replaced PR")
+  local writes sentence write
+  run -0 gh_writes "$REPO_ROOT/bin/team-next"
+  writes=$output
+  assert_equal "$(cut -d' ' -f3- <<<"$writes" | sort)" "$(printf '%s\n' "${!named[@]}" | sort)" ||
+    {
+      printf 'the writes bin/team-next makes:\n%s\n' "$writes" >&2
+      return 1
+    }
+  run_bin -0 team-next --help
+  sentence=$(tr '\n' ' ' <<<"$output")
+  sentence=${sentence#*its writes to GitHub are }
+  sentence=${sentence%%.*}
+  for write in "${!named[@]}"; do
+    assert_contains "$sentence" "${named[$write]}"
+  done
 }
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {
