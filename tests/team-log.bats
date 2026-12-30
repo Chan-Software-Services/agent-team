@@ -225,6 +225,7 @@ proposal-opened teamd proposal
 proposal-dropped teamd proposal reason
 proposal-expired teamd proposal
 queue-reviewed team
+dependabot-checked team
 finding-recorded teamd finding proposal note design
 finding-triaged teamd finding fate
 finding-expired teamd finding

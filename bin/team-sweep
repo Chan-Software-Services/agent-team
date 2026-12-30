@@ -314,7 +314,13 @@
 #                  problems: "queue: <n> problem(s) in the queue: <the first two>; next: fix each
 #                  proposal team queue check names"; or, when team queue fails or prints no
 #                  team-queue/2 view, "queue: <its last line on stderr>: fix what team queue names"
-#   queue-review-due  after queue, with task and session null: team queue list's, once the week's
+#   dependabot-due after queue, with task and session null: team queue list's, while a Dependabot
+#                  check is due: the due line, then "run the dependabot skill" (team queue
+#                  dependabot --help has its words)
+#   queue-audit-due  after it, with task and session null: team queue list's, while a queue audit
+#                  is due: the due line, then "run the queue-audit skill" (team queue audit --help
+#                  has its words)
+#   queue-review-due  after them, with task and session null: team queue list's, once the week's
 #                  reset has passed with no queue review since it, or, with no quota reading, 7
 #                  days after the last review: the due line, then "run the queue-review skill"
 #                  (team queue review --help has its words)

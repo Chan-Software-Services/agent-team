@@ -369,7 +369,7 @@ fn a_lease_status_without_the_unchanged_minutes_of_this_machine_reads_them_as_no
 }
 
 #[test]
-fn an_older_teamds_queue_carries_no_audits_and_no_time_an_item_moved() {
+fn an_older_teamds_queue_carries_no_audits_no_dependabot_check_and_no_time_an_item_moved() {
     let older = serde_json::json!({
         "items": [{
             "proposal": "a-item", "kind": "work", "state": "approved", "readiness": "ready",
@@ -382,6 +382,7 @@ fn an_older_teamds_queue_carries_no_audits_and_no_time_an_item_moved() {
     let answer: team_api::wire::QueueAnswer =
         serde_json::from_value(older).expect("an older teamd's answer");
     assert_eq!(answer.audits, []);
+    assert_eq!(answer.dependabot_checked, None);
     assert_eq!(answer.items[0].moved, None);
 }
 

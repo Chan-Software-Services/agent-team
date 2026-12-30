@@ -1294,6 +1294,9 @@ events! {
         handoff: Option<String> = "handoff",
         note: Option<String> = "note",
     },
+    DependabotChecked = "dependabot-checked" {
+        note: Option<String> = "note",
+    },
     FindingRecorded = "finding-recorded" {
         finding: FindingId = "finding",
         proposal: ProposalId = "proposal",

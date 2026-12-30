@@ -823,13 +823,13 @@ probe_denies() {
 # The kinds the contract marks push, Daniel's word, outside facts and the inbox's posted numbers,
 # are on origin the moment they are logged: every script the contract names as a writer of one
 # calls ledger_push, on a line of its own, which commits and pushes the ledger before it ends;
-# teamd's and the team command's (queue-reviewed, which team queue review --done appends through
-# teamd), which teamd answers with push, are pushed by bin/lib/ledger-push, which the team commands
-# run after such an append.
+# teamd's and the team command's (queue-reviewed and dependabot-checked, which team queue review
+# --done and team queue dependabot --done append through teamd), which teamd answers with push, are
+# pushed by bin/lib/ledger-push, which the team commands run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed inbox-posted merge-approved merge-breaker-tripped merge-default-restored merge-default-withdrawn merge-delegated merge-delegation-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
+    "answered architecture-schedule closed dependabot-checked inbox-posted merge-approved merge-breaker-tripped merge-default-restored merge-default-withdrawn merge-delegated merge-delegation-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
   for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" or . == "team" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done

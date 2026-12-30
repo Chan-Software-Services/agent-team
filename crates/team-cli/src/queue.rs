@@ -13,7 +13,7 @@ use team_model::event::{ProposalSize, proposal_paths};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
-use crate::{queue_audit, queue_list, queue_review};
+use crate::{queue_audit, queue_dependabot, queue_list, queue_review};
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -134,7 +134,7 @@ pub enum Command {
     },
     #[command(
         about = "List the queue, ranked",
-        after_long_help = "Reads teamd's queue answer and says whether the level has room for one more task, from team-capacity plan --json (the file --plan names when the caller holds one already) and team-capacity costs --json: it fits when the level is not none, the plan has a budget and is not over it, the plan's cpu_load is not full (the machine's cores are full; a plan with no cpu_load is not), the plan's week is not held (its usage at its reserve; a plan with no week is not), no task waits to resume or to launch but for one something holds, the budget less what is reserved is at least the builder's estimate, and no open task has an opened with no launch after it and no standing park on Daniel or outside the team.\nIts line, the first that holds: \"no room: the plan cannot be read: <why>\", \"no room: the level is none\", \"no room: no reading of the machine's load, so no budget\", \"no room: over budget\", \"no room: <cpu_load.says>\" (team-capacity's line naming the CPU: the load, the cores and the figure new work waits at), \"no room: <week.says>\" (team-capacity's line naming the week: its usage, the reserve and when it resets), \"no room: T<n> waits to resume\", \"no room: T<n> waits to launch\", \"no room: the costs cannot be read: <why>\", \"no room: the costs give no builder's estimate\", \"no room: <free> free at <level> (<share>%), a builder needs <need>\", \"no room: T<n>, opened at <HH:MM>, has no worker yet\", else \"room for one more task at <level> (<share>%): <free> of <budget> free, a builder needs <need>\".\nWhile it fits, it reads the worktree pools of the ready proposals' projects in rank order until one has a free tree (a git pool always has one; a treehouse pool when treehouse status --json reports a slot available or fewer slots than its max_trees), the line naming each full pool, \"; <project>'s pool is full (<n> of <max> trees, none free)\", and one that does not answer, \"; <project>'s pool cannot be read (treehouse status --json did not answer)\".\nThe queue's summary line is \"<n> ready\" or \"nothing ready\", then, while approved proposals wait, \"; <n> approved proposals wait: <n> on <root> since <day and time>, ...\", and, while proposals wait on nothing but Daniel's approval, \"; <n> proposals wait on Daniel's approval\". A root is what a wait ends at: a task, a step of the Rust core, a proposal, a date, Daniel or a wait's own words, a proposal that waits on several counting behind each. Its time, in Daniel's zone, is the earliest over the approved proposals behind it of the later of the proposal's approval and the line that first gave it a wait on its present target. A step has landed when docs/rust-core.md's steps table names the task that did it; a table that cannot be read leaves each step undone, with a warning in teamd's log.\nThe text is the room's line, the summary line, then tasks/queue.md's sections, each wait's age after it in parentheses.\n--json prints one line, {schema: \"team-queue/2\", room: {fits, says}, summary, roots: [{target, proposals, since}], ready, waiting, opened and unranked (each [item] as teamd's answer gives it), problems: [{proposal, problem}], findings}, findings being team-sweep's: queue-ready while the room fits and a proposal of a project with a free tree is ready, \"queue: <the room's line>: open <id> (<project>, priority <p>, <size>): <summary, cut to 80 characters>[; it runs alone: hold <project>'s other open tasks (T<a>, T<b>) first]; next: team-open --queued <id>\", and queue while there are problems, \"queue: <n> problems in the queue: <the first two>; next: fix each proposal team queue check names\", then the queue's check, each \"queue: <what is wrong>; next: <next>\": wait-broken:<target>, a wait the queue cannot see met, since its task closed with its plan not merged whole or its proposal was dropped or expired; blocker-unowned:<proposal>, one others wait on that could have started 48 hours ago and has no task; blocker-idle:<task>, an open one others wait on with no event for 72 hours, or for 7 days when it is stowed with approved proposals behind it, never one parked on Daniel; triage-unowned:<kind>, unapproved review-notes or redesign proposals while no architecture task is open; and approvals-waiting, the proposals that wait on nothing but the coordinator's approval, Daniel's being in the summary line alone; queue-audit-due, only while a queue audit is due (team queue audit says when), that command's due line and \": run the queue-audit skill\"; and queue-review-due, last and only while a queue review is due (team queue review says when), \"queue review due since <since> (the week's reset; last review <ts> or none): run the queue-review skill\" or, with no reading of the week's reset from team-quota status --json, \"queue review due since <since> (no quota reading: 7 days after the last review at <ts>): run the queue-review skill\".\nWarns on stderr of each proposal no task opened whose branch a worker deny rule matches.\nA plan or costs that cannot be read is no room, and a team-quota that fails, times out or prints no team-quota/1 object is no reading of the week's reset, never a failure. A task's plan, a body file or the view that cannot be read fails the whole answer, naming its path. An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays, a problem until it is dropped; a fact or rule leaves once it is filed, and an after condition naming one is a problem.\nExits 0 listed, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Reads teamd's queue answer and says whether the level has room for one more task, from team-capacity plan --json (the file --plan names when the caller holds one already) and team-capacity costs --json: it fits when the level is not none, the plan has a budget and is not over it, the plan's cpu_load is not full (the machine's cores are full; a plan with no cpu_load is not), the plan's week is not held (its usage at its reserve; a plan with no week is not), no task waits to resume or to launch but for one something holds, the budget less what is reserved is at least the builder's estimate, and no open task has an opened with no launch after it and no standing park on Daniel or outside the team.\nIts line, the first that holds: \"no room: the plan cannot be read: <why>\", \"no room: the level is none\", \"no room: no reading of the machine's load, so no budget\", \"no room: over budget\", \"no room: <cpu_load.says>\" (team-capacity's line naming the CPU: the load, the cores and the figure new work waits at), \"no room: <week.says>\" (team-capacity's line naming the week: its usage, the reserve and when it resets), \"no room: T<n> waits to resume\", \"no room: T<n> waits to launch\", \"no room: the costs cannot be read: <why>\", \"no room: the costs give no builder's estimate\", \"no room: <free> free at <level> (<share>%), a builder needs <need>\", \"no room: T<n>, opened at <HH:MM>, has no worker yet\", else \"room for one more task at <level> (<share>%): <free> of <budget> free, a builder needs <need>\".\nWhile it fits, it reads the worktree pools of the ready proposals' projects in rank order until one has a free tree (a git pool always has one; a treehouse pool when treehouse status --json reports a slot available or fewer slots than its max_trees), the line naming each full pool, \"; <project>'s pool is full (<n> of <max> trees, none free)\", and one that does not answer, \"; <project>'s pool cannot be read (treehouse status --json did not answer)\".\nThe queue's summary line is \"<n> ready\" or \"nothing ready\", then, while approved proposals wait, \"; <n> approved proposals wait: <n> on <root> since <day and time>, ...\", and, while proposals wait on nothing but Daniel's approval, \"; <n> proposals wait on Daniel's approval\". A root is what a wait ends at: a task, a step of the Rust core, a proposal, a date, Daniel or a wait's own words, a proposal that waits on several counting behind each. Its time, in Daniel's zone, is the earliest over the approved proposals behind it of the later of the proposal's approval and the line that first gave it a wait on its present target. A step has landed when docs/rust-core.md's steps table names the task that did it; a table that cannot be read leaves each step undone, with a warning in teamd's log.\nThe text is the room's line, the summary line, then tasks/queue.md's sections, each wait's age after it in parentheses.\n--json prints one line, {schema: \"team-queue/2\", room: {fits, says}, summary, roots: [{target, proposals, since}], ready, waiting, opened and unranked (each [item] as teamd's answer gives it), problems: [{proposal, problem}], findings}, findings being team-sweep's: queue-ready while the room fits and a proposal of a project with a free tree is ready, \"queue: <the room's line>: open <id> (<project>, priority <p>, <size>): <summary, cut to 80 characters>[; it runs alone: hold <project>'s other open tasks (T<a>, T<b>) first]; next: team-open --queued <id>\", and queue while there are problems, \"queue: <n> problems in the queue: <the first two>; next: fix each proposal team queue check names\", then the queue's check, each \"queue: <what is wrong>; next: <next>\": wait-broken:<target>, a wait the queue cannot see met, since its task closed with its plan not merged whole or its proposal was dropped or expired; blocker-unowned:<proposal>, one others wait on that could have started 48 hours ago and has no task; blocker-idle:<task>, an open one others wait on with no event for 72 hours, or for 7 days when it is stowed with approved proposals behind it, never one parked on Daniel; triage-unowned:<kind>, unapproved review-notes or redesign proposals while no architecture task is open; and approvals-waiting, the proposals that wait on nothing but the coordinator's approval, Daniel's being in the summary line alone; dependabot-due, only while a Dependabot check is due (team queue dependabot says when), that command's due line and \": run the dependabot skill\"; queue-audit-due, only while a queue audit is due (team queue audit says when), that command's due line and \": run the queue-audit skill\"; and queue-review-due, last and only while a queue review is due (team queue review says when), \"queue review due since <since> (the week's reset; last review <ts> or none): run the queue-review skill\" or, with no reading of the week's reset from team-quota status --json, \"queue review due since <since> (no quota reading: 7 days after the last review at <ts>): run the queue-review skill\".\nWarns on stderr of each proposal no task opened whose branch a worker deny rule matches.\nA plan or costs that cannot be read is no room, and a team-quota that fails, times out or prints no team-quota/1 object is no reading of the week's reset, never a failure. A task's plan, a body file or the view that cannot be read fails the whole answer, naming its path. An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays, a problem until it is dropped; a fact or rule leaves once it is filed, and an after condition naming one is a problem.\nExits 0 listed, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     List {
         #[arg(long, help = "Print one JSON object")]
@@ -189,6 +189,14 @@ pub enum Command {
             help = "The file of the list the rows were written from"
         )]
         against: Option<PathBuf>,
+    },
+    #[command(
+        about = "Say whether the weekly check of the open Dependabot PRs is due, or log that it was done",
+        after_long_help = "Reads teamd's queue answer and the week's reset from team-quota status --json, as team queue review does, and prints one line, the first that holds: \"dependabot check due since <since> (the week's reset; last check <ts> or none)\"; \"dependabot check due since <since> (no quota reading: 7 days after the last check at <ts>)\"; \"dependabot check not due: last check <ts>, the next after the reset at <next>\"; \"dependabot check not due: last check <ts>, the next from <ts + 7 days> (no quota reading)\"; else \"dependabot check not due: no quota reading and no check yet\".\nA check is due when the last one was logged before the last weekly reset at or before now, from a reading of any age, or there is none; with no reading, 7 days after the last one. A team-quota that fails, times out or prints no team-quota/1 object is no reading, never a failure. team queue list adds the due line to its findings as dependabot-due.\nIt reads no pull request: the coordinator's dependabot skill does the check and then logs it.\nWith --done, it logs dependabot-checked on the team task through teamd's append verb (writer team), runs bin/lib/ledger-push, and prints \"dependabot check logged at <ts>\".\nExits 0 whatever it finds, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Dependabot {
+        #[arg(long, help = "Log that the check was done")]
+        done: bool,
     },
     #[command(
         about = "Name each proposal's problems",
@@ -369,6 +377,34 @@ fn bin() -> PathBuf {
     lib.parent().map_or_else(|| lib.clone(), Path::to_path_buf)
 }
 
+fn logged(
+    platform: &dyn Platform,
+    kind: &str,
+    handoff: Option<&str>,
+    stderr: &mut dyn Write,
+) -> Result<String, ClientError> {
+    let ts = queue_review::now();
+    let mut event = serde_json::Map::new();
+    event.insert("ts".to_owned(), serde_json::json!(ts));
+    event.insert("task".to_owned(), serde_json::json!("team"));
+    event.insert("event".to_owned(), serde_json::json!(kind));
+    if let Some(handoff) = handoff {
+        event.insert("handoff".to_owned(), serde_json::json!(handoff));
+    }
+    let answer = client(platform)?.append(&AppendRequest {
+        writer: "team".to_owned(),
+        event: serde_json::Value::Object(event),
+        wait_seconds: None,
+        key: None,
+    })?;
+    let push = answer.push.then(|| PushDue {
+        tasks: vec![answer.task.clone()],
+        kinds: vec![answer.kind.clone()],
+    });
+    crate::ask::after("team queue", push.as_ref(), stderr);
+    Ok(ts)
+}
+
 pub fn run(
     platform: &dyn Platform,
     command: Command,
@@ -444,6 +480,8 @@ pub fn run(
             let now = jiff::Timestamp::now();
             let audit = queue_audit::audit(reading, &answer.audits, now);
             let due = queue_review::due(reading, answer.reviewed.as_ref(), now);
+            let check = queue_dependabot::check(reading, answer.dependabot_checked.as_deref(), now);
+            listed.findings.extend(queue_dependabot::finding(&check));
             listed.findings.extend(queue_audit::finding(&audit));
             listed.findings.extend(queue_review::finding(&due));
             let text = if json {
@@ -501,27 +539,22 @@ pub fn run(
             handoff,
             json: _,
         } => {
-            let ts = queue_review::now();
-            let mut event = serde_json::Map::new();
-            event.insert("ts".to_owned(), serde_json::json!(ts));
-            event.insert("task".to_owned(), serde_json::json!("team"));
-            event.insert("event".to_owned(), serde_json::json!("queue-reviewed"));
-            if let Some(handoff) = &handoff {
-                event.insert("handoff".to_owned(), serde_json::json!(handoff));
-            }
-            let answer = client(platform)?.append(&AppendRequest {
-                writer: "team".to_owned(),
-                event: serde_json::Value::Object(event),
-                wait_seconds: None,
-                key: None,
-            })?;
-            let push = answer.push.then(|| PushDue {
-                tasks: vec![answer.task.clone()],
-                kinds: vec![answer.kind.clone()],
-            });
-            crate::ask::after("team queue", push.as_ref(), stderr);
+            let ts = logged(platform, "queue-reviewed", handoff.as_deref(), stderr)?;
             let hand = handoff.map_or_else(String::new, |id| format!(", hand-off {id}"));
             return Ok((format!("queue review logged at {ts}{hand}\n"), 0));
+        }
+        Command::Dependabot { done: false } => {
+            let answer = client(platform)?.queue()?;
+            let said = queue_dependabot::check(
+                queue_review::reading(platform, &bin()),
+                answer.dependabot_checked.as_deref(),
+                jiff::Timestamp::now(),
+            );
+            return Ok((format!("{}\n", said.line), 0));
+        }
+        Command::Dependabot { done: true } => {
+            let ts = logged(platform, "dependabot-checked", None, stderr)?;
+            return Ok((format!("dependabot check logged at {ts}\n"), 0));
         }
         Command::Check => {
             let answer = client(platform)?.queue()?;

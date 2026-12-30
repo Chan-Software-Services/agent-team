@@ -265,7 +265,7 @@ fn a_line_from_bash_and_a_verbs_line_each_name_the_program_that_wrote_them() {
         .collect();
     assert_eq!(
         written,
-        [(json!("team-open"), json!(3)), (json!("teamd"), json!(3))]
+        [(json!("team-open"), json!(4)), (json!("teamd"), json!(4))]
     );
 }
 
@@ -815,7 +815,7 @@ fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_ta
         .expect("the first append");
     let written = home.text();
     let torn = format!("{} ", written.trim_end());
-    let newer = written.replace("\"v\":3", "\"v\":4");
+    let newer = written.replace("\"v\":4", "\"v\":5");
     for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
         home.rewrite_keeping_the_time(&rewritten);
         assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
@@ -1046,7 +1046,7 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     assert_eq!(torn.exit_code(), 70);
     let newer = format!(
         "{RAN}\n{}\n",
-        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":4}"#
+        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":5}"#
     );
     fs::write(home.ledger(), newer).expect("a newer ledger");
     let newer = home.open().expect_err("newer");

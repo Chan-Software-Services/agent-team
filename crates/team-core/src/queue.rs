@@ -192,6 +192,7 @@ pub struct Reviewed {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Queue {
     reviewed: Option<Reviewed>,
+    dependabot_checked: Option<String>,
     proposals: Proposals,
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
@@ -214,6 +215,11 @@ impl Queue {
     #[must_use]
     pub fn reviewed(&self) -> Option<&Reviewed> {
         self.reviewed.as_ref()
+    }
+
+    #[must_use]
+    pub fn dependabot_checked(&self) -> Option<&str> {
+        self.dependabot_checked.as_deref()
     }
 
     #[must_use]
@@ -428,6 +434,9 @@ impl Queue {
                 ts: event.ts.as_str().to_owned(),
                 handoff: reviewed.handoff.clone(),
             });
+        }
+        if matches!(event.kind, EventKind::DependabotChecked(_)) {
+            self.dependabot_checked = Some(event.ts.as_str().to_owned());
         }
         let applied = self.proposals.apply(event)?;
         if applied.is_ok() {

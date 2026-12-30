@@ -80,7 +80,7 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
-const KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling", "stow-step-failed"];
+const KINDS_AFTER_THE_ORIGIN: &[&str] = &["dependabot-checked", "ruling", "stow-step-failed"];
 
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
@@ -1092,6 +1092,31 @@ fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_han
 }
 
 #[test]
+fn the_dependabot_checked_kind_is_the_teams_line_pushed_at_once_with_no_field() {
+    let spec = CONTRACT.kind("dependabot-checked").map(KindSpec::to_json);
+    assert_eq!(
+        spec,
+        Some(json!({
+            "writer": "team",
+            "push": true,
+            "about": "The weekly check of each project's open Dependabot PRs was done, logged by team queue dependabot --done; the latest across the ledger is when they were last checked, which team queue list's dependabot-due line reads",
+            "required": {}
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"dependabot-checked"));
+    let line = |task: &str| json!({"ts": "2026-12-15T00:00:00Z", "task": task, "event": "dependabot-checked"});
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "team"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "teamd"),
+        ["dependabot-checked events are written by team, not teamd"]
+    );
+    assert!(!CONTRACT.append_problems(&line("T1"), "team").is_empty());
+}
+
+#[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
     assert_eq!(writer("opened"), Some(Writers::One("team-open")));
@@ -1133,7 +1158,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 91);
+    assert_eq!(table.len(), 92);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

@@ -51,6 +51,7 @@
 #   team queue review [--json]
 #   team queue review --done [--handoff H<n>]
 #   team queue audit [--list] | --check <rows file> --against <list file>
+#   team queue dependabot [--done]
 #   team findings record T<n> <project> <review ts> <findings file or ->
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
 #     [--json]
