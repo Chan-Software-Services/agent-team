@@ -172,6 +172,7 @@ struct Heredoc {
     opened_at: usize,
     substitutions_around: usize,
     is_in_a_substitution: bool,
+    is_in_backticks: bool,
 }
 
 enum BodyEnd {
@@ -296,7 +297,9 @@ impl<'text> ShellReader<'text> {
         if !self.heredocs.is_empty() {
             let around = self.substitutions();
             for heredoc in &mut self.heredocs {
-                heredoc.substitutions_around = heredoc.substitutions_around.min(around);
+                if heredoc.substitutions_around > around {
+                    heredoc.substitutions_around = usize::MAX;
+                }
             }
         }
     }
@@ -720,6 +723,7 @@ impl<'text> ShellReader<'text> {
             opened_at,
             substitutions_around,
             is_in_a_substitution: substitutions_around > 0,
+            is_in_backticks: self.is_in_backticks(),
         });
         Ok(())
     }
@@ -804,9 +808,12 @@ impl<'text> ShellReader<'text> {
             return Ok(());
         }
         let around = self.substitutions();
+        let in_backticks = self.is_in_backticks();
         let (due, waiting): (Vec<Heredoc>, Vec<Heredoc>) = std::mem::take(&mut self.heredocs)
             .into_iter()
-            .partition(|heredoc| heredoc.substitutions_around >= around);
+            .partition(|heredoc| {
+                heredoc.substitutions_around >= around && (heredoc.is_in_backticks || !in_backticks)
+            });
         self.heredocs = waiting;
         let mut due = due.into_iter();
         for heredoc in due.by_ref() {
@@ -1031,7 +1038,7 @@ impl<'text> ShellReader<'text> {
             "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "}" | "fi"
             | "done" => Place::Command,
             "time" => Place::AfterTime,
-            "for" | "function" => Place::Name,
+            "for" | "function" | "select" => Place::Name,
             "coproc" => Place::CoprocName,
             _ if commands.place == Place::CoprocCommand => Place::Arguments,
             _ if assigns => Place::Assignments,
@@ -1418,6 +1425,36 @@ mod tests {
             ("x=$(&>case echo) # a\n", &["# a"]),
             ("x=$(>|[[ echo) # a\n", &["# a"]),
             ("x=$(&>>case echo) # a\n", &["# a"]),
+            (
+                "x=$(cat <<EOF) y=$(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+                &["# real", "# c", "# d"],
+            ),
+            (
+                "cat <<A; x=$(cat <<B) y=$(\n# b\nB\necho b # real\n) # e\n# a\nA\necho d # d\n",
+                &["# real", "# e", "# d"],
+            ),
+            (
+                "diff <(cat <<EOF) <(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+                &["# real", "# c", "# d"],
+            ),
+            (
+                "tee >(cat <<EOF) >(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+                &["# real", "# c", "# d"],
+            ),
+            (
+                "echo \"$(cat <<EOF)\" \"$(\n# body\nEOF\necho a # real\n)\" # c\necho d # d\n",
+                &["# real", "# c", "# d"],
+            ),
+            ("select x do m[issue #12]=bug; done # a\n", &["# a"]),
+            ("select x do case $x in x) ;; esac; done # a\n", &["# a"]),
+            (
+                "cat <<EOF; x=`\n# inside\n`\n# body\nEOF\necho a # after\n",
+                &["# inside", "# after"],
+            ),
+            (
+                "cat <<EOF; x=`\nEOF\n`\n# body\nEOF\necho a # after\n",
+                &["# after"],
+            ),
         ];
 
         for (script, expected) in cases {
