@@ -164,6 +164,46 @@ split_dry() {
   assert_equal "$(grep -c '^- ' "$DAY_FILE")" "$((count * 4 + 1))"
 }
 
+@test "team-janitor tmp removes what a killed run leaves of a toolkit test and of no-mistakes' tests, and the folders of node-gyp, Puppeteer and Go that no setting moves" {
+  local name
+  for name in toolkit-test-Ab3dE9 nm-e2e-bin-2839471 node-gyp-tmp-Qw12Er puppeteer_dev_chrome_profile-Zx98Cv go-build3921847 \
+    toolkit-test-Ab3dE nm-e2e-bin-test node-gyp-tmp-Qw12Er7 puppeteer_dev_chrome_profile-Zx98Cv.bak go-build go-buildcache; do
+    stale_dir "$TMP_ROOT/$name"
+  done
+
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "removed $TMP_ROOT/go-build3921847 (0 MB, untouched 2 h; go)
+removed $TMP_ROOT/nm-e2e-bin-2839471 (0 MB, untouched 2 h; no-mistakes)
+removed $TMP_ROOT/node-gyp-tmp-Qw12Er (0 MB, untouched 2 h; node-gyp)
+removed $TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv (0 MB, untouched 2 h; puppeteer)
+removed $TMP_ROOT/toolkit-test-Ab3dE9 (0 MB, untouched 2 h; agent-team)"
+}
+
+@test "team-janitor tmp keeps a Puppeteer profile and a Go build folder that a live process names" {
+  stale_dir "$TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv"
+  stale_dir "$TMP_ROOT/go-build3921847"
+  mkfifo "$BATS_TEST_TMPDIR/never"
+  # As Chrome is started on a profile, and as go test starts the binary it built.
+  bash -c 'read -r <"$0"' "$BATS_TEST_TMPDIR/never" \
+    "--user-data-dir=$TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv" >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "puppeteer_dev_chrome_profile-Zx98Cv"
+  bash -c 'read -r <"$0"' "$BATS_TEST_TMPDIR/never" "$TMP_ROOT/go-build3921847/b001/app.test" >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "go-build3921847"
+
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" ""
+  [[ -d $TMP_ROOT/puppeteer_dev_chrome_profile-Zx98Cv && -d $TMP_ROOT/go-build3921847 ]]
+
+  # The same entries go once no process names them.
+  stop_background
+  run_bin -0 team-janitor tmp
+  assert_equal "${#lines[@]}" 2
+}
+
 @test "team-janitor tmp says a removal's size in MB and its age in minutes under two hours" {
   mkdir "$TMP_ROOT/nm-cli-home-1"
   head -c $((3 * 1024 * 1024)) /dev/zero >"$TMP_ROOT/nm-cli-home-1/blob"
@@ -1154,4 +1194,118 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_contains "$output" "kept for the digest: /tmp is 52% full"
   assert_contains "$output" "posted digest"
   assert_contains "$output" "TEAM_TMP_DF"
+}
+
+# open_task_cache T<n> <session>: an opened task with a launch of <session>, and its session tmp
+# with a cache/ and two other entries, everything in it untouched for 125 minutes.
+open_task_cache() {
+  local own=$TMP_ROOT/agent-team-$1
+  opened_task "$1"
+  jq -cn --arg task "$1" --arg session "$2" \
+    '{ts: "2026-01-02T00:00:00Z", task: $task, event: "launch", role: "planner", session: $session}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  mkdir -p "$own/cache/cargo/registry" "$own/scratch"
+  echo data >"$own/cache/cargo/registry/crate.rs"
+  echo data >"$own/scratch/notes"
+  echo data >"$own/handoff.md"
+  find "$own" -exec touch -d '125 minutes ago' {} +
+}
+
+# listed_sessions <json>: `claude agents --json --all` prints <json>, or fails when it is empty.
+listed_sessions() {
+  printf '%s' "$1" >"$BATS_TEST_TMPDIR/sessions.json"
+  stub_script claude <<'EOF'
+# The notice's judge asks for the running sessions alone.
+[[ $* != 'agents --json' ]] || { echo '[]'; exit 0; }
+[[ $* == 'agents --json --all' && -s $BATS_TEST_TMPDIR/sessions.json ]] || exit 3
+cat "$BATS_TEST_TMPDIR/sessions.json"
+EOF
+}
+
+@test "team-janitor tmp removes an open task's idle cache and keeps every other entry of its session tmp" {
+  open_task_cache T394 abab0001
+  listed_sessions '[{"id": "abab0001", "state": "done"}, {"id": "cdcd0002", "state": "working", "pid": 1}]'
+  local own=$TMP_ROOT/agent-team-T394
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $own/cache (0 MB, untouched 2 h; T394 is open and none of its sessions runs)"
+  assert_equal "$(cd "$own" && find . -mindepth 1 | LC_ALL=C sort)" \
+    "$(printf '%s\n' ./handoff.md ./scratch ./scratch/notes)"
+}
+
+@test "team-janitor tmp keeps an open task's cache while its session runs, a process names it or a file in it is fresh" {
+  open_task_cache T394 abab0001
+  open_task_cache T395 abab0002
+  open_task_cache T396 abab0003
+  open_task_cache T397 abab0004
+  open_task_cache T398 abab0005
+  # A task with an ended session and then a running one.
+  open_task_cache T399 abab0006
+  jq -cn '{ts: "2026-01-02T00:00:00Z", task: "T399", event: "launch", role: "builder", session: "abab0007"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  # A closed task's session tmp goes whole or not at all, so a fresh one keeps its idle cache.
+  open_task_cache T400 abab0008
+  jq -cn '{ts: "2026-01-02T00:00:00Z", task: "T400", event: "closed", archive: [], returned: [], kept: []}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  touch -d "@$(date +%s)" "$TMP_ROOT/agent-team-T400"
+  # An interactive session, such as a worker's resumed by hand, has no short id.
+  listed_sessions '[{"id": "abab0001", "state": "working", "pid": 1},
+    {"id": "abab0006", "state": "done"}, {"id": "abab0007", "state": "working", "pid": 1},
+    {"kind": "interactive", "sessionId": "abab0005-1111-4222-8333-444455556666", "pid": 1}]'
+  tail -f "$TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs" >/dev/null 3>&- &
+  started
+  running "$!" tail
+  touch -d "@$(date +%s)" "$TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs"
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $TMP_ROOT/agent-team-T397/cache (0 MB, untouched 2 h; T397 is open and none of its sessions runs)"
+  [[ -f $TMP_ROOT/agent-team-T394/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T395/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T396/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T398/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T399/cache/cargo/registry/crate.rs ]]
+  [[ -f $TMP_ROOT/agent-team-T400/cache/cargo/registry/crate.rs ]]
+}
+
+@test "team-janitor tmp keeps an open task's cache when the ledger has no session it launched" {
+  open_task_cache T398 ''
+  listed_sessions '[]'
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" ""
+  [[ -f $TMP_ROOT/agent-team-T398/cache/cargo/registry/crate.rs ]]
+}
+
+@test "team-janitor tmp keeps an open task's cache when not all of it can be read, and says so" {
+  open_task_cache T399 abab0001
+  listed_sessions '[]'
+  local own=$TMP_ROOT/agent-team-T399
+  fails_on_call find -newermt
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-janitor: could not read all of $own/cache, so it was kept: "
+  [[ -f $own/cache/cargo/registry/crate.rs ]]
+}
+
+@test "team-janitor tmp keeps an open task's cache when the sessions, the processes or the ledger cannot be read" {
+  open_task_cache T394 abab0001
+  local own=$TMP_ROOT/agent-team-T394
+  listed_sessions ''
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-janitor: could not read the sessions, so no open task's cache was removed: claude agents --json --all failed"
+  [[ -d $own/cache ]]
+
+  listed_sessions '[]'
+  mv "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.jsonl"
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  [[ -d $own/cache ]]
+
+  mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
+  fails_on_call tr '\0'
+  run_bin -1 --separate-stderr team-janitor tmp
+  assert_equal "$output" ""
+  assert_contains "$stderr" "could not read this user's processes, so nothing was removed"
+  [[ -d $own/cache ]]
 }

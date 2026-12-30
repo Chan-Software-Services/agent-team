@@ -6,7 +6,6 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use serde_json::Value;
-use team_api::client::OPENINGS_WAIT;
 use team_api::door::{
     self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorChannel,
     DoorFailure, DoorFailureClass, DoorJobType, DoorMentions, DoorPlace, PostJob, RetractJob,
@@ -31,6 +30,7 @@ use team_model::event::{
 };
 use team_model::ids::{CallId, DoorKind, DoorRef, TaskId, Ts};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
+use team_platform::socket::Hangup;
 use team_platform::{Platform, ProcessSpec, Stdio};
 use tokio::sync::oneshot;
 
@@ -41,6 +41,7 @@ use crate::doors;
 use crate::staged::{self, HardLinks, Staged, StagedAttachment, StagedText};
 
 pub const WRITER: &str = "teamd";
+pub const OPENINGS_WAIT: Duration = Duration::from_secs(20);
 pub const SCAN_LIMIT: Duration = Duration::from_secs(30);
 pub const CHECKS_LIMIT: Duration = Duration::from_secs(30);
 pub(crate) const APPEND_WAIT: Duration = Duration::from_secs(30);
@@ -419,6 +420,7 @@ async fn retract(
         shared,
         task.clone(),
         door_act::retracting(conversation.id(), message),
+        None,
     )
     .await?;
     let answered = match run(shared, &what, job).await {
@@ -456,10 +458,15 @@ struct Acted {
 }
 
 impl Acted {
-    async fn claim(shared: &Shared, task: TaskId, key: EffectKey) -> Result<Acted, Error> {
+    async fn claim(
+        shared: &Shared,
+        task: TaskId,
+        key: EffectKey,
+        hangup: Option<Arc<Hangup>>,
+    ) -> Result<Acted, Error> {
         let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
         let claimed = effects::claim(&mut effects, task.as_str(), &key, now().as_str())?;
-        let acting = claim(shared, claimed).await?;
+        let acting = claim_for(shared, claimed, hangup).await?;
         Ok(Acted {
             task,
             key,
@@ -503,6 +510,7 @@ type OpenedAs = fn(DoorRef) -> EventKind;
 pub async fn open(
     shared: Arc<Shared>,
     request: ConversationOpenRequest,
+    caller: Option<Arc<Hangup>>,
 ) -> Result<ConversationOpenAnswer, Error> {
     let name: String = request.name.chars().take(100).collect();
     if name.trim().is_empty() || name.contains('\n') {
@@ -601,8 +609,14 @@ pub async fn open(
             door_act::assistant_opening(parent.name(), &random_hex()?),
         ),
     };
-    let acted = Acted::claim(&shared, task.clone().unwrap_or_else(TaskId::team), key).await?;
-    let answered = run(&shared, &named, job).await;
+    let acted = Acted::claim(
+        &shared,
+        task.clone().unwrap_or_else(TaskId::team),
+        key,
+        caller.clone(),
+    )
+    .await?;
+    let answered = run_within_for(&shared, &named, job, DEADLINE, caller.as_deref()).await;
     let opened = match answered {
         Ok(wire_door::ConversationOpenAnswer {
             failure: Some(failure),
@@ -649,6 +663,7 @@ pub async fn archive(
         &shared,
         TaskId::team(),
         door_act::archiving(conversation.id(), &random_hex()?),
+        None,
     )
     .await?;
     let answered = run(&shared, &what, ConversationArchiveJob { conversation }).await;
@@ -929,15 +944,23 @@ pub(crate) async fn run_within<J: DoorJobType>(
     job: J,
     wait: Duration,
 ) -> Result<J::Answer, Error> {
-    let result = shared
-        .doors
-        .run(doors::Request {
-            door: DoorKind::Discord,
-            what: what.to_owned(),
-            work: job.into(),
-            wait,
-        })
-        .await?;
+    run_within_for(shared, what, job, wait, None).await
+}
+
+async fn run_within_for<J: DoorJobType>(
+    shared: &Shared,
+    what: &str,
+    job: J,
+    wait: Duration,
+    caller: Option<&Hangup>,
+) -> Result<J::Answer, Error> {
+    let request = doors::Request {
+        door: DoorKind::Discord,
+        what: what.to_owned(),
+        work: job.into(),
+        wait,
+    };
+    let result = shared.doors.run_for(request, caller).await?;
     let failure = result
         .0
         .get("failure")
@@ -973,7 +996,11 @@ pub async fn conversations(
     answered.await.map_err(|_| stopped())?
 }
 
-pub(crate) async fn append_one(shared: &Shared, event: NewEvent) -> Result<(), Error> {
+async fn append_one(
+    shared: &Shared,
+    event: NewEvent,
+    hangup: Option<Arc<Hangup>>,
+) -> Result<(), Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
         Error::from(TeamdReason::TeamdNotRunning(
@@ -988,15 +1015,23 @@ pub(crate) async fn append_one(shared: &Shared, event: NewEvent) -> Result<(), E
     };
     shared
         .jobs
-        .send(Job::Append(request, None, reply))
+        .send(Job::Append(request, hangup, reply))
         .await
         .map_err(|_| stopped())?;
     answered.await.map_err(|_| stopped())?.map(|_| ())
 }
 
 pub(crate) async fn claim(shared: &Shared, event: NewEvent) -> Result<Token, Error> {
+    claim_for(shared, event, None).await
+}
+
+async fn claim_for(
+    shared: &Shared,
+    event: NewEvent,
+    hangup: Option<Arc<Hangup>>,
+) -> Result<Token, Error> {
     let acting = shared.acting.begin()?;
-    append_one(shared, event).await?;
+    append_one(shared, event, hangup).await?;
     Ok(acting)
 }
 
@@ -1044,4 +1079,15 @@ pub(crate) fn random_hex() -> Result<String, Error> {
         })
     })?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use team_api::client::PACE;
+    use team_core::door::{ANSWER_GRACE, DEADLINE};
+
+    #[test]
+    fn a_client_waits_out_an_openings_door_job_before_it_says_it_got_no_answer() {
+        assert!(PACE.job_ends >= DEADLINE + ANSWER_GRACE);
+    }
 }
