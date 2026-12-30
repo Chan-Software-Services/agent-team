@@ -127,10 +127,11 @@
 #          5-minute load average and the machine's cores (null when the load cannot be read, the
 #          reading still going in; with no count of the cores there is no reading), memory: {total,
 #          available, team, team_swap, team_tmpfs, others} in bytes, cpu: {cpus, seconds (since
-#          the snapshot), team, others} in cores busy, or null when the CPU was not read}. The load:
-#          the second number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg
-#          prints on macOS. The cores, here and wherever the machine's cores size a budget (but jobs
-#          with no reading with CPU, which asks how many processes to run), are nproc --all's, never
+#          the snapshot), stacks (the team and gate stacks' part of team), team, others} in cores
+#          busy, or null when the CPU was not read}. The load: the second number of /proc/loadavg
+#          on Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on macOS. The cores, here and
+#          wherever the machine's cores size a budget (but jobs with no reading with CPU, which
+#          asks how many processes to run), are nproc --all's, never
 #          nproc's, which follows the cgroup's CPU quota. The memory: on Linux /proc/meminfo's
 #          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free, inactive,
 #          speculative and purgeable pages times its page size. The processes are ps
@@ -243,10 +244,11 @@
 #          seconds ahead of the clock left out; null with none, or when not full now), error (the
 #          reason, else null), says}.
 # status   The newest reading: a line with what other programs and the team use, then "cpu: " and
-#          load's line, then one per task with its use, its sessions and its stacks, and the gate
-#          while it runs a pipeline; then the quota line, from team-quota status --json (Claude
-#          Code's reading of the plan's limits, the account's): "quota: week <n>% (resets <ddd
-#          HH:MM>), 5h <n>%, read <n> min ago", the week's reset as team-quota words it, "(reset at
+#          load's line and "cores: " and the run table's cores (below), then one per task with its
+#          use, its sessions and its stacks, and the gate while it runs a pipeline; then the quota
+#          line, from team-quota status --json (Claude Code's reading of the plan's limits, the
+#          account's): "quota: week <n>% (resets <ddd HH:MM>), 5h <n>%, read <n> min ago", the
+#          week's reset as team-quota words it, "(reset at
 #          <ddd HH:MM>, since this reading)" once passed, a window the reading lacks left out,
 #          "quota: no reading" with none, or "quota: could not be read (<why>)" when team-quota
 #          fails, prints no team-quota/1 object or takes over 30 seconds (bin/lib/quota.sh's
@@ -268,8 +270,19 @@
 #          stack an admission names, admission: its id, null for one with none}]}, room: {mode,
 #          level (the team home's level.jsonl's, manual full with none), share, budget_bytes (the
 #          memory budget, as team-level says it), bytes (the budget less what is reserved, below 0
-#          when over it); both null with no reading}, quota (team-quota status --json's object, or
-#          null when it could not be read), quota_error (why, or null)}. What is reserved, by part
+#          when over it); both null with no reading}, cores (below), quota (team-quota status
+#          --json's object, or null when it could not be read), quota_error (why, or null)}. The
+#          cores runs may use and hold are {limit, base, budget, stacks, workers, overbook, held,
+#          free}, the text line's figures too: budget is the CPU budget, the lower of the level's
+#          share of the machine's cores and what the other programs of the newest reading with
+#          CPU leave less reserve_cores (with none, the share); stacks the stacks' cores
+#          (cpu.stacks, 0 for a reading without it), the mean over the last 15 minutes; workers
+#          budget less stacks, min_cores at least; base, on Linux (the newest reading's os),
+#          workers, and on macOS what workers would be with no reserve_cores; overbook
+#          cores_overbook; limit overbook times base; held the sum of the admitted entries'
+#          cores, an entry with none counting its kind's (costs', else its seed, 0 for a kind with
+#          none); free limit less held, 0 at least. Each but overbook to the hundredth. A test
+#          or heavy run waits for cores as for memory (admit --entry). What is reserved, by part
 #          (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
 #                             working set plus swap), its kind's estimate as estimate_bytes;
@@ -323,10 +336,14 @@
 #          readings last saw it running (none before); but when 5 or more lines of a kind that is
 #          no session's have no measure (but a stack's: from before the working set, their peaks
 #          counting page cache, so an upper bound) and give, the same way, less than the seed,
-#          that. With --json {schema: "team-capacity-costs/1", costs: [{kind, estimate_bytes (null
-#          with no seed), source ("learned", "seed", "before" or "none"), samples, range ({min,
-#          max} of the last 20 samples, or null), says, and, on a test: kind among the last 20
-#          test: lines, recent_test: true}]}.
+#          that. A test: or heavy: kind also has its cores: a line's are its cpu_seconds over its
+#          seconds (1 when under), and from 5 lines with a number of both on the kind's are
+#          the 90th percentile (nearest rank) of the last 20, never under 0.5; before that the
+#          seed, test_cores or heavy_cores. With --json {schema: "team-capacity-costs/1", costs:
+#          [{kind, estimate_bytes (null with no seed), source ("learned", "seed", "before" or
+#          "none"), samples, range ({min, max} of the last 20 samples, or null), says, on a test:
+#          or heavy: kind cores and cores_source ("learned" or "seed"), and on a test: kind among
+#          the last 20 test: lines, recent_test: true}]}.
 # admit    Admits one item of work of <kind>, session:<role> (team-worker), stack:<project>
 #          (team-stack up, which names the stack with --name) or gate; a heavy: or test: kind is a
 #          usage error that names --entry. It admits the item, for the task --task names, when it
@@ -425,21 +442,27 @@
 #          behind" text.
 #          A pass admits every waiting entry that fits, the asker included: it removes dead entries,
 #          then walks the waiting ones, never a queued one, oldest first by asked, then id, a null
-#          asked read as now, so last and 0 seconds waited (since counts for nothing here). A
-#          waiter's estimate is its kind's (costs', else test_gib or heavy_gib); one with a
-#          seed_kind and fewer than 5 samples of its own kind is held at the lower of that and the
-#          seed_kind's. It fits within its room, the lower of the free room (the machine's available
-#          memory now, less reserve_gib, what the reserved items of stacks, gates and admissions are
-#          over their use, and what each admitted entry holds over its use) and the share room (the
-#          level's share of the newest reading's total, less the team's memory and swap outside its
-#          runs, those same claims, and what admitted entries hold). An admitted entry holds the
-#          larger of its estimate and its peak, a test run its peak once admitted 10 minutes, and
-#          never less than its use. An exclusive waiter is admitted only at its own asking: one that
-#          fits is held, its estimate off the room, and it stays waiting; while an admitted entry is
-#          exclusive, or an earlier exclusive one was admitted or held in the walk, the next is
-#          passed, taking no room. A waiter that does not fit is passed by those behind it, unless
-#          it has waited 120 seconds since asked and fits the idle room, the room with no run live:
-#          then nobody behind it is admitted. Each waiter admitted has state, estimate_bytes and
+#          asked read as now, so last and 0 seconds waited (since counts for nothing here). A waiter
+#          fits when its memory and its cores both do. Its estimate is its kind's (costs', else
+#          test_gib or heavy_gib), and its cores its kind's (costs', else its seed). One with a
+#          seed_kind takes the lower of that and the seed_kind's: of memory while it has fewer than
+#          5 samples of its own kind, of cores until its kind's are learned. Its cores fit when they
+#          are at most cores.limit less what the admitted entries, and those the walk admitted or
+#          held before it, hold, an admitted entry holding its own cores, else its kind's; with no
+#          run live and none admitted or held before it they always fit, so a run larger than the
+#          limit runs alone. Its memory fits within its room, the lower of the free room (the
+#          machine's available memory now, less reserve_gib, what the reserved items of stacks,
+#          gates and admissions are over their use, and what each admitted entry holds over its use)
+#          and the share room (the level's share of the newest reading's total, less the team's
+#          memory and swap outside its runs, those same claims, and what admitted entries hold). An
+#          admitted entry holds the larger of its estimate and its peak, a test run its peak once
+#          admitted 10 minutes, and never less than its use. An exclusive waiter is admitted only at
+#          its own asking: one that fits is held, its estimate and cores off what is free, and it
+#          stays waiting; while an admitted entry is exclusive, or an earlier exclusive one was
+#          admitted or held in the walk, the next is passed, taking no room. A waiter that does not
+#          fit is passed by those behind it, unless it has waited 120 seconds since asked and its
+#          memory fits the idle room, the room with no run live, where its cores always would: then
+#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores and
 #          admitted written in its entry; nothing is written to admitted.json. The pass writes
 #          capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with the
 #          reason of every waiting entry it did not admit, and an asking that is not exclusive and
@@ -452,14 +475,19 @@
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
+#            when its memory fits and its cores do not, "no room for <kind>: it needs <cores> cores,
+#            and <free> of <limit> are free for runs now: <overbook> x <base> cores, <held> held by
+#            <n> live run(s); room comes when a run ends", and where an exclusive waiter is held,
+#            "<held> held by <n> live run(s), <cores> set aside for <label> (<its kind>), which is
+#            next";
 #            "no room for <kind> yet: heavy runs go one at a time, and <label> is running or next";
 #            "no room for <kind>: the machine is under critical memory pressure, so no run starts;
 #            room comes when it eases";
 #            "no room for <kind>: the machine is under memory pressure (warn), so runs go one at a
 #            time, and <label> is running";
 #            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
-#            for <its estimate>", under warn without the part from ", which" on when the run
-#            ahead is the one that may start;
+#            for <its estimate>", or "for <its cores> cores" when only its cores are short, under
+#            warn without the part from ", which" on when the run ahead is the one that may start;
 #            "<kind> fits, and is admitted at its own asking", for an exclusive waiter held;
 #          and at level none "no room for <kind>: the team is at level none: nothing starts; room
 #          comes when Daniel raises the level" ("when the level rises" in auto mode).
@@ -580,6 +608,10 @@
 #   load_per_core    above 0, default 1.5: the load per core at which the cores are full
 #   quota_reserve    above 0 and at most 100, default 95: the week's usage, in percent, at or
 #                    over which admit refuses a session's launch; 100 turns the check off
+#   test_cores       above 0, default 1: a test run's seed cores, until learned
+#   heavy_cores      above 0, default 3: a heavy run's seed cores, until learned
+#   cores_overbook   above 0, default 2: status's cores limit is this times its base, the cores
+#                    runs can get; 1 makes it strict
 # A file that is not one JSON object, a key of the wrong kind and an unknown key are refused by
 # sample, load, status and costs, naming each (exit 1).
 #
@@ -1252,7 +1284,7 @@ level_problems() {
   # Two lines: the level's words, and its mode and level.
   if ! state=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program "$stacks_seen" '
     level_state($level[0]; $status + {cpu_load: $cpu}; $readings | split("\n") | stored_readings | .readings; $cpus)
-    | .says, "\(.mode) \(.level)"' -r --argjson cpus "$cpus" --argjson cpu "$cpu" 2>"$work/err"); then
+    | .says, "\(.mode) \(.level)"' -r --argjson cpu "$cpu" 2>"$work/err"); then
     problem FAIL "the level: $(grep -m1 . "$work/err" || echo "could not size the budget")" "fix what it names, then run team-doctor again"
     return 0
   fi
@@ -1494,29 +1526,30 @@ costs_inputs() {
 # One jq program over what status --json reads, after read_level_and_admitted:
 # status_program <read> <tail> [<jq option>...] runs <tail> with $costs (costs --json's object, the
 # registry read when <read> is true, as costs_inputs says) and $status (status --json's) bound, and
-# $level, $runs and $admitted (read_level_and_admitted's files, slurped) and $readings
-# (readings.jsonl's text) at hand, its output on stdout. Without the registry no stack project is
-# listed in $costs: status and check pass true only when a stored reading holds a running stack,
-# and an admission (admission_inputs) reads it then or for a stack, since what is reserved looks up
-# a stack's estimate only for a stack a reading holds and admit only its own kind's, so what they
-# say is the same.
+# $level, $runs and $admitted (read_level_and_admitted's files, slurped), $readings
+# (readings.jsonl's text) and $cpus (the machine's cores, 0 when uncountable) at hand, its output on
+# stdout. Without the registry no stack project is listed in $costs: status and check pass true only
+# when a stored reading holds a running stack, and an admission (admission_inputs) reads it then or
+# for a stack, since what is reserved looks up a stack's estimate only for a stack a reading holds
+# and admit only its own kind's, so what they say is the same.
 status_program() {
-  local read=$1 tail=$2 machine
+  local read=$1 tail=$2 machine cpus
   shift 2
   machine=$(machine_name 2>/dev/null) || machine=''
+  cpus=$(machine_cpus) || cpus=0
   costs_inputs "$read"
   jq -n -L "$TEAM_LIB" --argjson given "$GIVEN" --arg machine "$machine" --argjson registry "$registry" \
     --rawfile costs_lines <(cat "$STATE/costs.jsonl" 2>/dev/null || true) \
     --slurpfile live <(cat "$STATE/live.json" 2>/dev/null || echo null) \
     --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile runs "$work/runs.json" --slurpfile admitted "$work/admitted.json" \
-    --arg freed "${freed[*]}" "$@" "
+    --arg freed "${freed[*]}" --argjson cpus "$cpus" "$@" "
     include \"capacity\"; include \"stack\";
     capacity_costs_object({given: \$given, roles: \$ARGS.positional, registry: \$registry, limits: (\$live[0].limits // {}),
                            lines: (\$costs_lines | split(\"\\n\"))}) as \$costs
     | capacity_status_object({given: \$given, machine: \$machine, level: \$level[0], costs: \$costs.costs, runs: \$runs[0],
                               admitted: \$admitted[0], readings: (\$readings | split(\"\\n\")), now: now,
-                              freed: (\$freed | split(\" \") | map(select(. != \"\")))}) as \$status
+                              freed: (\$freed | split(\" \") | map(select(. != \"\"))), cpus: \$cpus}) as \$status
     | $tail" --args ${roles[@]+"${roles[@]}"}
 }
 
@@ -1665,10 +1698,11 @@ read_samples() {
 # whose read may build the team binary, read only for a stack or when a stored reading holds a
 # running one; with a session admission in admitted.json still within its 10 minutes, the launches
 # ($work/launches.json) and the session list ($work/sessions.json, null without one or when it
-# cannot be read); and the machine's name into the caller's machine. When the samples were last read
-# is read_samples's samples_read_at, which decide counts an admission's 10 minutes to. What another
-# admission writes, admitted.json, the run table and the last pass, the level and, for --entry, the
-# machine's memory and pressure are read under the lock.
+# cannot be read); and into the caller's machine and cpus the machine's name and cores (0 when
+# uncountable). When the samples were last read is read_samples's samples_read_at, which decide
+# counts an admission's 10 minutes to. What another admission writes, admitted.json, the run table
+# and the last pass, the level and, for --entry, the machine's memory and pressure are read under
+# the lock.
 admission_inputs() {
   local read=false sessions=null
   # The reading comes before the lock too: it takes sample.lock and then capacity.lock, to read the
@@ -1694,6 +1728,7 @@ admission_inputs() {
   fi
   printf '%s\n' "$sessions" >"$work/sessions.json"
   machine=$(machine_name 2>/dev/null) || machine=''
+  cpus=$(machine_cpus) || cpus=0
 }
 
 # One jq program under capacity.lock: it reads the level and admitted.json and judges by them, the
@@ -1713,7 +1748,7 @@ decide() {
     --slurpfile samples "$work/samples.json" --slurpfile costs_file "$work/costs.json" \
     --slurpfile launches "$work/launches.json" --slurpfile sessions "$work/sessions.json" \
     --argjson read_at "$list_read_at" --slurpfile runs "$work/runs.json" --arg freed "${freed[*]}" \
-    --argjson kept_at "$samples_read_at" "$@" '
+    --argjson kept_at "$samples_read_at" --argjson cpus "$cpus" "$@" '
     include "capacity"; include "stack";
     ($record | split("\n") | level_records) as $level
     | if $level.broken != [] then "\($me): \(level_broken_text($path; $level.broken))\n" | halt_error(1) else . end
@@ -1724,7 +1759,7 @@ decide() {
     | capacity_status_object({given: $given, machine: $machine, level: ($level | level_current), costs: $costs.costs,
                               runs: $runs[0], admitted: $admitted, samples: $samples[0], now: now,
                               kept_at: $kept_at,
-                              freed: (($freed | split(" ") | map(select(. != ""))) + $released.freed)}) as $status
+                              freed: (($freed | split(" ") | map(select(. != ""))) + $released.freed), cpus: $cpus}) as $status
     | '"$tail" || {
     # jq's 1 is the level refused, which it has said.
     (($? == 1)) || echo "${0##*/}: could not judge the admission" >&2
@@ -1736,7 +1771,7 @@ decide() {
 # the level and admitted.json, is read first (admission_inputs, and the load and the week here); one
 # jq program under capacity.lock then estimates, judges and admits.
 admit() {
-  local budget admitted entry note id new_ids='' cpu new=false machine
+  local budget admitted entry note id new_ids='' cpu new=false machine cpus
   if [[ -n $entry_id ]]; then
     admit_entry
     return
@@ -1812,7 +1847,7 @@ judge_admission() {
 # admission_inputs reads, and the table asked again, since another's pass may have answered
 # meanwhile. The pass itself is capacity_pass's (bin/lib/capacity.jq); this writes what it decided.
 admit_entry() {
-  local result says machine
+  local result says machine cpus
   read_settings
   hold_lock
   holding_privately "$ADMIT_FD" entry_answer
@@ -1854,21 +1889,22 @@ entry_answer() {
 # The pass for entry_id, under capacity.lock after entry_answer: it admits whom capacity_pass says
 # to and writes entry_id's answer into $work/answer. Its variables are admit_entry's.
 entry_pass() {
-  local avail pressure result says pass id bytes
+  local avail pressure result says pass id bytes cores
   read -r _ avail < <(memory_now) || exit 1
   read -r pressure _ < <(memory_pressure)
-  # The result, what to say, the pass to keep or null, then an "<id> <bytes>" line per admitted.
+  # The result, what to say, the pass to keep or null, then an "<id> <bytes> <cores>" line per
+  # admitted.
   # shellcheck disable=SC2016 # jq's variables
   decide '
     capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
                    pressure: $pressure, now: now})
-    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes)")' \
+    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes) \(.cores)")' \
     -r --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
   { IFS= read -r result && IFS= read -r says && IFS= read -r pass; } <"$work/decided"
-  while read -r id bytes; do
+  while read -r id bytes cores; do
     # shellcheck disable=SC2016 # jq's variables
-    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
-      --argjson bytes "$bytes" --arg now "$(runs_now)"
+    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores | .admitted = $now' \
+      --argjson bytes "$bytes" --argjson cores "$cores" --arg now "$(runs_now)"
   done < <(tail -n +4 "$work/decided")
   if [[ $pass != null ]]; then
     printf '%s\n' "$pass" >"$RUNS_DIR/pass.$$"
