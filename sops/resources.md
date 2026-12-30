@@ -222,7 +222,7 @@ With the login off the drop-in is the one above, and with it on but not usable `
 The gate's daemon takes the slice and the login only when it restarts: `install` restarts a running one outside the slice, or on another login than its drop-in names, with `no-mistakes daemon restart`, never `--force`, which refuses while a pipeline runs, and then says to run `install` again once no gate runs.
 
 Docker's containers are not in the slice: rootful Docker keeps them in its own cgroups (its driver is `systemd`, cgroup v2), so a stack's memory is held by its own `mem_limit`s.
-The coordinator is never in it: it sits in the lead slice with the assistant and `teamd` ("The lead slice" below), and Daniel's own sessions are in neither.
+The coordinator is never in it: it sits in the lead slice with the assistant and `teamd` ("The lead slice" below), and Daniel's own sessions are in neither slice, unless a claude daemon that `teamd` started runs them ("The lead slice" below).
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
 The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
 
@@ -234,8 +234,10 @@ On macOS nothing does this ("On macOS" above).
 - **CPU.** The slice has `CPUWeight=1000` where every other has the default 100.
   A weight counts only while programs want more CPU than there is: then the lead slice gets ten parts for the workers' one, and while the leads are idle it takes nothing from the workers.
 - **Memory.** The slice has `MemoryLow` of `lead_memory_gib`, 2 GiB by default: on 2026-12-26 the coordinator used 0.4 GiB, the assistant 0.3 and `teamd` 0.2, and the rest is for the commands they start.
+  A command one of them starts stays in the slice, at its weight and under no CPU quota, a build of `teamd` or `team` (`teamd_build`) too, but for a run that `team-heavy` puts in `agent-team.slice`, as it does the check commands of `team-merge` and `team-checks`, and for a compile that goes through the team's compile server ("The compile server" below).
   The kernel takes memory under `MemoryLow` last, after all it can take elsewhere.
   It is not `MemoryMin`, under which the kernel would kill another program before it took that memory.
+  What the three do not use of it goes to the workers: with `memory_recursiveprot` the kernel shares the protection of `agent.slice` that no child claims among its children by their use, so at 0.9 GiB for the three, up to about 1.1 GiB of the workers' memory is protected against Daniel's own programs too.
 - **Every slice above.** Protection counts only as far as every slice above has it: `agent.slice`, which `install` gives the same `MemoryLow`, then `user@<uid>.service`, `user-<uid>.slice` and `user.slice`, which belong to root ("The root step" below).
   Without the root step the CPU part works and the memory part does nothing.
 
@@ -247,6 +249,10 @@ It does nothing for them until `install` has written the slice.
 Linux moves no memory already allocated, so what a session held before it was placed is not protected; its CPU weight counts at once.
 A session that grew before it was placed gets its protection by being started again with its launcher.
 
+Where the heartbeat starts the coordinator while no claude daemon runs, as after a reboot of a headless host, the daemon is born in `teamd`'s service, in the lead slice, and stays there.
+It, its spare sessions and any session of Daniel's that it starts then run at the leads' weight, and what a worker's session held before `place` moved it out stays counted in the slice, against `lead_memory_gib`.
+`team-capacity check` does not show this; `systemctl --user status agent-team-teamd.service` lists what the service holds.
+
 The lead slice changes nothing in a reading: the coordinator and the assistant, started in the team home, count among the team's processes, as before, so no budget changes for them, and their kill priority is not raised.
 
 ### The root step
@@ -256,9 +262,9 @@ Only Daniel runs these commands, from an account with `sudo`; `team` is the team
 
 ```sh
 uid=$(id -u team)   # `id -u` when the team runs in your own account
-sudo mkdir -p /etc/systemd/system/user.slice.d "/etc/systemd/system/user-$uid.slice.d" "/etc/systemd/system/user@$uid.service.d"
-printf '[Slice]\nMemoryLow=2G\n' | sudo tee /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-$uid.slice.d/agent-team-lead.conf"
-printf '[Service]\nMemoryLow=2G\n' | sudo tee "/etc/systemd/system/user@$uid.service.d/agent-team-lead.conf"
+sudo mkdir -p /etc/systemd/system/user.slice.d "/etc/systemd/system/user-${uid:?}.slice.d" "/etc/systemd/system/user@${uid:?}.service.d"
+printf '[Slice]\nMemoryLow=2G\n' | sudo tee /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-${uid:?}.slice.d/agent-team-lead.conf"
+printf '[Service]\nMemoryLow=2G\n' | sudo tee "/etc/systemd/system/user@${uid:?}.service.d/agent-team-lead.conf"
 sudo systemctl daemon-reload
 ```
 
@@ -267,8 +273,8 @@ To check it, run `~/agent-team/bin/team-capacity check` in the team's account: i
 To undo it, remove the three files and reload:
 
 ```sh
-uid=$(id -u team)
-sudo rm /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-$uid.slice.d/agent-team-lead.conf" "/etc/systemd/system/user@$uid.service.d/agent-team-lead.conf"
+uid=$(id -u team)   # `id -u` when the team runs in your own account
+sudo rm /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-${uid:?}.slice.d/agent-team-lead.conf" "/etc/systemd/system/user@${uid:?}.service.d/agent-team-lead.conf"
 sudo systemctl daemon-reload
 ```
 
@@ -276,7 +282,8 @@ sudo systemctl daemon-reload
 
 The tests show that the settings are made and checked; only this drill shows their effect, in at most two minutes.
 Daniel or the coordinator runs it in bash in the team's account, after `install`, the root step and a new start of the coordinator and the assistant, with no program of Daniel's own busy.
-The workers' quota must be at least half the cores, or the two times below tell nothing: `systemctl --user show -p CPUQuotaPerSecUSec agent-team.slice` prints it in seconds of CPU a second, so `8s` is eight cores.
+The two times below tell something only where the workers' quota is at least half the cores: under that, the quota alone leaves the lead slice most of the cores, so the drill shows nothing about CPU there and only its memory lines count.
+`systemctl --user show -p CPUQuotaPerSecUSec agent-team.slice` prints the quota in seconds of CPU a second, so `8s` is eight cores.
 
 The job is one process a core, each with a fixed count to reach, so the two slices must compete.
 It is timed in the lead slice alone, then beside a load that fills the workers' slice:
@@ -307,7 +314,7 @@ done
 
 What to expect:
 
-- The second time is at most about 1.3 times the first, since at ten to one the job keeps ten elevenths of the cores.
+- Where the quota is at least half the cores, the second time is at most about 1.3 times the first, since at ten to one the job keeps ten elevenths of the cores.
   A second time near twice the first is what equal weights give, and opens a fix.
 - There is a line for the coordinator's scope and one for the assistant's, each holding at least half of what its processes have, and `check` has no line about either session.
   A scope that holds less was placed late: start that session again with its launcher.

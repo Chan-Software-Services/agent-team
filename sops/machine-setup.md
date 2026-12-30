@@ -197,7 +197,7 @@ In this order, once the team runs on the machine (stage 9):
 2. On Linux, `~/agent-team/bin/team-capacity install`, on Daniel's yes (`sops/resources.md`, "The team's slice" and "The lead slice").
 3. On Linux, Daniel runs the root step (`sops/resources.md`, "The root step"): without it no memory of the coordinator, the assistant or `teamd` is protected.
 4. On Linux, `teamd` is restarted (`~/agent-team/target/release/teamd service restart`), and the coordinator and the assistant are started again, since memory a session had before it was placed is not protected: at a terminal in the team's account, `~/agent-team/bin/claude-coordinator --stop` and then `~/agent-team/bin/claude-coordinator`; for an assistant that runs, `claude stop <id>`, with its id from `claude agents`, and then `~/agent-team/bin/claude-assistant`.
-5. On Linux, `~/agent-team/bin/team-capacity check` has no line about the lead slice, and the drill (`sops/resources.md`, "The drill") shows the effect.
+5. On Linux, `~/agent-team/bin/team-capacity check` has no line about the lead slice, and the drill (`sops/resources.md`, "The drill") shows the effect; where the workers' quota is under half the cores, it shows nothing about CPU and only its memory lines count.
 
 ### A host that held the team before
 
