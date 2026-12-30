@@ -10,4 +10,5 @@ pub mod report_tool;
 pub mod schema;
 pub mod staging;
 pub mod verbs;
+mod wait;
 pub mod wire;
