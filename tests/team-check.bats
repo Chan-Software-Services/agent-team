@@ -5,7 +5,8 @@
 # test's own. The first case is the one that matters most: the code's own tree holds the registry
 # with no problem, so a rule moved or a citation mistyped fails here. The other problems and the
 # symbol forms are the Rust tests' (crates/team-model/tests/, crates/team-cli/tests/check.rs and
-# crates/team-cli/src/check/tests.rs).
+# crates/team-cli/src/check/tests.rs). team guide reads a checkout and no team home too, so the
+# launcher's part of it is held here (the rest is crates/team-cli/tests/guide.rs's).
 
 load helpers/common
 
@@ -39,6 +40,15 @@ tree() {
   assert_equal "$status" 0
   assert_contains "$output" "registry.home-exists: "
   grep -qF '#   team check [--root <dir>] [--rule <id> | --write]' "$REPO_ROOT/bin/team"
+}
+
+@test "team guide needs no team home, and the launcher's header lists both forms" {
+  tree 'docs/a.md=Intro'
+  run_bin --separate-stderr team guide check 2026-01-01 --root "$BATS_TEST_TMPDIR/tree"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "team guide: $BATS_TEST_TMPDIR/tree/docs/guide/2026-01-01/ holds no edition"
+  grep -qF '#   team guide check <date> [--root <dir>] [--write]' "$REPO_ROOT/bin/team"
+  grep -qF '#   team guide new <date> --at <sha> [--root <dir>]' "$REPO_ROOT/bin/team"
 }
 
 @test "team check names a citation of no rule in a checkout by its file and line" {
