@@ -46,6 +46,28 @@ week() {
   jq -c ".week | $1" <<<"$output"
 }
 
+# utc <epoch>: <epoch> as a reading's time is written.
+utc() {
+  date -u -d "@$1" +%FT%TZ
+}
+
+# forecast_is <JSON>: status --json's forecast, on one compact line, with nothing on stderr.
+forecast_is() {
+  run_bin -0 --separate-stderr team-quota status --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c 'if has("forecast") then .forecast else "no key" end' <<<"$output")" "$1"
+}
+
+# week_from <used a day before> <used now> <hours to the reset>: day files holding those two
+# readings of one week, and no other.
+week_from() {
+  local now resets
+  now=$(date +%s) resets=$(utc $(($(date +%s) + $3 * 3600)))
+  rm -rf "${TEAM_HOME:?}/usage"
+  day_reading vps $((now - 60 - 86400)) "$1" "$resets"
+  day_reading vps $((now - 60)) "$2" "$resets"
+}
+
 # day_file <machine> <at>: the path of <machine>'s day file of the time <at>, the file team-quota
 # line appends a reading taken then to, its directory made.
 day_file() {
@@ -817,7 +839,7 @@ resets $fable UTC"
   run_bin -0 team-quota status
   assert_equal "$output" "no quota reading yet: no session has shown a status line since team-quota was set up"
   run_bin -0 team-quota status --json
-  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null,"usage_reading":null}'
+  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"forecast":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null,"usage_reading":null}'
 }
 
 @test "status gives the newest reading across machines' day files and the state file" {
@@ -1003,9 +1025,143 @@ resets $fable UTC"
   assert_equal "${#lines[@]}" 3
 }
 
-@test "status opens each day file at most once, and an older one only while a question that may look at it has no answer" {
+@test "status forecasts when a week that runs out before its reset reaches quota_reserve" {
+  local read_at resets
+  read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
+  # 40 points in a day, so the 45 left before the 95 of capacity.jq's quota_reserve last 27 hours.
+  day_reading vps $((read_at - 86400)) 10 "$resets"
+  day_reading vps "$read_at" 50 "$resets"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+
+  # A reserve of this machine's own: the 40 left before 90 last a day.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"quota_reserve": 90}' >"$HOME/.config/agent-team/capacity.json"
+  forecast_is "{\"at\":\"$(utc $((read_at + 86400)))\"}"
+}
+
+@test "status forecasts from the week's start while that is less than a day ago" {
+  local now read_at resets
+  # The week began 12 hours ago, so 30 points are those of the 43140 seconds up to the reading, and
+  # the 65 left last 93470.
+  now=$(date +%s)
+  read_at=$((now - 60)) resets=$(utc $((now + 156 * 3600)))
+  day_reading vps "$read_at" 30 "$resets"
+  forecast_is "{\"at\":\"$(utc $((read_at + 93470)))\"}"
+}
+
+@test "status gives no forecast for a week that lasts, a stale reading, a week just reset or too little to go on" {
+  # 10 points a day with 80 left and 5 days to the reset.
+  week_from 10 20 120
+  forecast_is null
+  # No rise, though the use is high.
+  week_from 50 50 120
+  forecast_is null
+  # The stop is reached already.
+  week_from 10 96 120
+  forecast_is null
+
+  # A week that would run out, by a reading 90 minutes old.
+  local now resets
+  now=$(date +%s) resets=$(from_now 120)
+  rm -rf "${TEAM_HOME:?}/usage"
+  day_reading vps $((now - 5400 - 86400)) 10 "$resets"
+  day_reading vps $((now - 5400)) 50 "$resets"
+  forecast_is null
+
+  # The reading's week has reset since.
+  rm -rf "${TEAM_HOME:?}/usage"
+  day_reading vps $((now - 1800 - 86400)) 10 "$(utc $((now - 600)))"
+  day_reading vps $((now - 1800)) 90 "$(utc $((now - 600)))"
+  forecast_is null
+
+  # A week that has just begun, unused, after one that ended high.
+  rm -rf "${TEAM_HOME:?}/usage"
+  day_reading vps $((now - 7200)) 90 "$(utc $((now - 3600)))"
+  day_reading vps $((now - 60)) 0 "$(utc $((now - 3600 + 7 * 86400)))"
+  forecast_is null
+
+  # No reading of the running week from a day ago: the older one is the week before's.
+  rm -rf "${TEAM_HOME:?}/usage"
+  day_reading vps $((now - 30 * 3600)) 5 "$(utc $((now - 29 * 3600)))"
+  day_reading vps $((now - 60)) 50 "$(utc $((now + 120 * 3600)))"
+  forecast_is null
+
+  # Settings it cannot read, or with no reserve to reach, over a week that would run out.
+  week_from 10 50 120
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"quota_reserve": 100}' >"$HOME/.config/agent-team/capacity.json"
+  forecast_is null
+  echo '{"quota_reserve": ' >"$HOME/.config/agent-team/capacity.json"
+  forecast_is null
+}
+
+@test "status takes each hour's highest use for the forecast, so an idle session's old reading lowers none" {
+  local read_at hour resets
+  read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
+  # The start of the hour that holds the time a day before the reading.
+  hour=$(((read_at - 86400) / 3600 * 3600))
+  # In that hour an idle session repeats 10 after a reading of 30, and at the end one repeats 20
+  # after a reading of 50.
+  day_reading vps "$hour" 30 "$resets"
+  day_reading vps $((hour + 1)) 10 "$resets"
+  day_reading vps $((read_at - 1)) 50 "$resets"
+  day_reading vps "$read_at" 20 "$resets"
+  # 20 points since that hour, so the 45 left last 9/4 of that time.
+  forecast_is "{\"at\":\"$(utc $((read_at + (read_at - hour) * 9 / 4)))\"}"
+}
+
+@test "status reads two machines' day files together for the forecast, past a line it cannot read" {
+  local read_at resets
+  read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
+  # The two readers of a week give its reset a second apart.
+  day_reading vps $((read_at - 86400)) 10 "$(utc $(($(date -d "$resets" +%s) + 1)))"
+  echo '{"at": 5}' >>"$(day_file vps "$(utc $((read_at - 86400)))")"
+  echo 'not a reading' >>"$(day_file vps "$(utc $((read_at - 86400)))")"
+  day_reading home-pc "$read_at" 50 "$resets"
+  printf '{"at": ' >>"$(day_file home-pc "$(utc "$read_at")")"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+}
+
+@test "status forecasts from the good readings alone past one whose time cannot be parsed" {
+  local read_at resets
+  read_at=$(($(date +%s) - 60)) resets=$(from_now 120)
+  week_of_two() {
+    rm -rf "${TEAM_HOME:?}/usage"
+    day_reading vps $((read_at - 86400)) 10 "$resets"
+    day_reading vps "$read_at" 50 "$resets"
+  }
+  # A reading 3 hours old whose reset is in month 13.
+  week_of_two
+  day_reading vps $((read_at - 10800)) 20 "${resets:0:4}-13${resets:7}"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+
+  # A reading of the hour a day before, of a higher use, taken at minute 61.
+  week_of_two
+  local at
+  at=$(utc $((read_at - 86400)))
+  jq -cn --arg at "${at:0:14}61${at:16}" --arg reset "$resets" \
+    '{at: $at, machine: "vps", windows: {seven_day: {used: 11, resets_at: $reset}}, models: []}' \
+    >>"$(day_file vps "$at")"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+}
+
+@test "status reads each day file's lines as its own, past an older one that ends mid-line" {
+  local read_at today resets
+  # A minute old, or less just after midnight UTC, so that it is in today's file.
+  read_at=$(($(date +%s) - 60)) today=$(($(date +%s) / 86400 * 86400))
+  ((read_at >= today)) || read_at=$today
+  resets=$(from_now 120)
+  day_reading vps $((read_at - 86400)) 10 "$resets"
+  printf '{"at": "' >>"$(day_file vps "$(utc $((read_at - 86400)))")"
+  day_reading vps "$read_at" 50 "$resets"
+  forecast_is "{\"at\":\"$(utc $((read_at + 97200)))\"}"
+  assert_equal "$(week .at)" "\"$(utc "$read_at")\""
+}
+
+@test "status opens each day file at most once, and one older than the forecast's hours only while a question that may look at it has no answer" {
   local machine day at=()
-  for day in 0 1 2 3; do at[day]=$(ago $((day * 1440))); done
+  # The first two are of the forecast's hours at any time of day, and the last two of them never.
+  for day in 0 1 2 3; do at[day]=$(ago $(((day < 2 ? day : day + 1) * 1440))); done
   # Each day file starts with a line that is no reading and names it, so the jq below, which copies
   # what each run was given, shows how often each file was read.
   for machine in home-pc laptop vps; do
@@ -1017,7 +1173,7 @@ resets $fable UTC"
   five_hour_reading home-pc "${at[1]}" 11
   reading home-pc "${at[2]}" 12
   reading home-pc "${at[3]}" 13
-  # laptop's newest answers every question.
+  # laptop's newest answers every question, and the one before is read with it, for the forecast.
   for day in 0 1 2 3; do usage_reading laptop "${at[day]}"; done
   # vps's newest holds no usage reading, and nor does the next, the last that may be asked for one.
   for day in 0 1 2; do reading vps "${at[day]}" 2; done
@@ -1037,6 +1193,7 @@ EOF
 marker home-pc 1
 marker home-pc 2
 marker laptop 0
+marker laptop 1
 marker vps 0
 marker vps 1"
 }
@@ -1075,6 +1232,20 @@ marker vps 1"
   # In the second day file it is found.
   cp "$third" "$second"
   status_says "vps $line_at" "laptop $at" "usage 77 $at"
+  # The forecast has more than two of a machine's day files read together, and still the model and
+  # usage readings are of its two newest, the newer of them first. A file dated tomorrow makes three
+  # read together at any time of day.
+  local now_at today yesterday older_at newer_at
+  now_at=$(ago 0) older_at=$(ago 40) newer_at=$(ago 35)
+  today=$(day_file laptop "$now_at") yesterday=$(day_file laptop "$(ago 1440)")
+  rm -r "${TEAM_HOME:?}/usage"
+  echo 'not json' >"$(day_file laptop "$(ago -1440)")"
+  usage_reading laptop "$older_at" 96 "$today"
+  usage_reading laptop "$newer_at" 50 "$yesterday"
+  status_says "laptop $older_at" "laptop $older_at" "usage 77 $older_at"
+  rm "$today"
+  reading laptop "$now_at" 61
+  status_says "laptop $now_at" null "line 61 $now_at"
 }
 
 @test "status looks past a usage reading with no week for a week in an older day file" {
