@@ -22,10 +22,10 @@ removed. Rust is read with each comment, string and character literal left out, 
 declares or marks anything: a test is a function under an attribute whose path ends in the segment
 test (#[test], #[tokio::test(...)], not #[cfg(test)]), named by the fn that follows it, on its
 line or after further attributes, comments and blank lines. No macro is expanded, so a test whose
-name a macro fills in ($name) is not seen, nor are the tests that a dropped use of a macro wrote;
-neither is one under an attribute whose path ends otherwise (#[rstest]) or one that a #[cfg(..)]
-added keeps from running. In the other languages a test is declared by a line matching, by
-language:
+name a macro fills in ($name) is not seen, nor are the tests that a dropped use of a macro wrote
+without spelling them out in the use; neither is one under an attribute whose path ends otherwise
+(#[rstest]) or one that a #[cfg(..)] added keeps from running. In the other languages a test is
+declared by a line matching, by language:
   bats        ^\s*@test\s+(["'])(.+)\1, the name the quoted text;
   JavaScript  ^\s*(it|test)(\.(only|skip|todo|concurrent|each\(.*?\)))?\s*\(\s*(["'`])(.+?)\4,
               the name the quoted text;
