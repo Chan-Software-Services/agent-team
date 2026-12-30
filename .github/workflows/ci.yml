@@ -12,11 +12,13 @@
 # (tests/run shellcheck --changed), both from the base tests/ci-base names. On a trial commit, on a
 # pull request to main and by hand with the whole input there is no base, and both check everything,
 # so what the picking leaves out still stops at the merge queue. Every job starts on every event:
-# the picking is in its steps, never in an if: of the job, and no input narrows a run.
-# shard-plan makes the shards' list once, prints it and hands it on in the timings artifact, and
-# the shards share the listed files as they do the whole suite. On a trial commit it makes the list
-# --changed would give from the queue's base instead, by which tests/run names, as a warning, each
-# failed bats file that list lacks (TESTS_CHANGED_FILES): what a pull request's run left out.
+# the picking is in its steps, never in an if: of the job, and no input narrows what the shards or
+# shellcheck check.
+# With a base, shard-plan makes the shards' list once, prints it and hands it on in the timings
+# artifact, and the shards share the listed files as they do the whole suite. On a trial commit it
+# makes the list --changed would give from the queue's base instead, by which tests/run names, as a
+# warning, each failed bats file that list lacks (TESTS_CHANGED_FILES): what a pull request's run
+# left out.
 # shard-plan builds the Rust binaries the scripts run once per run (cargo build --release --locked
 # --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
 # the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
@@ -127,12 +129,12 @@ jobs:
           base=$(tests/ci-base)
           tests/run shellcheck ${base:+--changed "$base"}
 
-  # The base the run reads its changes from and the bats files they reach, which are all the shards
-  # run (tests/run bats --changed --list), or no base, and then the shards run every file. The lists
-  # travel to the shards in the timings artifact, so a rerun shard runs by the list its run's others
-  # did. Then the timings the shards split by: each bats file's seconds in the merge queue's latest
-  # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the
-  # count of shards that keeps each within its budget by them (tests/shards plan), and, for
+  # The run's base (tests/ci-base) and, when it has one, the list of the bats files the change
+  # reaches (tests/run bats --changed --list): the shards run those, or every file with no base. The
+  # lists travel to the shards in the timings artifact, so a rerun shard runs by the list its run's
+  # others did. Then the timings the shards split by: each bats file's seconds in the merge queue's
+  # latest successful CI run, else the committed tests/timings.tsv, with one warning naming why; and
+  # the count of shards that keeps each within its budget by them (tests/shards plan), and, for
   # future-clock, the base it runs the files touched since and the count of shards those files need
   # (plan --files). Then the teamd, team and door-discord that the shards and future-clock run
   # (TEAM_TEAMD, TEAM_CLI, TEAM_DOOR_DISCORD), built once on the pinned toolchain. Its limit leaves
@@ -251,9 +253,10 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The bats suite in shard-plan's shards (tests/run bats --shard), each on a runner of its own,
-  # all split by shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place
-  # for tests/repo.bats to check.
+  # The bats files shard-plan listed, or every one when the run has no base, in its shards
+  # (tests/run bats --shard, with --files for a list), each on a runner of its own, all split by
+  # shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place for
+  # tests/repo.bats to check.
   test-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 50

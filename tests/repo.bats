@@ -3150,6 +3150,12 @@ YAML
   if sed '1,/^jobs:$/d' "$ci" | grep -nE '^    name:'; then echo "a job's name replaces its id as its check's" >&2; return 1; fi
 }
 
+# One job of ci.yml, its comments left out: ci_job <id>
+ci_job() {
+  sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" |
+    sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#'
+}
+
 # The jobs some job of the workflow <ci> needs, one per line, sorted: ci_needed <ci>
 ci_needed() {
   sed -n '/^jobs:$/,$s/^    needs: //p' "$1" | tr -d '[]' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort -u
@@ -3160,20 +3166,18 @@ ci_needed() {
 # failed plan or build, which skips the shards, fails it.
 @test "each shard job is needed by the job its name begins with, beside future-clock and shard-plan, which always runs and passes only on their success" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id shards
-  # Each job's block, from its "  <id>:" line to the next job's.
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   shards=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\)-shards:$/\1/p' "$ci")
   assert_equal "$shards" test
   for id in $shards; do
-    job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '          tests/run bats --shard "$SHARD/$SHARDS" ${PICK_BASE:+--files "$RUNNER_TEMP/timings/selected.txt"}' || { echo "$id-shards runs no shard" >&2; return 1; }
-    job_block "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
-    job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
-    job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
-    job_block "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
-    job_block "$id" | grep -qxF "          PLAN_RESULT: \${{ needs.shard-plan.result }}" || { echo "$id reads no result of shard-plan" >&2; return 1; }
-    job_block "$id" | grep -qxF "        run: '[[ \$PLAN_RESULT == success && \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
+    ci_job "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
+    ci_job "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
+    ci_job "$id-shards" | grep -qxF '          tests/run bats --shard "$SHARD/$SHARDS" ${PICK_BASE:+--files "$RUNNER_TEMP/timings/selected.txt"}' || { echo "$id-shards runs no shard" >&2; return 1; }
+    ci_job "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
+    ci_job "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          PLAN_RESULT: \${{ needs.shard-plan.result }}" || { echo "$id reads no result of shard-plan" >&2; return 1; }
+    ci_job "$id" | grep -qxF "        run: '[[ \$PLAN_RESULT == success && \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
   done
 }
 
@@ -3187,11 +3191,10 @@ ci_needed() {
 # shards' time limit.
 @test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard shard-plan plans for them, and test waits for it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block plan
-  job_block() { sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
-  block=$(job_block future-clock)
-  plan=$(job_block shard-plan)
+  block=$(ci_job future-clock)
+  plan=$(ci_job shard-plan)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
-  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
+  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(ci_job test-shards | grep -x '    timeout-minutes: .*')"
   grep -qxF '    needs: shard-plan' <<<"$block"
   grep -qxF '      fail-fast: false' <<<"$block"
   grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}'
@@ -3235,8 +3238,8 @@ ci_needed() {
   grep -qxF '          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -' <<<"$block"
   grep -qxF '          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -' <<<"$block"
   if grep -n 'jq-linux-amd64' <<<"$block"; then echo "future-clock installs the static jq binary" >&2; return 1; fi
-  # The input is optional and empty by default. The dispatch's one other widens a run to every
-  # check, off by default, so no input narrows one.
+  # clock-base is optional and empty by default. The dispatch's one other input, whole, widens a run
+  # to every check and is off by default.
   assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      ([a-z_-]+|  type|  required|  default):')" \
     $'      clock-base:\n        required: false\n        default: ""\n      whole:\n        type: boolean\n        required: false\n        default: false'
 }
@@ -3249,9 +3252,8 @@ ci_needed() {
 # repository's git config.
 @test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run that landed, and only shard-plan's step that reads them is given a token for the Actions API" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards step
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
-  plan=$(job_block shard-plan | grep -v '^ *#')
-  shards=$(job_block test-shards | grep -v '^ *#')
+  plan=$(ci_job shard-plan)
+  shards=$(ci_job test-shards)
   # The workflow's token reads the contents alone; shard-plan's reads the Actions runs too.
   assert_equal "$(sed -n '/^permissions:$/,/^[^ ]/p' "$ci" | sed '$d')" $'permissions:\n  contents: read'
   assert_equal "$(sed -n '/^    permissions:$/,/^    [^ ]/p' <<<"$plan" | sed '$d' | sed 's/ *#.*//')" $'    permissions:\n      contents: read\n      actions: read'
@@ -3299,17 +3301,11 @@ ci_needed() {
   ids=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
   for id in $ids; do
     [[ $id != shard-plan ]] || continue
-    if job_block "$id" | grep -v '^ *#' | grep -niE 'permissions:|actions:|token|secrets|tojson|\bgh (run|api|workflow)\b'; then
+    if ci_job "$id" | grep -niE 'permissions:|actions:|token|secrets|tojson|\bgh (run|api|workflow)\b'; then
       echo "$id reads the Actions API or takes a permission" >&2
       return 1
     fi
   done
-}
-
-# One job of ci.yml, its comments left out: ci_job <id>
-ci_job() {
-  sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" |
-    sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#'
 }
 
 # One named step of a job of ci.yml: ci_step <job> <name>
@@ -3464,9 +3460,8 @@ CASES
 # before they run bats, so tests/helpers/common.bash builds nothing in them.
 @test "shard-plan ends by building teamd, team and door-discord once for the shards and future-clock, which run them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job runs
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   # The steps after the timings' upload, the last of the plan's own.
-  block=$(job_block shard-plan | sed '1,/^          retention-days: 30$/d')
+  block=$(ci_job shard-plan | sed '1,/^          retention-days: 30$/d')
   grep -qxF '          rustup toolchain install' <<<"$block"
   grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
@@ -3478,7 +3473,7 @@ CASES
   # Every job that runs tests/run bats needs it, puts its binaries in the checkout's
   # target/release/, where teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
-    job=$(job_block "$id")
+    job=$(ci_job "$id")
     # A job that only lists the files it would run (--list) runs none.
     runs=$(grep -v -e '--list' <<<"$job" || true)
     grep -q 'tests/run bats' <<<"$runs" || continue
@@ -4290,16 +4285,15 @@ CASES
 # file limit, so tests/run names the hung file before the job dies.
 @test "every CI job sets a whole-number timeout-minutes, above tests/run's file limit wherever it runs bats" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml file_limit id ids limits runs
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   file_limit=$(sed -n 's/.*file_minutes=\${TESTS_FILE_MINUTES:-\([0-9]*\)}.*/\1/p' "$REPO_ROOT/tests/run")
   [[ $file_limit =~ ^[1-9][0-9]*$ ]] || { echo "tests/run names no default file limit" >&2; return 1; }
   ids=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
   [[ -n $ids ]]
   for id in $ids; do
-    limits=$(job_block "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
+    limits=$(ci_job "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
     [[ $limits =~ ^[1-9][0-9]*$ ]] || { echo "$id sets no one whole-number timeout-minutes: '$limits'" >&2; return 1; }
     # A job that only lists the files it would run (--list) runs none.
-    runs=$(job_block "$id" | grep -v -e '^ *#' -e '--list' || true)
+    runs=$(ci_job "$id" | grep -v -e '--list' || true)
     if grep -q 'tests/run bats' <<<"$runs"; then
       ((limits > file_limit)) || { echo "$id runs bats with a $limits-minute limit, not above tests/run's $file_limit" >&2; return 1; }
     fi
