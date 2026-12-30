@@ -104,6 +104,9 @@ reasons! {
                 checkout.display()
             )
         };
+        ServiceRefused(String) as (why) => "service_refused", Refused, |formatter| {
+            formatter.write_str(why)
+        };
         UptimeUnread(String) as (why) => "uptime_unread", Refused, |formatter| {
             write!(formatter, "the production checks cannot be read: {why}")
         };

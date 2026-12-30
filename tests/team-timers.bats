@@ -1283,6 +1283,53 @@ failed: timed out after 1 s"
   grep -q '^QUEUE_TIMEOUT=${TEAM_TIMERS_QUEUE_SECONDS:-60}$' "$REPO_ROOT/bin/team-timers"
 }
 
+# The services step's lines of a run's output, without their times.
+services_lines() {
+  grep -E '^[^ ]+ services: ' <<<"$1" | cut -d' ' -f3- || true
+}
+
+@test "the services step passes with teamd and door-discord current, and fails its step alone, with why, for one not installed, stopped, outdated or a status it cannot read" {
+  export SERVICES_STATUS_REAL=1
+  local record=$HOME/.local/state/agent-team/health.json
+  run_bin -0 team-timers run
+  assert_equal "$(services_lines "$output")" "failed: teamd is not installed; door-discord is not installed"
+  assert_contains "$(problems)" "services: failed: teamd is not installed; door-discord is not installed"
+  assert_equal "$(jq -r .steps.services.reason "$record")" "teamd is not installed; door-discord is not installed"
+
+  run_bin -0 team-timers enable
+  run_bin -0 team-timers run
+  assert_equal "$(services_lines "$output")" ""
+  assert_equal "$(jq -c .steps.services "$record")" null
+
+  systemctl --user stop agent-team-door-discord.service
+  sed -i 's/ serve$/ serve --old/' "$units/agent-team-teamd.service"
+  run_bin -0 team-timers run
+  assert_equal "$(services_lines "$output")" "failed: teamd is not current; door-discord is not active"
+  systemctl --user start agent-team-door-discord.service
+  run_bin -0 team-timers enable
+
+  sed -i 's/ serve$/ serve --old/' "$units/agent-team-door-discord.service"
+  run_bin -0 team-timers run
+  assert_equal "$(services_lines "$output")" "failed: door-discord is not current"
+  run_bin -0 team-timers enable
+
+  # A status that does not come back is stopped at the step's time limit, and the run goes on.
+  stub_command teamd
+  stub_script teamd <<SH
+[[ "\$*" != "service status --json" ]] || command -p sleep 3000
+exec '$TEAM_TEAMD' "\$@"
+SH
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/stubs/teamd TEAM_TIMERS_SERVICES_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 \
+    run_bin -0 team-timers run
+  assert_equal "$(services_lines "$output")" "failed: the service status timed out after 1 s"
+  grep -q '^SERVICES_TIMEOUT=${TEAM_TIMERS_SERVICES_SECONDS:-20}$' "$REPO_ROOT/bin/team-timers"
+
+  # A service manager that does not answer: the status's last line on stderr is the reason.
+  : >"$HOME/.fake-systemd/down"
+  run_bin team-timers run
+  assert_contains "$(services_lines "$output")" "Failed to connect to user scope bus"
+}
+
 # The lines of the digest step in <output>, each without its time and step.
 digest_lines() {
   grep -E '^[^ ]+ digest: ' <<<"$1" | cut -d' ' -f3- || true

@@ -2345,6 +2345,7 @@
             "service_command_failed",
             "service_not_installed",
             "service_notify_failed",
+            "service_refused",
             "service_still_active",
             "session_list_from_stdin_not_array",
             "session_list_from_stdin_not_json",

@@ -170,6 +170,29 @@ http_origin() {
   jq -e '.ok' <<<"$view"
 }
 
+@test "services failing two runs in a row are a health finding for the sweep, not at the first run, and no alert at any count" {
+  export SERVICES_STATUS_REAL=1
+  run_bin -0 team-timers run
+  view
+  local since reason="teamd is not installed; door-discord is not installed"
+  since=$(jq -r .since <<<"$(problem_of step-services)")
+  jq -e --arg since "$since" --arg reason "$reason" '. == {key: "step-services", since: $since,
+    text: "services failing since \($since) (1 run): \($reason)", alerting: false, sweep: null}' <<<"$(problem_of step-services)"
+
+  run_bin -0 team-timers run
+  view
+  jq -e --arg since "$since" '.since == $since and .alerting and .sweep == "health" and (.text | contains("(2 runs)"))' \
+    <<<"$(problem_of step-services)"
+  run_bin -1 team-sweep --json
+  jq -e 'any(.[]; .kind == "health" and (.text | contains("services failing since")))' <<<"$output"
+
+  date_record '.steps.services.runs = 20'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of step-services)"
+  assert_equal "$(open_alert step-services)" null
+}
+
 @test "team inbox --post carries the view's line after the resources line: ok after a good run, the failing checkpoint after two failed runs" {
   discord_stub
   run_bin -0 team-timers run

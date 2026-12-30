@@ -395,6 +395,18 @@ fn ensure_unit(
     Ok((Ensured::Current, None))
 }
 
+pub fn require_installed(platform: &dyn Platform) -> Result<(), Error> {
+    for unit in [Unit::Teamd, Unit::DoorDiscord] {
+        if !platform.service_status(unit.name())?.installed {
+            return Err(Error::from(TeamdReason::ServiceRefused(format!(
+                "{} is not installed, and an install is Daniel's to allow",
+                unit.program()
+            ))));
+        }
+    }
+    Ok(())
+}
+
 pub fn ensure_all(
     platform: &dyn Platform,
     spec: &ServiceSpec,

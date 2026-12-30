@@ -1736,3 +1736,213 @@ fn a_service_that_shows_no_process_is_told_before_the_limit() {
     assert_eq!(failure(&machine, SOON).to_string(), ended(&machine));
     assert!(began.elapsed() < SOON);
 }
+
+#[cfg(target_os = "linux")]
+mod command {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    use super::*;
+
+    const SYSTEMCTL: &str = r#"#!/bin/sh
+[ "$1" = probe ] && exit 0
+echo "$*" >>"${0%/*}/calls"
+[ "$2" != show ] || echo LoadState=loaded
+"#;
+
+    const ACTING: [&str; 6] = ["install", "uninstall", "start", "stop", "restart", "ensure"];
+
+    struct Host {
+        machine: Machine,
+        installed: usize,
+    }
+
+    struct Said {
+        code: Option<i32>,
+        stdout: String,
+        stderr: String,
+    }
+
+    impl Host {
+        fn with_installed(units: &[&str]) -> Host {
+            let machine = Machine::new();
+            let bin = machine.root.join("bin");
+            fs::create_dir_all(&bin).expect("the stub's directory");
+            fs::create_dir_all(machine.root.join("unbuilt")).expect("a checkout with no build");
+            let directory = machine.root.join(".config/systemd/user");
+            fs::create_dir_all(&directory).expect("the units' directory");
+            for unit in units {
+                File::create(directory.join(format!("{unit}.service"))).expect("the unit");
+            }
+            let systemctl = bin.join("systemctl");
+            fs::write(&systemctl, SYSTEMCTL).expect("the stub");
+            fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).expect("it runs");
+            while Command::new(&systemctl)
+                .arg("probe")
+                .status()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::ExecutableFileBusy)
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Host {
+                machine,
+                installed: units.len(),
+            }
+        }
+
+        fn service(&self, role: Option<&str>, args: &[&str]) -> Said {
+            let root = &self.machine.root;
+            let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+            command
+                .env_clear()
+                .env("HOME", root)
+                .env("TEAM_HOME", self.machine.records())
+                .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(root))
+                .env("PATH", root.join("bin"))
+                .arg("service")
+                .args(args);
+            if let Some(role) = role {
+                command.env("AGENT_TEAM_ROLE", role);
+            }
+            let output = command.output().expect("teamd runs");
+            Said {
+                code: output.status.code(),
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            }
+        }
+
+        fn acting(&self, role: Option<&str>, word: &str) -> Said {
+            let unbuilt = self.machine.root.join("unbuilt").display().to_string();
+            match word {
+                "ensure" => self.service(role, &[word, "--code", &unbuilt]),
+                _ => self.service(role, &[word]),
+            }
+        }
+
+        fn calls(&self) -> String {
+            fs::read_to_string(self.machine.root.join("bin/calls")).unwrap_or_default()
+        }
+
+        fn wrote_nothing(&self) -> bool {
+            let units: Vec<u64> = fs::read_dir(self.machine.root.join(".config/systemd/user"))
+                .expect("the units' directory")
+                .map(|unit| {
+                    unit.expect("a unit")
+                        .metadata()
+                        .expect("its metadata")
+                        .len()
+                })
+                .collect();
+            units == vec![0; self.installed] && !self.machine.root.join(".local").exists()
+        }
+    }
+
+    #[test]
+    fn each_acting_word_is_refused_under_a_workers_role_and_the_assistants() {
+        let host = Host::with_installed(&[]);
+        for (article, role) in [
+            ("a", "planner"),
+            ("a", "builder"),
+            ("a", "reviewer"),
+            ("an", "assistant"),
+        ] {
+            for word in ACTING {
+                let said = host.acting(Some(role), word);
+                assert_eq!(
+                    (said.code, said.stdout.as_str(), said.stderr),
+                    (
+                        Some(1),
+                        "",
+                        format!(
+                            "{article} {role} session starts no service of the team's: that is the coordinator's; send it your message\n"
+                        )
+                    ),
+                    "{word}"
+                );
+            }
+        }
+        assert_eq!(host.calls(), "");
+        assert!(host.wrote_nothing());
+        for word in ACTING {
+            let help = host.service(Some("builder"), &[word, "--help=full"]).stdout;
+            assert!(
+                help.contains("AGENT_TEAM_ROLE is set and is not coordinator"),
+                "{word}: {help}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_acting_word_runs_under_the_coordinators_role_and_with_none() {
+        thread::scope(|scope| {
+            for role in [None, Some(""), Some("coordinator")] {
+                scope.spawn(move || {
+                    for word in ACTING {
+                        let host = Host::with_installed(&[NAME, DOOR_NAME]);
+                        let said = host.acting(role, word);
+                        assert!(
+                            !said.stderr.contains("starts no service"),
+                            "{role:?} {word}: {}",
+                            said.stderr
+                        );
+                        assert_ne!(host.calls(), "", "{role:?} {word}");
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn status_runs_under_every_role() {
+        let host = Host::with_installed(&[]);
+        for role in ["builder", "assistant"] {
+            let said = host.service(Some(role), &["status"]);
+            assert_eq!((said.code, said.stderr.as_str()), (Some(0), ""), "{role}");
+        }
+    }
+
+    #[test]
+    fn ensure_no_install_refuses_and_changes_nothing_when_either_service_is_not_installed() {
+        for (installed, missing) in [
+            (&[NAME][..], "door-discord"),
+            (&[DOOR_NAME][..], "teamd"),
+            (&[][..], "teamd"),
+        ] {
+            let host = Host::with_installed(installed);
+            let code = host.machine.code().display().to_string();
+            let said = host.service(None, &["ensure", "--no-install", "--code", &code]);
+            assert_eq!(
+                (said.code, said.stdout.as_str(), said.stderr),
+                (
+                    Some(1),
+                    "",
+                    format!("{missing} is not installed, and an install is Daniel's to allow\n")
+                )
+            );
+            assert!(
+                host.calls()
+                    .lines()
+                    .all(|call| call.starts_with("--user show ")),
+                "{}",
+                host.calls()
+            );
+            assert!(host.wrote_nothing());
+        }
+    }
+
+    #[test]
+    fn ensure_no_install_with_both_installed_does_what_ensure_does() {
+        let host = Host::with_installed(&[NAME, DOOR_NAME]);
+        let unbuilt = host.machine.root.join("unbuilt").display().to_string();
+        let plain = host.service(None, &["ensure", "--code", &unbuilt]);
+        let kept = host.service(None, &["ensure", "--no-install", "--code", &unbuilt]);
+        assert!(plain.stderr.contains("is not built"), "{}", plain.stderr);
+        assert_eq!(
+            (kept.code, kept.stdout, kept.stderr),
+            (plain.code, plain.stdout, plain.stderr)
+        );
+        let help = host.service(None, &["ensure", "--help=full"]).stdout;
+        assert!(help.contains("--no-install"), "{help}");
+    }
+}

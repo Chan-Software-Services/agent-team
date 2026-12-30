@@ -34,9 +34,9 @@
 
 # The thresholds, each defined here once: a checkpoint failing for `runs` runs in a row alerts, a
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
-# `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes`, none
-# of them out of usage, with no one attending logging a line since alerts, and so do cores full for
-# `cores_minutes`.
+# `step_runs` runs in a row (the services step after `runs`), and a sweep finding seen at every look
+# for `unattended_minutes`, none of them out of usage, with no one attending logging a line since
+# alerts, and so do cores full for `cores_minutes`.
 def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60, cores_minutes: 60};
 
 # The thresholds with team-timers' seams laid over them, each a number given as a string, or
@@ -47,8 +47,8 @@ def health_limits($seams):
 # The heartbeat's steps in their order, for the view's problems; a step not named here comes after
 # them, by name.
 def health_steps:
-  ["run", "probe", "lease", "checkpoint", "ledger", "usage", "current", "queue", "coordinator", "quota",
-   "github", "finished", "capacity", "level", "stacks", "pack", "janitor"];
+  ["run", "probe", "lease", "checkpoint", "ledger", "usage", "current", "queue", "services",
+   "coordinator", "quota", "github", "finished", "capacity", "level", "stacks", "pack", "janitor"];
 
 # The steps the heartbeat no longer runs, whose entries the fold drops: the inbox step, since
 # teamd writes waiting.md itself, and the uptime step, since teamd runs the production checks.
@@ -416,18 +416,21 @@ def health_problems($lease; $now; $limits):
       | map(select(. != "checkpoint" and (. != "ledger" or ($unparsed | not))))
       | sort_by(. as $name | (health_steps | index($name)) // 999, .)
       | map(. as $name | $steps[$name]
-          | (.runs >= $limits.step_runs) as $alerting
+          | (.runs >= (if $name == "services" then $limits.runs else $limits.step_runs end)) as $alerting
           | {key: "step-\($name)", since: .since, alerting: $alerting, sweep: (if $alerting then "health" else null end),
              line: "\($name) failing since \(.since | health_at) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))",
-             text: "\($name) failing since \(.since) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))",
-             alert: "The heartbeat's \($name) step has failed \(.runs | health_runs) in a row on \($rec.machine), since \(.since | health_clock): \(.reason // "no reason given" | health_sentence)."})) as $others
+             text: "\($name) failing since \(.since) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))"}
+            # A stopped service is the coordinator's to put back, so it posts Daniel nothing.
+            + if $name == "services" then {}
+              else {alert: "The heartbeat's \($name) step has failed \(.runs | health_runs) in a row on \($rec.machine), since \(.since | health_clock): \(.reason // "no reason given" | health_sentence)."} end)) as $others
   | $heartbeat + $offline + $refused + $checkpoint + $coordinator + $assistant + $unattended + $cores
     + $ledger + $others
   | map(.sweep = (if .alerting then .sweep else null end));
 
 # The alerts the record (the input) calls for at $now: each alerting problem that has an alert text
-# (checkpoint, coordinator, assistant, unattended, cores, ledger and step-<name>; heartbeat, offline
-# and login-refused post none here), as {key, since, text}, the text cut to health_alert_limit:
+# (checkpoint, coordinator, assistant, unattended, cores, ledger and step-<name>; heartbeat,
+# offline, login-refused and step-services post none here), as {key, since, text}, the text cut to
+# health_alert_limit:
 # health_alerts($lease; $now; $limits)
 def health_alerts($lease; $now; $limits):
   [health_problems($lease; $now; $limits)[] | select(.alerting and (.alert | type) == "string")
