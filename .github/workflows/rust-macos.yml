@@ -46,24 +46,27 @@ jobs:
     timeout-minutes: 5
     outputs:
       reached: ${{ steps.paths.outputs.reached }}
+      base: ${{ steps.paths.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # The base as ci.yml's rust job takes it: the pull request's, else the trial commit's.
+      # The base as ci.yml's rust job names it, whose comment says which.
       - name: Ask whether the change reaches a Rust path
         id: paths
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
+          base=$QUEUE_BASE_SHA
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
           reached=yes
           if [[ $EVENT != workflow_dispatch ]]; then
-            paths=$(tests/run rust --changed "${BASE_SHA:-$QUEUE_BASE_SHA}" --list)
+            paths=$(tests/run rust --changed "$base" --list)
             [[ -n $paths ]] || reached=no
           fi
+          echo "base=$base" >>"$GITHUB_OUTPUT"
           echo "reached=$reached" >>"$GITHUB_OUTPUT"
 
   # Skipped only by a cancel, since GitHub counts a skipped required check as a pass. Linux takes it
@@ -75,8 +78,6 @@ jobs:
     runs-on: ${{ needs.rust-paths.outputs.reached == 'no' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 15
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -89,8 +90,10 @@ jobs:
     steps:
       - name: Say there is nothing to check
         if: needs.rust-paths.outputs.reached == 'no'
+        env:
+          BASE: ${{ needs.rust-paths.outputs.base }}
         run: |
-          echo "no Rust path changed since ${BASE_SHA:-$QUEUE_BASE_SHA}: nothing to check on macOS"
+          echo "no Rust path changed since $BASE: nothing to check on macOS"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.rust-paths.outputs.reached != 'no'
         with:
@@ -130,9 +133,20 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+      # Named here too, since a rust-paths that failed, which sends the work here, names none.
+      - name: Name the base
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=$QUEUE_BASE_SHA
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]]
+          echo "RUST_BASE=$base" >>"$GITHUB_ENV"
       - name: Check what the change reaches
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
-        run: tests/run rust --changed "${BASE_SHA:-$QUEUE_BASE_SHA}"
+        run: tests/run rust --changed "$RUST_BASE"
       - name: Check the whole workspace
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name == 'workflow_dispatch'
         run: tests/run rust
