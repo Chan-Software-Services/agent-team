@@ -11,6 +11,7 @@ pub mod effect;
 pub mod error;
 pub mod event;
 pub mod finding;
+pub mod guide;
 pub mod ids;
 pub mod item;
 pub mod lease;

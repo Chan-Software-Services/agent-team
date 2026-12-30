@@ -702,7 +702,11 @@ pub fn a_paths_state_says_what_is_there<S: Subject>() {
     assert_eq!(state_of(&subject, &link), state, "a link is followed");
     let dangling = root.path().join("dangling");
     symlink(root.path().join("gone"), &dangling).expect("a link to nothing");
-    assert_eq!(subject.file_state(&dangling).expect("its state"), None);
+    let refused = subject
+        .file_state(&dangling)
+        .expect_err("a link to nothing cannot be read");
+    refused_at(refused, FileAction::Read, &dangling);
+    assert_eq!(subject.read(&dangling).expect("its bytes"), None);
 
     subject
         .replace_atomically(&file, b"a longer content\n")
