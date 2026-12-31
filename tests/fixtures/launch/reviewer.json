@@ -1,0 +1,34 @@
+{
+  "directory": "<home>/slots/proj/1",
+  "words": [
+    "--bg",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "<team home>/tasks/T7/mcp.reviewer.proj.json",
+    "--settings",
+    "<team home>/tasks/T7/settings.reviewer.proj.json",
+    "--append-system-prompt-file",
+    "<home>/.local/state/agent-team/prompts/T7/reviewer.proj.md",
+    "--permission-mode",
+    "auto",
+    "--name",
+    "T7-reviewer",
+    "Do the work, \"$HOME\" and all:\nthen say so"
+  ],
+  "environment": {
+    "OLDPWD": "<home>",
+    "PWD": "<home>/slots/proj/1",
+    "SHLVL": "1"
+  },
+  "shell": "<home>/.config/agent-team/confine/T7/reviewer.proj/bash",
+  "prefix": "<home>/.config/agent-team/confine/T7/reviewer.proj/bash",
+  "program": [
+    "#!/bin/sh",
+    "# Written by confine-session for T7's reviewer.proj: the session's shell, which enters its domain first.",
+    "[ \"$#\" -ne 1 ] || exec '<checkout>/bin/lib/test-router' '<checkout>/bin/lib/confine-shell' --session '<home>/.config/agent-team/confine/T7/reviewer.proj/session.json' -- \"$1\"",
+    "exec '<checkout>/bin/lib/confine-shell' --session '<home>/.config/agent-team/confine/T7/reviewer.proj/session.json' \"$@\"",
+    ""
+  ]
+}

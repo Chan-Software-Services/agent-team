@@ -1,0 +1,34 @@
+{
+  "directory": "<home>/slots/proj/1",
+  "words": [
+    "--bg",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "<team home>/tasks/T7/mcp.builder.proj.json",
+    "--plugin-dir",
+    "<checkout>/toolkits/browser",
+    "--plugin-dir",
+    "<checkout>/toolkits/rust",
+    "--settings",
+    "<team home>/tasks/T7/settings.builder.proj.json",
+    "--append-system-prompt-file",
+    "<home>/.local/state/agent-team/prompts/T7/builder.proj.md",
+    "--permission-mode",
+    "auto",
+    "--autocompact",
+    "120k",
+    "--name",
+    "T7-builder",
+    "Do the work, \"$HOME\" and all:\nthen say so"
+  ],
+  "environment": {
+    "OLDPWD": "<home>",
+    "PWD": "<home>/slots/proj/1",
+    "SHLVL": "1"
+  },
+  "shell": "<bash>",
+  "prefix": "<checkout>/bin/lib/test-router",
+  "program": []
+}

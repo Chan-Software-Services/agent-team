@@ -1,0 +1,36 @@
+{
+  "directory": "<home>/slots/proj/1",
+  "words": [
+    "--bg",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "<team home>/tasks/T7/mcp.planner.proj.json",
+    "--plugin-dir",
+    "<checkout>/toolkits/look",
+    "--settings",
+    "<team home>/tasks/T7/settings.planner.proj.json",
+    "--append-system-prompt-file",
+    "<home>/.local/state/agent-team/prompts/T7/planner.proj.md",
+    "--permission-mode",
+    "auto",
+    "--name",
+    "T7-planner",
+    "Do the work, \"$HOME\" and all:\nthen say so"
+  ],
+  "environment": {
+    "OLDPWD": "<home>",
+    "PWD": "<home>/slots/proj/1",
+    "SHLVL": "1"
+  },
+  "shell": "<home>/.config/agent-team/confine/T7/planner.proj/bash",
+  "prefix": "<home>/.config/agent-team/confine/T7/planner.proj/bash",
+  "program": [
+    "#!/bin/sh",
+    "# Written by confine-session for T7's planner.proj: the session's shell, which enters its domain first.",
+    "[ \"$#\" -ne 1 ] || exec '<checkout>/bin/lib/test-router' '<checkout>/bin/lib/confine-shell' --session '<home>/.config/agent-team/confine/T7/planner.proj/session.json' -- \"$1\"",
+    "exec '<checkout>/bin/lib/confine-shell' --session '<home>/.config/agent-team/confine/T7/planner.proj/session.json' \"$@\"",
+    ""
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "directory": "<home>/slots/proj/1",
+  "words": [
+    "--bg",
+    "--restricted",
+    "--tools",
+    "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "<team home>/tasks/T7/mcp.ops.json",
+    "--plugin-dir",
+    "<checkout>/toolkits/prod-read",
+    "--settings",
+    "<team home>/tasks/T7/settings.ops.json",
+    "--append-system-prompt-file",
+    "<checkout>/roles/ops.md",
+    "--permission-mode",
+    "auto",
+    "--model",
+    "opus",
+    "--effort",
+    "high",
+    "--name",
+    "T7-ops",
+    "Do the work, \"$HOME\" and all:\nthen say so"
+  ],
+  "environment": {
+    "OLDPWD": "<home>",
+    "PWD": "<home>/slots/proj/1",
+    "SHLVL": "1"
+  },
+  "shell": null,
+  "prefix": null,
+  "program": []
+}

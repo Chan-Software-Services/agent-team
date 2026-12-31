@@ -1,0 +1,30 @@
+{
+  "directory": "<home>/slots/proj/03",
+  "words": [
+    "--bg",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "<team home>/tasks/T7/mcp.builder.proj--03.json",
+    "--settings",
+    "<team home>/tasks/T7/settings.builder.proj--03.json",
+    "--append-system-prompt-file",
+    "<home>/.local/state/agent-team/prompts/T7/builder.proj--03.md",
+    "--permission-mode",
+    "auto",
+    "--autocompact",
+    "120k",
+    "--name",
+    "T7-builder-03",
+    "Do the work, \"$HOME\" and all:\nthen say so"
+  ],
+  "environment": {
+    "OLDPWD": "<home>",
+    "PWD": "<home>/slots/proj/03",
+    "SHLVL": "1"
+  },
+  "shell": "<bash>",
+  "prefix": "<checkout>/bin/lib/test-router",
+  "program": []
+}
