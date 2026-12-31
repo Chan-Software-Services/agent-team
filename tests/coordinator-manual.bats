@@ -1647,6 +1647,26 @@ skill_step() { # <skill> <n>
   grep -qF '`team post --coordinator --file <line>`' "$skill"
   # A rule waits for the memory review, and review notes for the architecture review.
   grep -qF "the memory review's when it is a rule, and the architecture review's when it is review notes" "$skill"
+  # A goals page orders its project's ready items in a current item, and changes no priority.
+  grep -qF 'When `projects/<project>/goals.md` exists in the team home' "$skill"
+  grep -qF 'change no priority' "$skill"
+  grep -qF '`team-current add next - "' "$skill"
+  grep -qF -- '--where projects/<project>/goals.md --review-by <' "$skill"
+  local sort open
+  sort=$(skill_step queue-review 2)
+  open=$(skill_step queue-review 3)
+  # The written order leaves an urgent or security item where the queue's rank has it.
+  assert_contains "$sort" "give such an item, in the order, the place the queue's rank gives it among the project's ready items"
+  # The order moves only items the queue ranks together, and a marked one of them goes first.
+  assert_contains "$open" "the ready items \`team queue list\` ranks after it with no other project's ready item between"
+  assert_contains "$sort" 'end the id of each urgent or security item among them with `*`'
+  assert_contains "$open" 'open the first of them whose id in the current item ends with `*`, else the first of the order among them, else the named one'
+  assert_contains "$open" 'open one that the current item does not hold, judged by its body, before any item of that project that `team queue list` ranks after it'
+  # A hold for an item that runs alone goes with the item opened, not the one named.
+  assert_contains "$open" 'The hold follows the item you open, never the one named: when `team queue list` marks it `alone`'
+  "$REPO_ROOT/bin/team-current" --help | grep -qF 'team-current add <kind> <task or -> <text> --where <detail>'
+  "$REPO_ROOT/bin/team-current" --help | grep -qF -- '--review-by <YYYY-MM-DD>)'
+  "$REPO_ROOT/bin/team-open" --help | grep -qF -- '--queued <id>'
   # The flags it runs are team queue review's.
   "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
   # The hand-off kind is one the coordinator sends.
