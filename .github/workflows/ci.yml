@@ -98,7 +98,7 @@ on:
         required: false
         default: ""
       whole:
-        description: "run every check, as the merge queue does"
+        description: "run every check, whatever the change reaches"
         type: boolean
         required: false
         default: false

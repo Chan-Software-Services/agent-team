@@ -19,7 +19,7 @@ It was fixed before anything was built.
 **Before** is every one of those runs with the whole suite, which is what CI ran then; only `rust`, on pull requests and trial commits, and `future-clock` already went by what a change touches.
 **After** is the same runs with what this branch's `tests/run` picks for each.
 
-The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch/work/proof/`.
+The planner's lists and scripts are in the team home at `tasks/T1128/scratch/work/`, and this proof's, with copies of those lists, at `tasks/T1128/scratch/proof/`.
 In that second directory the metric is one line, `python3 measure.py`, once `R` in `port.py` names a checkout of this branch.
 
 This is a proof about minutes.
@@ -89,7 +89,7 @@ The laid files are in the compared base too, so they are no part of a run's chan
 For the other 219, `port.py`, a port of the rule, gives the bats files, and `shellcheck` takes the average share of the scripts that the asked runs of the same event had.
 Whether a run's `toolkits` job runs the inward tests, and whether it reaches a Rust path, `measure.py` reads from the changed paths for all 302; for Rust it holds the 83 to the shell's answer.
 
-The commands, from `tasks/T1128/scratch/work/proof/`, with a checkout of this branch and a scratch clone of it (`git clone --shared --no-checkout`):
+The commands, from `tasks/T1128/scratch/proof/`, with a checkout of this branch and a scratch clone of it (`git clone --shared --no-checkout`):
 
 ```bash
 python3 trees.py <clone>                                      # each run's base and tree, to trees.tsv
