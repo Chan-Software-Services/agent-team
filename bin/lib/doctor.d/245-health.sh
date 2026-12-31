@@ -6,7 +6,8 @@
 #               failures log and team-checkpoint --force in its fix, and warns on any other
 #               problem (an unknown health, GitHub unreachable or refusing the login, a ledger
 #               line no reader can parse, a step failing); passes when the only problem is the
-#               cores full for an hour, naming it, since full cores are the team at work; passes
+#               cores, or the team's base, full for an hour, naming it, since that is the team at
+#               work; passes
 #               on a machine that does not hold the lease, saying it keeps no health, and fails
 #               when team-timers prints no view.
 # shellcheck shell=bash

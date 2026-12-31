@@ -1494,6 +1494,85 @@ spent_allowance() {
     '^team-heavy: waiting up to 30 minutes for room: no room for test:suite: waiting for allowance: 0 of 5 core-hours left, 0 of it held by live runs, this run needs 0\.02[^'$'\n'']*do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for room$'
 }
 
+# A machine whose CPU allowance is spent: the record is a minute ahead, so nothing refills it.
+spent_machine() {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  fake_scopes 1048576
+  settings '{"base_cores": 4, "ceiling_cores": 8, "allowance_core_hours": 5}'
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+  spent_allowance -60
+}
+
+# short_entry: the run table has an entry found short of allowance.
+short_entry() {
+  grep -qs '"short_since"' "$HOME"/.local/state/agent-team/capacity/runs/*/entry.json
+}
+
+# ask_short: the test run labelled suite asked in the background, which gives up after 6 s, found
+# short of allowance and made to have waited 30 minutes more.
+ask_short() {
+  local file
+  start_test suite --wait 0.1
+  wait_for_condition 20 'the run to be short of allowance' short_entry
+  file=$(echo "$HOME"/.local/state/agent-team/capacity/runs/*/entry.json)
+  jq -c '.short_since |= (fromdateiso8601 - 1800 | todate)' "$file" >"$file.new"
+  mv "$file.new" "$file"
+}
+
+# gave_up: that run ends for want of room.
+gave_up() {
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 75
+}
+
+# waited_says: what load --json says of the longest wait for allowance, or "none".
+waited_says() {
+  run_bin -0 --separate-stderr team-capacity load --json
+  jq -r '.allowance_wait.says // "none"' <<<"$output"
+}
+
+@test "a run that gives up short of allowance and is asked again adds its waits up" {
+  spent_machine
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
+  ask_short
+  assert_regex "$(waited_says)" '^a run has waited 60 min for the CPU allowance: '
+  gave_up
+}
+
+@test "a run asked again more than 10 minutes after it gave up waits from nothing" {
+  spent_machine
+  ask_short
+  gave_up
+  local waits=$HOME/.local/state/agent-team/capacity/runs/waits.json
+  jq -c 'map(.ended -= 660)' "$waits" >"$waits.new"
+  mv "$waits.new" "$waits"
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
+}
+
+@test "a run that was asked again and started ends what it had waited" {
+  spent_machine
+  ask_short
+  gave_up
+  start_test suite --wait 1
+  wait_for_condition 20 'the second run to be short of allowance' short_entry
+  spent_allowance 3600
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 0
+  rm "$BATS_TEST_TMPDIR/release"
+  spent_allowance -60
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
+}
+
 @test "a test run whose kind uses more cores than the limit starts at once on an idle machine and finishes" {
   fake_scopes 1048576
   learns_cores test:big 100

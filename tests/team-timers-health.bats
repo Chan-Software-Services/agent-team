@@ -1911,13 +1911,15 @@ fake_capacity() {
 
 @test "each capacity step keeps the cores as team-capacity load reads them, logging nothing; a run with no such read keeps the record's" {
   run_bin -0 team-timers run
-  jq -e '.cores | (.at | type) == "string" and del(.at) == {full: false, since: null,
+  jq -e '.cores | (.at | type) == "string" and del(.at) == {full: false, since: null, why: null,
     says: "load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more"}' "$record"
+  jq -e '.allowance_wait == null' "$record"
   assert_equal "$(grep -c ' capacity: ' "$log" || true)" 0
 
   load_is 24
   run_bin -0 team-timers run
-  jq -e '.cores.full and (.cores.says | startswith("the machine'\''s cores are full"))' "$record"
+  jq -e '.cores.full and .cores.why == "machine"
+    and (.cores.says | startswith("the machine'\''s cores are full"))' "$record"
 
   # A sample that fails reads no load, and off the lease the step does not run: both keep it.
   local kept file=$HOME/.config/agent-team/capacity.json
@@ -2025,6 +2027,10 @@ EOF2
   raised '.cores.at = ago(-2)' false
   raised 'del(.cores)' false
   jq -e '.ok' <<<"$view"
+  # A record written before the team's base was judged says no why, sessions open or wait for
+  # allowance: its cores are the machine's, and nothing else is raised.
+  raised 'del(.cores.why, .cores.open, .allowance_wait)' true
+  assert_regex "$(jq -r .line <<<"$view")" '^\*\*Health\*\*: the cores have been full since <t:[0-9]+:t>$'
   TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(31)' true
   TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(29)' false
 
@@ -2037,6 +2043,85 @@ EOF2
   date_lease_record --take 10
   raised '.written = ago(30)' false
   raised '.written = ago(0)' true
+}
+
+# team-capacity load --json printing <object>, a jq program over `now`, and nothing else.
+load_prints() {
+  jq -cn "$1" >"$BATS_TEST_TMPDIR/load.json"
+  fake_capacity <<EOF
+[[ \$1 != load ]] || exec cat '$BATS_TEST_TMPDIR/load.json'
+EOF
+}
+
+# A load read where nothing is full and, with <says>, a run has waited an hour for CPU allowance,
+# else none has.
+waited_read() {
+  local wait=null
+  [[ -z ${1:-} ]] || wait="{run: \"r1\", says: \"$1\"}"
+  load_prints "{full: false, since: null, says: \"ok\", why: null, allowance_wait: $wait}"
+}
+
+@test "a run that has waited an hour for CPU allowance posts one alert with the tasks to stow, and again only after an hour with no such wait" {
+  local says="a run has waited 61 min for the CPU allowance: suite (test) of T9; the tasks to stow, planning first: T5 (planning), T2 (building); nothing was stowed" id since
+  waited_read "$says"
+  run_bin -0 team-timers run
+  id=$(jq -r .id <<<"$(alerts_shown)")
+  jq -e --arg text "On home-pc $says." '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  assert_equal "$(alert_lines)" "alert: allowance: posted to #coordinator (message $id)"
+  since=$(jq -r .allowance_wait.since "$record")
+  view
+  assert_equal "$(problem_of allowance | jq -r .sweep)" health
+  run "$REPO_ROOT/bin/team-sweep" --json
+  jq -e 'any(.[]; .kind == "health" and (.text | contains("the tasks to stow, planning first: T5 (planning), T2 (building)")))' <<<"$output"
+
+  # With the wait over, the alert stands and the sweep has nothing; a wait again is the same one.
+  waited_read ""
+  run_bin -0 team-timers run
+  view
+  assert_equal "$(problem_of allowance | jq -c '[.alerting, .sweep]')" '[true,null]'
+  waited_read "$says"
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 1
+  assert_equal "$(jq -r .allowance_wait.since "$record")" "$since"
+
+  date_record '.allowance_wait |= (.since = ago(70) | .last = ago(61))'
+  waited_read ""
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
+  assert_equal "$(alert_lines | tail -n 1)" "alert: allowance: resolved (message $id edited)"
+  waited_read "$says"
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 2
+}
+
+@test "the allowance problem needs a wait seen within the hour, read at most 15 minutes ago, in this holding of the lease" {
+  run_bin -0 team-timers run
+  # raised <jq filter on the record> <true or false>
+  raised() {
+    date_record ".allowance_wait = {at: ago(0), waiting: true, since: ago(5), last: ago(0), says: \"waited\"} | $1"
+    view
+    assert_equal "$1 $(problem_of allowance | jq '. != null')" "$1 $2"
+  }
+  raised . true
+  raised '.allowance_wait.last = ago(59)' true
+  raised '.allowance_wait.last = ago(60)' false
+  raised '.allowance_wait.at = ago(16)' false
+  raised 'del(.allowance_wait)' false
+  jq -e '.ok' <<<"$view"
+  date_lease_record --take 10
+  raised '.written = ago(30)' false
+}
+
+@test "the alert for the team's base full for an hour names the base and the sessions open, not load_per_core" {
+  local says="the team's base is full: its sessions, containers and coordinator use 2.7 cores, and new sessions stop at 2.8 of the base of 4"
+  load_prints "{full: true, since: (now - 4200 | todate), says: \"$says\", why: \"team\", open: 3}"
+  run_bin -0 team-timers run
+  local since
+  since=$(jq -r .cores.since "$record")
+  jq -e --arg text "The team on home-pc has been at its base since $(clock "$since"), so new tasks and stowed ones wait while the work in flight goes on: $says. 3 sessions are open. To let more in, raise session_share or base_cores in ~/.config/agent-team/capacity.json on home-pc." \
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  view
+  assert_equal "$(problem_of cores | jq -r .text)" "the team's base has been full since $since"
 }
 
 # The host's limit: what the CPU allowance's record, team-level's, says of it, kept in the health

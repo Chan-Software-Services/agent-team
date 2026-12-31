@@ -141,6 +141,9 @@ def gate_stacks_idle($readings; $now):
 # <n> rounded to two decimal places.
 def hundredths: . * 100 | round / 100;
 
+# The 90th percentile (nearest rank) of the numbers <.>.
+def p90: sort | .[(length * 0.9 | ceil) - 1];
+
 # Whether a cgroup path is below the team's slice (agent.slice/agent-team.slice).
 def in_team_slice: test("/agent\\.slice/agent-team\\.slice/");
 
@@ -351,7 +354,8 @@ def capacity_reading($in):
      | (first(session_scope($cgroups) | unit(.)) // {}) as $scope
      | {id, task, role, memory: (($scope | unit_footprint) // $tree_memory), swap: (if $scope.WorkingSet != null then $scope.Swap // 0 else $tree_swap end),
         cpu_seconds: (if $scope.CPUUsageNSec != null then $scope.CPUUsageNSec / 1e9 else $tree_seconds end | hundredths),
-        runs: ([$runs[] | select(.session == $id and (.exclusive | not)) | .memory] | add // 0)}]
+        runs: ([$runs[] | select(.session == $id and (.exclusive | not)) | .memory] | add // 0),
+        busy: ([$tree[] | $by_pid[.].busy // 0] | add // 0), scoped: ($scope.CPUUsageNSec != null)}]
     as $sessions
   | [$in.stacks.projects // [] | .[] | select((.class == "team" or .class == "gate") and .memory_bytes != null)
      | .worktree as $wt
@@ -381,7 +385,7 @@ def capacity_reading($in):
                      else [$all[].busy] | add // 0 end) / $seconds + $stacks_cpu | hundredths)
               end),
         cpu_nsec: $slice.CPUUsageNSec,
-        sessions: [$sessions[] | select(.task == $task) | del(.task)],
+        sessions: [$sessions[] | select(.task == $task) | del(.task, .busy, .scoped)],
         stacks: [$mine[] | {name, memory, cpu: (.cpu | hundredths)}]}]
     as $tasks
   | (first($in.gate_units[] | unit(.) | select(.WorkingSet != null)) // {}) as $daemon
@@ -435,9 +439,45 @@ def capacity_reading($in):
            | {key: "proc:\(.pid)", value: .seconds}] | from_entries
      end) as $worker_seconds
   | ([$in_runs | keys[] | $by_pid[.] // empty | {key: "proc:\(.pid)", value: .seconds}] | from_entries) as $run_seconds
+  # The counters of the coordinator's side on Linux, in nanoseconds, for the next reading's steady
+  # use: teamd's unit, the lead slice, and the gate's daemon where it is in that slice, which the
+  # slice's counter then holds.
+  | (if $linux | not then null else
+       {teamd: (if $teamd_group.teamd == null then null else unit("agent-team-teamd.service").CPUUsageNSec end),
+        lead: (if $lead_path == null then null else unit("agent-lead.slice").CPUUsageNSec end),
+        gate: (if $lead_path == null then null else
+                 [$in.gate_units[] | unit(.) | select(.ControlGroup // "" | under($lead_path)) | .CPUUsageNSec | numbers]
+                 | if . == [] then null else add end
+               end)}
+     end) as $side_nsec
+  # The team's steady use since the reading before, in cores, by part (spec decision 11): everything
+  # but heavy work. A run's processes are no part of a session's tree and the gate's daemon is left
+  # out of each part, so neither is taken off again.
+  | (if $timed | not then null else
+       ([$in.prior.tasks // [] | .[].sessions // [] | .[] | {key: .id, value: .cpu_seconds}] | from_entries) as $was
+       | def rose($key):
+           $side_nsec[$key] as $is | $in.prior.side_nsec[$key] as $then
+           | if ($is | type) != "number" or ($then | type) != "number" then 0
+             else (if $is < $then then $is else $is - $then end) / 1e9 end;
+         def outside: [.[] | select(.gate | not)
+                       | select((.cgroup // "") as $group | any($counted_paths[]; . as $path | $group | under($path)) | not)
+                       | .busy] | add // 0;
+         {sessions: (([$sessions[] | $was[.id] as $then
+                       | if .scoped and $then != null then
+                           (if .cpu_seconds < $then then .cpu_seconds else .cpu_seconds - $then end)
+                         else .busy end] | add // 0) / $seconds | hundredths),
+          containers: (reading_stacks_cpu($in) | hundredths),
+          coordinator: ((if $linux then
+                           rose("teamd") + ([rose("lead") - rose("gate"), 0] | max) + ($lead_procs | outside)
+                         else
+                           [$side[], ($lead_procs[].pid | tostring)] | unique
+                           | [.[] | select($in_runs[.] | not) | $by_pid[.] // empty | select(.gate | not) | .busy] | add // 0
+                         end) / $seconds | hundredths)}
+     end) as $steady
   | ($base | .memory += $lead)
-    + {cpu: $cpu,
+    + {cpu: (if $cpu == null or $steady == null then $cpu else $cpu + {steady: $steady} end),
        team_cpu_nsec: $team_nsec,
+       side_nsec: $side_nsec,
        systemd: (if $in.os == "linux" then $in.units != null else null end),
        sessions: ($in.sessions != null),
        counted: {os: $in.os, cgroups: ($teamd_group + $containers + (if $lead_path == null then {} else {lead: $lead_path} end)),
@@ -602,7 +642,6 @@ def capacity_costs($in):
         | if $limits == null then {bytes: null, says: "no seed: no stack of it seen running yet"}
           else {bytes: $limits, says: "the seed: its services' mem_limits, \($limits | gib) as last seen running"} end
       else {bytes: null, says: "no seed"} end;
-    def p90: sort | .[(length * 0.9 | ceil) - 1];
     def learned: .[-20:] | {bytes: (p90 * 1.1 | round), min: min, max: max};
     def samples_text($n): if $n > 20 then "the last 20 of \($n)" else "\($n)" end;
     def run_cores($kind):
@@ -702,16 +741,25 @@ def idle_now($readings; $now):
 # since.
 def since_words: if .since == null then "" else " since \({at: .since} | capacity_clock)" end;
 
-# The load and whether the machine's cores are full, the one judge of the load: from the settings
-# <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it could
-# not be read, a string), the machine's cores <cpus> (null when unread), the team's own limit in
-# cores <limit> (team_limit's; null when not asked), the stored readings <readings>
-# (stored_readings' .readings) and the time <now> (seconds): {load, cpus, per_core, figure
-# (load_per_core), full (the unrounded load per core at or above the figure and the idle share
-# machine_busy, false with no load), queued (that load on a machine that is not full, the words for
-# it; else null), since (load_full_since's while full, else null), error (the reason, else null),
-# says}. says names the time in the zone of the jq process's TZ, Daniel's (capacity_clock).
-def cpu_load($settings; $load; $cpus; $limit; $readings; $now):
+# How long <$short> core-hours take to refill at <$cores> cores a time, as "about 4 minutes".
+def refill_time($short; $cores):
+  ([1, ($short / $cores * 60 - 0.001 | ceil)] | max) as $min
+  | "about \($min) minute\(if $min == 1 then "" else "s" end)";
+
+# The load, and whether new work waits for CPU, the one judge of both: from the settings <settings>
+# (capacity_settings), the 5-minute load average <load> (a number, or the reason it could not be
+# read, a string), the machine's cores <cpus> (null when unread), the team's own limit in cores
+# <limit> (team_limit's; null when not asked), why a new session waits for the team's own sake
+# <wait> (team_waits'; null when it does not or for what asks nothing of the team), the stored
+# readings <readings> (stored_readings' .readings) and the time <now> (seconds): {load, cpus,
+# per_core, figure (load_per_core), full (new work waits: the machine's cores are full, the
+# unrounded load per core at or above the figure and the idle share machine_busy, or <wait> says
+# so), why ("machine", else <wait>'s, null while not full), comes (what makes room, or null), queued
+# (a high load on a machine whose cores are not full, the words for it; else null), since
+# (load_full_since's while the machine is full, else <wait>'s), error (the load's reason, else
+# null), open (while why is "team", the task sessions in the newest reading), says}. says names the
+# time in the zone of the jq process's TZ, Daniel's (capacity_clock).
+def cpu_load($settings; $load; $cpus; $limit; $wait; $readings; $now):
   $settings.load_per_core as $figure
   | (if ($load | type) == "number" then $load / $cpus else null end) as $per_core
   | ($per_core != null and cores_full($load; $cpus; $figure)) as $high
@@ -721,17 +769,21 @@ def cpu_load($settings; $load; $cpus; $limit; $readings; $now):
   | (if $idle == null then null else $idle * 100 | round | [., if $full then 9 else 100 end] | min end) as $percent
   | {load: (if $per_core == null then null else $load | hundredths end), cpus: $cpus,
      per_core: (if $per_core == null then null else $per_core | hundredths end), figure: $figure,
-     full: $full,
+     full: ($full or $wait != null),
+     why: (if $full then "machine" else $wait.why end),
+     comes: (if $full then "room comes when the running work eases" else $wait.comes end),
      queued: (if $high and ($full | not) then
                 "the team is at its own limit of \($limit | hundredths | cores_text), its work queues there; "
                 + "the machine is \($percent)% idle"
               else null end),
-     since: (if $full then load_full_since($figure; $readings; $now) else null end),
+     since: (if $full then load_full_since($figure; $readings; $now) else $wait.since end),
      error: (if $per_core == null then $load else null end)}
-  | . + {says: (if .error != null then "the load average could not be read (\(.error)), so memory alone decides"
+  | . + (if .why == "team" then {open: $wait.open} else {} end)
+  | . + {says: (if .why == "team" or .why == "allowance" then $wait.says
+                elif .error != null then "the load average could not be read (\(.error)), so memory alone decides"
                 else "load \(.load) on \(.cpus | cores_text) over 5 minutes, \(.per_core) per core" as $read
                   | (if $percent == null then "" else ", \($percent)% idle" end) as $spare
-                  | if .full then "the machine's cores are full\(since_words): \($read)\($spare), and new work waits at \(.figure) or more"
+                  | if .why == "machine" then "the machine's cores are full\(since_words): \($read)\($spare), and new work waits at \(.figure) or more"
                     elif .queued != null then "\($read); \(.queued)"
                     else "\($read); new work waits at \(.figure) or more" end
                 end)};
@@ -1269,13 +1321,18 @@ def percent_note: if . == null then "" else " (\(percent))" end;
 # <cores> with one decimal place, and its noun.
 def cores_short: "\(one_decimal) core\(if . == 1 then "" else "s" end)";
 
-# How the level's line ends, from cpu_load's object: "load 0.4 per core", or "load 3.63 per core,
-# full since 22:19, so new work waits", or "load unreadable".
+# How the level's line ends, from cpu_load's object: "load 0.4 per core", or while new work waits
+# "load 3.63 per core, full since 22:19, so new work waits" with the machine's cores full, "load 0.4
+# per core; the team's base is full since 22:19, so new work waits" or "...; the team is held to its
+# base, so new work waits" with the CPU allowance spent or the host limiting the machine. A high
+# load that holds nothing adds cpu_load's queued. An unread load is "load unreadable".
 def load_short:
-  if .error != null then "load unreadable"
-  else "load \(.per_core) per core" + (if .full then ", full\(since_words), so new work waits"
-                                       elif .queued != null then "; \(.queued)" else "" end)
-  end;
+  (if .error != null then "load unreadable" else "load \(.per_core) per core" end)
+  + (if .why == "machine" then ", full\(since_words), so new work waits"
+     elif .why == "team" then "; the team's base is full\(since_words), so new work waits"
+     elif .why == "allowance" then "; the team is held to its base, so new work waits"
+     elif .queued != null then "; \(.queued)"
+     else "" end);
 
 # The level's one line from team-level's team-level/1 object, which the coordinator posts: "manual,
 # minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per core", and in
@@ -1384,8 +1441,7 @@ def allowance_says($held; $aside; $needs; $target):
        elif ($at - .left) * 10000 < 0.5 then "; it starts once the level step raises the quota"
        elif .use == null then ""
        elif .use >= .base then "; none refills while the team uses its whole base"
-       else ([1, (($at - .left) / (.base - .use) * 60 - 0.001 | ceil)] | max) as $min
-         | "; about \($min) minute\(if $min == 1 then "" else "s" end) at the present use"
+       else "; \(refill_time($at - .left; .base - .use)) at the present use"
        end)
   end;
 
@@ -1416,7 +1472,7 @@ def capacity_admit($status; $kind; $bytes; $cpu; $new; $week):
       {admitted: false, says: ("no room for \($kind): "
                                + ($gate | allowance_says(.held; ""; "this stack needs some that no run holds"; .held + 0.01)))}
     elif cpu_holds($cpu; $new) then
-      {admitted: false, says: "no room for \($kind): \($cpu.says); room comes when the running work eases"}
+      {admitted: false, says: "no room for \($kind): \($cpu.says); \($cpu.comes)"}
     elif $week.held then {admitted: false, says: "no room for \($kind): \($week.says)"}
     else
       {admitted: true, says: ("admitted \($kind) at \($at): \($kind | kind_noun) needs \($bytes | gib), \($reserved | gib) of \($room.budget_bytes | gib) reserved before it"
@@ -1607,6 +1663,140 @@ def capacity_allowance($s; $in):
 def stored_burst:
   (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited} else {} end) catch null) // null;
 
+# The parts of the team's steady use, its use but for heavy work, of each of the readings <readings>
+# that has them, as [{at (seconds), seconds (the time the parts are means over), sessions,
+# containers, coordinator}], the parts in cores.
+def steady_samples($readings):
+  [$readings[] | select(.cpu.steady != null) | {at: (.at | fromdateiso8601), seconds: .cpu.seconds} + .cpu.steady];
+
+# The team's steady use over the <$over> seconds up to <$t> (seconds) by <samples>
+# (steady_samples'), each weighted by the time it covers: {sessions, containers, coordinator, cores
+# (their sum), covered (those seconds)}, all 0 with none.
+def steady_use($samples; $t; $over):
+  [$samples[] | select(.at > $t - $over and .at <= $t + 60)] as $window
+  | ($window | map(.seconds) | add // 0) as $covered
+  | def mean(f): if $covered == 0 then 0 else ($window | map(f * .seconds) | add) / $covered end;
+    {sessions: mean(.sessions), containers: mean(.containers), coordinator: mean(.coordinator), covered: $covered}
+  | . + {cores: (.sessions + .containers + .coordinator)};
+
+# A role's estimate in cores, from the session cost lines <lines> (parsed): 0.15 until 5 of the
+# role's sessions seen for 15 minutes or more have a line, then the 90th percentile of the CPU
+# seconds over the seconds of the last 20 of those.
+def session_cores($lines; $kind):
+  [$lines[]
+   | select(.kind == $kind and (.cpu_seconds | type) == "number" and (.seconds | type) == "number" and .seconds >= 900)
+   | .cpu_seconds / .seconds][-20:]
+  | if length < 5 then 0.15 else p90 end;
+
+# Since when the steady use has left no room for a session of 0.15 cores under <$share>: the time of
+# the earliest of the unbroken run of latest samples whose 15 minutes did, each at most 15 minutes
+# before the one after it and the newest before <now>; null when there is none.
+def team_full_since($samples; $share; $now):
+  ([$samples[] | select(.at <= $now + 60)] | reverse) as $newest_first
+  | (first(range(0; $newest_first | length) as $i
+       | (if $i == 0 then $now else $newest_first[$i - 1].at end) as $after
+       | select($after - $newest_first[$i].at > 900
+           or steady_use($samples; $newest_first[$i].at; 900).cores + 0.15 <= $share + 1e-9)
+       | $i)
+     // ($newest_first | length)) as $run
+  | if $run == 0 then null else $newest_first[$run - 1].at | todate end;
+
+# Why a new session has to wait for the team's own sake, the one judge of it: null with no
+# base_cores or with room, else {why, says, comes (what makes room), since (or null), and for
+# "team" open (the task sessions in the newest reading)}. From $in:
+# {kind (session:<role>, or "" for one of no named role), readings (stored_readings' .readings),
+# admitted (admitted.json's entries), costs (the cost lines' text), record (the allowance record's
+# text), cpus (the machine's, or null), now (seconds)}, the settings <s> and the recorded level
+# <level>.
+#   why "team"       the steady use, with each session admitted in the last 15 minutes counted as
+#                    the larger of its estimate and its use, leaves no room under session_share of
+#                    the base for the session's estimate
+#   why "allowance"  the limit is the base, the allowance spent or the host limiting the machine,
+#                    so sessions and runs share it
+# A session admitted is the one of its task and role first seen since, in the newest reading.
+def team_waits($s; $level; $in):
+  if $s.base_cores == null then null else
+  ($in.readings[-1] // null) as $newest
+  | ([$in.readings[] | select(.cpu != null)][-1] // null) as $cpu
+  | ($level | figure_budget($s; $s.base_cores; $cpu.cpu.cpus // $in.cpus).amount) as $base
+  | ($s.session_share * $base) as $share
+  | (if $newest == null then $in.now else $newest.at | fromdateiso8601 end) as $read
+  | first_seen($in.readings) as $seen
+  | [$in.costs | split("\n")[] | select(contains("\"session:")) | fromjson? | objects] as $lines
+  | steady_samples($in.readings) as $samples
+  | steady_use($samples; $in.now; 900) as $use
+  | (reduce ([$in.admitted[] | select((.kind | startswith("session:")) and $in.now - (.at | fromdateiso8601) < 900)]
+       | sort_by(.at)[]) as $a
+      ({left: [$newest.tasks // [] | .[] | .task as $task | .sessions[] | {task: $task, role, cpu_seconds, id}],
+        used: 0, counted: 0};
+       ($a.at | fromdateiso8601) as $at
+       | (first(.left[] | select("session:\(.role)" == $a.kind and .task == $a.task and $seen[.id] >= $at)) // null) as $its
+       | session_cores($lines; $a.kind) as $estimate
+       | if $its == null then .counted += $estimate
+         else .left -= [$its] | .used += $its.cpu_seconds
+           | .counted += ([$estimate, $its.cpu_seconds / ([60, $read - $at] | max)] | max)
+         end)) as $recent
+  # What the admitted sessions used is in the mean already, so it comes out before they are counted.
+  | (([0, $use.cores - (if $use.covered == 0 then 0 else $recent.used / $use.covered end)] | max)
+     + $recent.counted) as $steady
+  | ($in.record | stored_burst) as $burst
+  | if $steady + session_cores($lines; $in.kind) > $share + 1e-9 then
+      {why: "team",
+       says: ("the team's base is full: its sessions, containers and coordinator use \($steady | hundredths | cores_text), "
+              + "and new sessions stop at \($share | hundredths) of the base of \($base | hundredths)"),
+       comes: "room comes when a session ends",
+       since: team_full_since($samples; $share; $in.now),
+       open: ([$newest.tasks // [] | .[].sessions[]] | length)}
+    elif $burst.limited != null then
+      {why: "allowance",
+       says: "the host limits this machine since \({at: $burst.limited} | capacity_clock), so sessions and runs share the base",
+       comes: "room comes when it lifts", since: null}
+    elif $burst.on == false then
+      ((((try ($in.record | fromjson) catch null) | objects) // {})
+       | {left, of: ($s.allowance_core_hours * (.shrink // 1))}) as $allowance
+      # The limit is the ceiling again once a twentieth of the allowance is left.
+      | (if $allowance.left == null then null else $allowance.of / 20 - $allowance.left end) as $short
+      | $cpu.cpu.team as $team
+      | {why: "allowance", says: "the allowance is spent, so sessions and runs share the base",
+         comes: (if $short == null or $team == null then "room comes when it refills"
+                 elif $short <= 0 then "room comes once the level step raises the quota"
+                 elif $team >= $base then "none refills while the team uses its whole base"
+                 else "room comes in \(refill_time($short; $base - $team)) at the present use" end),
+         since: null}
+    else null end
+  end;
+
+# The waiting run of <$in>.runs (the run table's entries) that has waited longest for allowance, at
+# 60 minutes or more, as {run, says}; null with no base_cores or no such run. $in also has readings
+# (stored_readings' .readings), cpus (the machine's, or null), now (seconds) and open (the open
+# tasks, [{task, phase}]); <s> the settings and <level> the recorded level. says names the run, what
+# the last hour refilled of the base, the steady use by part against its share, and the tasks with a
+# session to stow, those planning first and then those building.
+def allowance_wait($s; $level; $in):
+  [$in.runs[] | select(.state == "waiting")
+   | .waited = (.short_seconds // 0)
+       + (if .short_since == null then 0 else [0, $in.now - (.short_since | fromdateiso8601)] | max end)
+   | select(.waited >= 3600)] as $long
+  | if $s.base_cores == null or $long == [] then null else
+    ($long | max_by(.waited)) as $run
+  | ([$in.readings[] | select(.cpu != null)][-1] // null) as $cpu
+  | ($level | figure_budget($s; $s.base_cores; $cpu.cpu.cpus // $in.cpus).amount) as $base
+  | steady_samples($in.readings) as $samples
+  | steady_use($samples; $in.now; 3600) as $hour
+  | steady_use($samples; $in.now; 900) as $use
+  | ([$in.readings[-1].tasks // [] | .[] | select(.sessions != []) | .task]) as $with
+  | ([("planning", "building") as $phase
+      | [$in.open[] | select(.phase == $phase and (.task | IN($with[])))] | sort_by(.task[1:] | tonumber)[]
+      | "\(.task) (\(.phase))"]) as $stow
+  | {run: $run.id,
+     says: ("a run has waited \($run.waited / 60 | floor) min for the CPU allowance: \($run.label) (\($run.kind))"
+            + (if ($run.task // "") == "" then "" else " of \($run.task)" end)
+            + (if $hour.covered == 0 then "; no reading gives the steady use"
+               else "; the last hour refilled \([0, $base - $hour.cores] | max | hundredths) core-hours; the steady use is \($use.cores | hundredths) cores (sessions \($use.sessions | hundredths), containers \($use.containers | hundredths), coordinator \($use.coordinator | hundredths)) against its share of \($s.session_share * $base | hundredths) of the base of \($base | hundredths)" end)
+            + (if $stow == [] then "; no task planning or building has a session to stow"
+               else "; the tasks to stow, planning first: \($stow | join(", ")); nothing was stowed" end))}
+  end;
+
 # Whether that file's text <.> says the host's limit was in force at some time from <$start> on: it
 # is, or it was lifted since.
 def host_limited_since($start):
@@ -1704,7 +1894,8 @@ def relief($prior; $figure):
 # machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
 # admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
 # no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes, cores}],
-# every entry this pass admits; and pass the pass file's object, or null.
+# every entry this pass admits; short the ids of the waiting entries the allowance does not cover,
+# or null where nothing was judged; and pass the pass file's object, or null.
 def capacity_pass($in):
   $in.status as $status | $status.room as $room | $status.settings as $s | $status.reading as $r
   | $in.id as $id
@@ -1712,16 +1903,17 @@ def capacity_pass($in):
   | ($in.now | floor | todate) as $at
   | [$in.runs[] | select(.state == "admitted") | .label] as $admitted_runs
   | ($in.pressure == "warn") as $warn
-  | def done($result; $says; $admitted; $reasons):
-      {result: $result, says: $says, admitted: $admitted,
+  # short: the waiting entries the allowance does not cover, whose wait adds up toward the alert.
+  | def done($result; $says; $admitted; $reasons; $short):
+      {result: $result, says: $says, admitted: $admitted, short: $short,
        pass: {at: $at, level_none: ($result == "none"), reasons: $reasons}};
     ([$waiting[] | select(.id == $id) | .kind][0]) as $asked
   # Every waiting entry refused alike, each in says of its kind.
-  | def refused($result; says): done($result; ($asked | says); []; ($waiting | map({(.id): (.kind | says)}) | add // {}));
+  | def refused($result; says): done($result; ($asked | says); []; ($waiting | map({(.id): (.kind | says)}) | add // {}); []);
     if $room.level == "none" then
       refused("none"; "no room for \(.): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)")
     elif $r == null or $room.budget_bytes == null then
-      {result: "unjudged", says: "no reading of the machine's load, so no share to admit \($asked) by: team-capacity sample says why it takes none", admitted: [], pass: null}
+      {result: "unjudged", says: "no reading of the machine's load, so no share to admit \($asked) by: team-capacity sample says why it takes none", admitted: [], short: null, pass: null}
     elif $in.pressure == "critical" then
       refused("wait"; "no room for \(.): the machine is under critical memory pressure, so no run starts; room comes when it eases")
     elif $warn and ($admitted_runs | length) >= runs_under_warn then
@@ -1750,7 +1942,7 @@ def capacity_pass($in):
       | reduce ($waiting | sort_by([.asked == null, .asked, .id])[]) as $w
           ({holds: $holds, growth: $growth, cores: ($in.runs | runs_cores($in.costs; $s)), runs: ($live | length),
             held: ($gate.held // 0),
-            aside: null, admitted: [], reasons: {},
+            aside: null, admitted: [], reasons: {}, short: [],
             exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
@@ -1766,6 +1958,7 @@ def capacity_pass($in):
            | ($in.avail - $reserve - $claims - .growth) as $free
            | ($share_idle - .holds) as $shared
            | ([$free, $shared] | min) as $fits
+           | (if $gate != null and $gate.limited == null and ($covered | not) then .short += [$w.id] else . end)
            | if $gate.limited != null then
                # Nothing starts, so no run waits behind another.
                .reasons[$w.id] = "no room for \($w.kind): " + ($gate | limited_says)
@@ -1812,7 +2005,7 @@ def capacity_pass($in):
       | . as $walk
       | ([$walk.admitted[] | select(.id == $id)][0]) as $got
       | done(if $got != null then "admitted" else "wait" end; ($got.says // $walk.reasons[$id]);
-             [$walk.admitted[] | del(.says)]; $walk.reasons)
+             [$walk.admitted[] | del(.says)]; $walk.reasons; $walk.short)
     end;
 
 # team-level status --json's object (team-level/1) from the current mode and level <now>

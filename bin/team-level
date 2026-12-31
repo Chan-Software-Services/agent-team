@@ -44,11 +44,15 @@
 #          "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB
 #          reserved; load 0.4 per core; T171 and T174 stow." The load, which ends the level's
 #          words wherever they are said, is "load 0.4 per core", or with the cores full "load
-#          3.63 per core, full since 22:19, so new work waits" (the time in Daniel's zone, left out
-#          with none), or "load unreadable". The line ends with the tasks team-capacity plan says
-#          must stow, in task number order, or "nothing needs to stow" ("what must stow is unknown"
-#          when the plan fails, its reason on stderr). A limit it could not set is said on
-#          stderr; the record stands (exit 0).
+#          3.63 per core, full since 22:19, so new work waits", or with the team's base full
+#          "load 3 per core; the team's base is full since 22:19, so new work waits" (each time
+#          in Daniel's zone, left out with none), or while the limit is the base "load 3 per
+#          core; the team is held to its base, so new work waits", or with a high load and the
+#          cores not full "load 3 per core; the team is at its own limit of 4 cores, its work
+#          queues there; the machine is 55% idle", or "load unreadable". The line ends with the
+#          tasks team-capacity plan says must stow, in task number order, or "nothing needs to
+#          stow" ("what must stow is unknown" when the plan fails, its reason on stderr). A
+#          limit it could not set is said on stderr; the record stands (exit 0).
 # auto     Records automatic mode at the level auto picks from the newest reading (one taken
 #          first when the newest is over 10 minutes old): {ts, mode: "auto", level, by: "Daniel",
 #          machine, reason, reading} (with discord_message), then applies the limits and prints
