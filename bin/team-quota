@@ -157,8 +157,10 @@ elif [[ ${1:-} == usage || ${1:-} == status ]]; then
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 if [[ ${1:-} == usage ]] && why=$(assistant_refusal "runs no team-quota usage"); then die "$why"; fi
-# shellcheck source=bin/lib/reading.sh
-source "$TEAM_LIB/reading.sh"
+if [[ ${1:-} == status ]]; then
+  # shellcheck source=bin/lib/reading.sh
+  source "$TEAM_LIB/reading.sh"
+fi
 
 USAGE="usage: team-quota line | status [--json] | usage [--if-due]"
 
