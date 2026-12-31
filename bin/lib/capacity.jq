@@ -10,7 +10,8 @@ include "stack";
 
 # The machine's capacity settings (~/.config/agent-team/capacity.json), every key optional, each
 # with its default and its kind (settings_problems in stack.jq). The machine's own figures,
-# base_cores, ceiling_cores and memory_gib, have no default: each is read only when given.
+# base_cores, ceiling_cores and memory_gib, have no default here: base_cores and memory_gib are
+# read only when given, and an unset ceiling_cores is ceiling_default's.
 def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
    rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, test_gib: 1.5,
