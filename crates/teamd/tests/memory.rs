@@ -1872,24 +1872,29 @@ fn staged_forms(judged: &str) -> Vec<(&'static str, Files)> {
 
 #[test]
 fn dropping_a_half_filed_memory_puts_back_the_line_of_the_memory_in_the_file() {
-    for (what, files) in staged_forms(HELD) {
-        let home = Home::new(&[
-            opened("T7"),
-            proposed(FACT_ID, "fact", FACT),
-            approved(FACT_ID),
-        ]);
-        home.body(FACT);
-        held_and_listed(&home);
-        let before = tree(&home);
-        let served = home.serve_started();
-        for (suffix, text) in &files {
-            home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+    let daniels = HELD.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(daniels, HELD);
+    for held_there in [HELD, &daniels] {
+        for (what, files) in staged_forms(held_there) {
+            let home = Home::new(&[
+                opened("T7"),
+                proposed(FACT_ID, "fact", FACT),
+                approved(FACT_ID),
+            ]);
+            home.body(FACT);
+            held_and_listed(&home);
+            home.write("memory/proj/drain-at-the-claim.md", held_there);
+            let before = tree(&home);
+            let served = home.serve_started();
+            for (suffix, text) in &files {
+                home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+            }
+            list_the_dropped_memory(&home);
+            assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+            assert_eq!(tree(&home), before, "{what}");
+            assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
+            assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
         }
-        list_the_dropped_memory(&home);
-        assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
-        assert_eq!(tree(&home), before, "{what}");
-        assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
-        assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
     }
 }
 
@@ -2023,6 +2028,62 @@ fn dropping_a_half_filed_memory_after_an_amend_of_its_name_puts_back_the_staged_
         assert_eq!(tree(&home), before, "{what}");
         assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
     }
+}
+
+#[test]
+fn dropping_a_memory_of_daniels_word_is_refused_and_keeps_its_staged_copy() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve_started();
+    let words = FACT.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(words, FACT);
+    home.write("memory/proj/drain-at-the-claim.md", &words);
+    home.write("memory/proj/MEMORY.md", &format!("{FACT_INDEX_LINE}\n"));
+    home.stage(FACT_ID, INDEX_RECORD, &words);
+    let before = tree(&home);
+    let staged = home.staged();
+    let refusal = served
+        .discard(FACT_ID)
+        .expect_err("a memory of Daniel's word")
+        .to_string();
+    assert!(
+        refusal.contains("memory/proj/drain-at-the-claim.md is a memory of Daniel's word"),
+        "{refusal}"
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), staged);
+    assert!(home.events("proposal-dropped").is_empty());
+}
+
+#[test]
+fn dropping_a_memory_of_daniels_word_whose_front_matter_does_not_read_is_refused() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve_started();
+    let unclosed = FACT.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    let unclosed = unclosed.replacen("\n---\n", "\n", 1);
+    assert_eq!(unclosed.matches("---").count(), 1);
+    home.write("memory/proj/drain-at-the-claim.md", &unclosed);
+    home.write("memory/proj/MEMORY.md", &format!("{FACT_INDEX_LINE}\n"));
+    let before = tree(&home);
+    let refusal = served
+        .discard(FACT_ID)
+        .expect_err("a memory of Daniel's word")
+        .to_string();
+    assert!(
+        refusal.contains("memory/proj/drain-at-the-claim.md is a memory of Daniel's word"),
+        "{refusal}"
+    );
+    assert_eq!(tree(&home), before);
+    assert!(home.events("proposal-dropped").is_empty());
 }
 
 #[test]
@@ -3459,6 +3520,23 @@ fn dropping_a_memory_another_replaced_leaves_the_other_ones_file() {
     assert_eq!(tree(&home), before);
     assert_eq!(drop("r-4").unfiled.as_deref(), Some("memory/proj/one.md"));
     assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn dropping_a_memory_another_replaced_is_done_when_the_other_one_records_daniels_word() {
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &small("one", "the newer rule"))]);
+    home.body(&small("one", "the newer rule"));
+    served.revise("file\tr-1\tindex\n", &[]).expect("filed");
+    served
+        .approve_over("r-4", true, None, false)
+        .expect("replaced");
+    let held = home.text("memory/proj/one.md").expect("the memory");
+    let daniels = held.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(daniels, held);
+    home.write("memory/proj/one.md", &daniels);
+    let before = tree(&home);
+    assert_eq!(served.discard("r-1").expect("dropped"), None);
+    assert_eq!(tree(&home), before);
 }
 
 #[test]

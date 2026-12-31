@@ -5,13 +5,14 @@
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
 #   lock        held by flock(1) from the entry's making to its maker's end
 #   entry.json  {id, kind, seed_kind, exclusive, task, role, label, pid, since, asked,
-#               state, estimate_bytes, cores, admitted}: state is queued (waiting for the
+#               state, estimate_bytes, cores, unsized, admitted}: state is queued (waiting for the
 #               heavy-run lock), waiting (for memory and cores) or admitted; since (made),
 #               asked (first waited for them) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
 #               estimate_bytes and cores are the memory and the cores the pass admitted it
 #               with, or, for a run that went on without admission, its kind's estimate and
-#               null; seed_kind, task, role, asked, estimate_bytes, cores and admitted may be
-#               null
+#               null; unsized, which the pass writes as it admits, is true for a heavy run of a
+#               size not known that it held at the idle room; seed_kind, task, role, asked,
+#               estimate_bytes, cores and admitted may be null
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said.

@@ -323,14 +323,15 @@ A heavy run's kind is `heavy:tests-run` for the whole of `tests/run`, `heavy:tes
 A test run's kind is `test:agent-team:shellcheck` for `tests/run shellcheck` with one or two scripts to check, `test:agent-team:tests-run-rust` for `tests/run rust`, and `test:<project>:<command>` for a routed call ("Who asks" below).
 A run given no kind takes its label's first word, its file name when it is a path, so a script's kind is one from every checkout and no path goes in `costs.jsonl`.
 When systemd's user manager does not answer, the run says so once and goes in its process group alone, measured as on macOS.
-A run that was stopped, or whose memory no look read, writes nothing, since its peak would understate the kind's; a run stopped to free memory ("Memory pressure" below) writes its line when its peak is above its estimate, which can only raise it.
+A run that was stopped, or whose memory no look read, writes nothing, since its peak would understate the kind's; a run stopped to free memory ("Memory pressure" below) writes its line when its peak is above its estimate, which can only raise it, but for a heavy run the pass held at the idle room because its size is not known ("The pass" below), which writes none, since its peak could lower its kind's estimate.
 `team-heavy stop` ends the whole tree of the run that holds the heavy-run lock, and `team-heavy stop --task T<n>` that of every live run of the task (its scope on Linux, its process group's TERM then KILL after 10 seconds), so a worker blocked in a test returns to read its STOW.
 It never reaches a Docker container the run started, which rootful Docker keeps outside the scope and the process group, and the stopped test's own cleanup never runs: a team stack goes with its task's stack, by `team-stack`, and any other container stays: a stopped `tests/run toolkits` leaves its throwaway MongoDB (`toolkit-test-<hex>`, labelled `agent-team-test=toolkits`) running, which `team-janitor`'s report lists as not the team's and only a hand removal (`docker rm --force --volumes <name>`) takes.
 
 `team-capacity costs` gives each kind's estimate: from 5 samples, the 90th percentile of the last 20 samples plus 10%; before that, the seed.
 A `session:<role>` kind's samples are the `mean_bytes` of its lines that have one, so its estimate is the role's average use, such as `session:builder: 0.6 GiB, learned from 7 sessions' average use, 0.3 GiB to 0.6 GiB`; a session line without `mean_bytes` is never a sample.
 It is the 90th percentile and not the plain mean because the difference between a role's estimate and a session's own use is the room its runs are paid from ("What is reserved"), and a margin above the average keeps the test runs' queue short; over 20 sessions it also smooths the rough average of one.
-A kind of one part of `tests/run` also names `heavy:tests-run` as the kind to seed from, so until it has 5 samples of its own it is estimated at the lower of `heavy_gib` and that kind's estimate: the parts run one after another, so the whole suite's peak bounds each, and at `heavy_gib` alone a part might never be admitted and so never learn its own figure.
+A kind of one part of `tests/run` also names `heavy:tests-run` as the kind to seed from, so until it has 5 samples of its own it is estimated at the lower of `heavy_gib` and that kind's estimate, since the parts run one after another and so the whole suite's peak bounds each.
+A heavy run of a kind not measured yet whose estimate is over what an idle machine has free is admitted at that room when it is `test_gib` or more ("The pass" below), so that there a seed does not keep its kind from ever running and learning its own figure.
 Every other kind's samples are the peaks of its lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; the rest's `footprint` or `working_set`.
 The rest's lines from before 2026-11-09 have no measure, their peaks the kernel's `MemoryPeak`, page cache counted, so they stay in `costs.jsonl` and are never samples, and each such kind is on its seed again until it has 5 new ones.
 But such a peak bounds the same work's working set from above, so while such a kind, never a session's, has fewer than 5 samples and 5 or more of those old lines, its estimate is the lower of its seed and what those lines give the same way (`source` `before`): on home-pc on 2026-11-09 a tests run's old lines gave 2.7 GiB against `heavy_gib`'s 5, so leaving the old lines out never raises its estimate above what they give.
@@ -435,6 +436,11 @@ While a heavy run is admitted, and once an earlier one was admitted or held in t
 A waiter that does not fit is passed by those behind it, until it has waited 120 seconds since it asked and its memory fits the idle room, the room with no run live: then nobody behind it is admitted.
 Its cores always fit then, since one run may go alone.
 So a large run is passed for two minutes at most, and one that does not fit an idle machine never blocks the line.
+The size of a heavy run is not known while its kind has fewer than 5 samples of its own.
+When such a run's estimate is over the idle room and the idle room is at least `test_gib`, the pass estimates it at the idle room instead.
+So it is admitted once no run is live, nobody behind it is admitted once it has waited 120 seconds, its entry records that figure, which later passes and the relief count, and its `team-heavy` says as it starts `team-heavy: the size of a heavy:<kind> run is not known yet, so it starts alone, held at the <figure> free for runs`.
+With less than `test_gib` of idle room it waits, and when its estimate is over `test_gib` its line says that its size is not known and how much must be free.
+A heavy run of a kind with 5 samples or more is never held under its estimate.
 A test run that finds a pass under 5 seconds old with its own reason in it takes that answer, since a pass costs about 0.7 seconds on the laptop.
 
 A run fits when its memory and its cores both fit.
@@ -445,7 +451,7 @@ Its memory fits when its estimate is at most its room, the lower of two:
 
 The claims are what the reserved stacks, gates and admissions are over their use: the room promised to work that has not grown yet.
 An admitted entry holds the larger of its estimate and its peak, never less than its use; a test run admitted 10 minutes holds its peak alone, while a heavy run, whose spike may come late, holds the larger of the two for its whole time.
-A run's estimate is its kind's ("Learned costs"), else `test_gib` or `heavy_gib`.
+A run's estimate is its kind's ("Learned costs"), else `test_gib` or `heavy_gib`, or the idle room for a heavy run of a size not known, as above.
 So when a pass admits a run, the team's memory outside its runs, the claims and what the runs hold fit the level's budget as that pass read it: for as long as the other programs and the sessions use what the pass saw, no run takes the team over it, and no task is stowed to make room for one.
 On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is at least the budget less the stacks' reservations ("The limits").
 
@@ -490,7 +496,8 @@ These runs and spikes are the stated limits:
 
 - a command no route names;
 - a test command behind an unlisted wrapper, after another command (a leading `cd <dir>` aside) or on a later line, or beside a self-admitting command in one call;
-- a heavy run that does not fit beside the team: it waits for the team to shrink, and exits 75 at its wait's end;
+- a heavy run of a measured kind that does not fit beside the team, or one of a size not known whose estimate is over the idle room while that room is under `test_gib`: it waits for the team to shrink, and exits 75 at its wait's end;
+- a heavy run of a size not known, held at the idle room: it may need more, which the pressure gate and the relief catch, and on Linux the slice's limits, and if memory frees while it runs, another run may be admitted beside it;
 - a run whose `team-heavy` and sampler are both killed: its entry is dead and holds nothing, while its command may run on, seen only as memory the machine no longer has;
 - pressure no run caused (an unrouted command, Daniel's own programs): the relief stops a run that is not the cause, and the budget and the stow plan hold the sessions;
 - a test run whose entry could not be made;

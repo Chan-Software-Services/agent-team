@@ -17,6 +17,8 @@ use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use tokio::sync::Notify;
 
+use team_model::authority::Verb;
+
 use crate::wire::{API_VERSION, Hello, socket_path};
 
 pub type Script = Arc<dyn Fn(&Call) -> Reply + Send + Sync>;
@@ -115,7 +117,7 @@ impl Seen {
     pub fn except_hello(&self) -> Vec<Call> {
         self.all()
             .into_iter()
-            .filter(|call| call.path != "/v1/hello")
+            .filter(|call| call.path != Verb::Hello.path())
             .collect()
     }
 
@@ -317,7 +319,7 @@ async fn answer(
         home: serving.home.clone(),
         nth: 0,
     });
-    let reply = if call.path == "/v1/hello" {
+    let reply = if call.path == Verb::Hello.path() {
         (serving.greeting)(call.nth).unwrap_or_else(|| Reply::json(200, serving.hello.clone()))
     } else {
         (serving.script)(&call)

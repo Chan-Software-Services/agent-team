@@ -78,6 +78,35 @@ fn a_recorded_report_s_notice_names_its_launch_kind_and_next() {
 }
 
 #[test]
+fn an_allowed_way_taken_owes_no_notice_and_a_block_beside_it_still_does() {
+    let taken = "20261202T213200Z-0a1b2c";
+    let replay = replayed(&[
+        launch(SESSION, "03"),
+        stamped(
+            json!({"task": "T7", "event": "denied", "role": "builder", "session": SESSION,
+                   "what": "mv", "why": "command-guard refused the jar move",
+                   "way": "moved it by its full name"}),
+            taken,
+            "allowed-way",
+            SESSION,
+        ),
+        stamped(
+            json!({"task": "T7", "event": "blocked", "what": "the pantry is shut",
+                   "why": "no key fits"}),
+            ID,
+            "blocked",
+            SESSION,
+        ),
+    ]);
+    assert_eq!(
+        texts(&replay),
+        [format!(
+            "T7 report {ID} from T7-builder-03: blocked; next: team-next T7 --report {ID}"
+        )]
+    );
+}
+
+#[test]
 fn a_record_whose_session_no_known_launch_has_leaves_out_from() {
     let replay = replayed(&[launch(SESSION, "03"), failed(ID, "c0000002")]);
     assert_eq!(

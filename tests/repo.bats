@@ -1549,11 +1549,19 @@ lock_holds_none_before() { # <package> <version> [<major>]
   lock_holds_none_before @hono/node-server 2.1.6
 }
 
-# servers/ takes hono 4.13.16 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
-# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2), which the same two parents allow;
-# tests/toolkits/servers-hono.test.mjs checks both still serve with it.
-@test "servers/package-lock.json holds no hono before 4.13.16" {
-  lock_holds_none_before hono 4.13.16
+# servers/ takes hono 4.13.26 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
+# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2, GHSA-fchq-xxfc-3c5m), which the
+# same two parents allow; tests/toolkits/servers-hono.test.mjs checks both still serve with it.
+@test "servers/package-lock.json holds no hono before 4.13.26" {
+  lock_holds_none_before hono 4.13.26
+}
+
+# servers/ takes domutils 4.1.0 or later (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf,
+# GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp). htmlparser2
+# 10 (under linkedom) asks for ^3, which has no fixed release, so servers/package.json overrides it;
+# tests/toolkits/servers-domutils.test.mjs checks htmlparser2 and linkedom still read pages with it.
+@test "servers/package-lock.json holds no domutils before 4.1.0" {
+  lock_holds_none_before domutils 4.1.0
 }
 
 # servers/ takes mongodb 7.8.0 or later (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm), the driver the
@@ -2631,6 +2639,22 @@ COMMANDS
     command=$'cat > tickets/11-x.md <<\'EOF\'\nNarrow the deny rule on migrate_user_emails.py to its execution forms.\nEOF'
     if denied "$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
   done
+}
+
+@test "the deny model reads a settings file's rules once, and again once the file changes" {
+  local settings=$BATS_TEST_TMPDIR/settings.json reads=$BATS_TEST_TMPDIR/reads command
+  echo '{"permissions": {"deny": ["Bash(tool *)"]}}' >"$settings"
+  jq() { echo read >>"$reads"; command jq "$@"; }
+  for command in "tool x" "tool y" "tool z"; do
+    denied_in "$settings" "$command" || { echo "not denied: $command" >&2; return 1; }
+  done
+  if denied_in "$settings" "other x"; then echo "denied: other x" >&2; return 1; fi
+  assert_equal "$(wc -l <"$reads")" 1
+  # Changed in place, to rules of the same size.
+  echo '{"permissions": {"deny": ["Bash(else *)"]}}' >"$settings"
+  if denied_in "$settings" "tool x"; then echo "judged by the rules before the change: tool x" >&2; return 1; fi
+  denied_in "$settings" "else x" || { echo "judged by the rules before the change: else x" >&2; return 1; }
+  assert_equal "$(wc -l <"$reads")" 2
 }
 
 # Claude Code strips a command's wrappers before it matches a deny rule, so a rule naming a bare
