@@ -158,6 +158,7 @@ impl Running<'_> {
         runner.start(Background::Findings, || findings::beat(engine()));
         runner.start(Background::Proposals, || queue_verbs::beat(engine()));
         runner.start(Background::HeldProof, || prove_held(engine()));
+        runner.start(Background::Settings, || crate::settings::beat(engine()));
     }
 
     pub fn publish(&self, beating: Option<u32>, status: ScheduleStatus) {

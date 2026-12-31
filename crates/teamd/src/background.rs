@@ -23,6 +23,7 @@ pub enum Background {
     Findings,
     Proposals,
     HeldProof,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +68,8 @@ impl Background {
             | Background::DayRoll
             | Background::Findings
             | Background::Proposals
-            | Background::HeldProof => Stop::Left,
+            | Background::HeldProof
+            | Background::Settings => Stop::Left,
             Background::LeaseWatch => Stop::AfterTheWriter,
         }
     }
@@ -194,7 +196,7 @@ mod tests {
     const SHORT: Duration = Duration::from_millis(50);
     const HANG: Duration = Duration::from_secs(20);
 
-    const EVERY: [Background; 15] = [
+    const EVERY: [Background; 16] = [
         Background::CoordinatorNotices,
         Background::LeaseWatch,
         Background::Inbox,
@@ -210,6 +212,7 @@ mod tests {
         Background::Findings,
         Background::Proposals,
         Background::HeldProof,
+        Background::Settings,
     ];
 
     #[derive(Clone, Default)]
@@ -414,6 +417,7 @@ mod tests {
             Background::Findings,
             Background::Proposals,
             Background::HeldProof,
+            Background::Settings,
         ] {
             let told = Told::default();
             let logged = run(async {

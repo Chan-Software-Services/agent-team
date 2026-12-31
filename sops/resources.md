@@ -54,6 +54,7 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 ## The settings
 
 `~/.config/agent-team/capacity.json` is the machine's own, beside `stack.json`, never moved between machines; every key is optional, and a file that is not one JSON object, a key of the wrong kind or an unknown key is refused, naming each problem.
+A broken or changed settings file is `teamd`'s to put back or ask about: `sops/repairs.md`.
 
 | Key | Default | What it sets |
 | - | - | - |

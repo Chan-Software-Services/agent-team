@@ -165,6 +165,21 @@ The merge stop `team-merge` logs for the team's own project when a revert of an 
 **Grant**:
 Access a session is given for one launch by Daniel's word, apart from any toolkit.
 
+**Machine setting**:
+A file of a machine's own that the team reads and Daniel sets, `capacity.json` or `stack.json`.
+
+**Good copy**:
+The last text of a machine setting that was valid and in force, kept byte for byte, whoever wrote it.
+
+**Repair target**:
+The text a repair writes: the good copy, or the settled text when Daniel did not confirm the good copy's settings.
+
+**Settled text**:
+The last text of a machine setting that Daniel stands behind: the first one seen, or one they answered for.
+
+**Repair**:
+Putting a machine setting or a service of the team's back to a state that held before, without asking, told to Daniel afterwards; it never sets a new value.
+
 **Tier**:
 How freely an action may be taken: free, approve each time, or banned even when approved.
 

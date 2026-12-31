@@ -32,6 +32,7 @@ use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
 use team_core::sessions::{self, Listed, NamedView, Need, Poll, View};
+use team_core::settings::Settings;
 use team_core::words::Words;
 use team_core::writer::{self, Answer, Batch, Batched, Mark, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
@@ -91,6 +92,7 @@ pub enum Job {
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
     },
     Todos(oneshot::Sender<Result<Todos, Error>>),
+    Settings(oneshot::Sender<Result<Settings, Error>>),
     Inbox(
         inbox::Planning,
         oneshot::Sender<Result<inbox::Planned, Error>>,

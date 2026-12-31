@@ -17,6 +17,7 @@ use team_model::contract::{
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
 use team_model::role::Role;
+use team_model::setting::MachineSetting;
 use team_model::upcast::{CURRENT_VERSION, upcast};
 
 fn repo_file(path: &str) -> String {
@@ -1139,7 +1140,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 91);
+    assert_eq!(table.len(), 92);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -1807,4 +1808,78 @@ fn the_preference_kind_is_the_teams_line_written_by_teamd_with_the_specs_fields(
     );
     assert!(TEAM_KINDS.contains(&"preference"));
     assert!(TEAMD_KINDS.contains(&"preference"));
+}
+
+#[test]
+fn the_setting_kind_is_the_teams_line_written_by_teamd_with_the_specs_fields() {
+    let broken = json!({"state": ["broken"]});
+    assert_eq!(
+        CONTRACT.kind("setting").map(KindSpec::to_json),
+        Some(json!({
+            "writer": "teamd",
+            "about": "a line of what teamd saw of one of a machine's settings, the team's: good is the text in force, now the good copy; broken is a text that is not valid, with why it is not repaired, or without why as its repair starts; repaired is the text the repair wrote; written by teamd alone",
+            "required": {
+                "name": ["capacity", "stack"],
+                "machine": "string",
+                "state": ["good", "broken", "repaired"],
+                "sha": "string"
+            },
+            "optional": {
+                "was": "string",
+                "settled": ["first", "answer", "back"],
+                "problem": "string",
+                "why": ["no-good", "refused", "twice", "failed", "copy-lost", "unread", "still"]
+            },
+            "field_when": {"settled": {"state": ["good"]}, "problem": broken, "why": broken}
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"setting"));
+    assert!(TEAMD_KINDS.contains(&"setting"));
+    assert_eq!(
+        MachineSetting::ALL.map(|setting| (setting.as_str(), setting.file())),
+        [("capacity", "capacity.json"), ("stack", "stack.json")]
+    );
+}
+
+#[test]
+fn a_setting_line_takes_each_field_only_on_its_state_and_only_the_task_team() {
+    let line = |state: &str, field: &str, value: &str| {
+        let mut line = json!({"ts": "2026-12-01T00:00:00Z", "task": "team", "event": "setting", "name": "stack", "machine": "one", "state": state, "sha": "absent"});
+        line[field] = json!(value);
+        line
+    };
+    for (state, field, value) in [
+        ("good", "settled", "back"),
+        ("good", "was", "absent"),
+        ("broken", "problem", "it holds no object"),
+        ("broken", "why", "twice"),
+        ("repaired", "was", "unread"),
+    ] {
+        assert_eq!(
+            CONTRACT.append_problems(&line(state, field, value), "teamd"),
+            Vec::<String>::new(),
+            "{state} {field}"
+        );
+    }
+    for (state, field, value, only) in [
+        ("good", "problem", "x", "broken"),
+        ("repaired", "why", "still", "broken"),
+        ("broken", "settled", "answer", "good"),
+    ] {
+        assert_eq!(
+            CONTRACT.append_problems(&line(state, field, value), "teamd"),
+            [format!(
+                "a setting's {field} is only for state {only}, not \"{state}\""
+            )]
+        );
+    }
+    let mut of_a_task = line("good", "was", "absent");
+    of_a_task["task"] = json!("T1");
+    assert_eq!(CONTRACT.append_problems(&of_a_task, "teamd").len(), 1);
+    assert_eq!(
+        CONTRACT
+            .append_problems(&line("good", "was", "absent"), "coordinator")
+            .len(),
+        1
+    );
 }
