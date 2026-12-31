@@ -668,14 +668,24 @@ def cores_text: "\(.) core\(if . == 1 then "" else "s" end)";
 # keeps a load exactly at a figure that binary floats cannot hold (4.8 on 12 at 0.4) full.
 def cores_full($load; $cpus; $figure): $load / $cpus >= $figure - 1e-9;
 
+# The share of its cores the machine stood idle over the time a stored reading covers, by the
+# kernel's own idle time, which time the host withheld is no part of; null when the reading has no
+# figure (macOS, the first reading after a boot).
+def idle_share: try (.cpu.idle / .cpu.cpus) catch null;
+
+# Whether that idle share <.> leaves a load at the figure to fill the machine: under a tenth, or no
+# figure, when the load decides alone.
+def machine_busy: . == null or . < 0.1;
+
 # Since when the machine's cores have been full at <figure> per core: the time (its at) of the
 # earliest reading of the unbroken run of latest readings (<readings>, oldest first) whose load is
-# at or above it on that reading's cores, each at most 15 minutes before the one after it and the
-# newest at most 15 minutes before <now> (seconds), so time nobody read is never counted; null
-# when there is none. A reading with no load is not full. One stamped over 60 seconds ahead of
-# <now> (the clock put back since) is stale, as take_reading says, and left out.
+# at or above it on that reading's cores and whose idle share is machine_busy, each at most 15
+# minutes before the one after it and the newest at most 15 minutes before <now> (seconds), so time
+# nobody read is never counted; null when there is none. A reading with no load is not full. One
+# stamped over 60 seconds ahead of <now> (the clock put back since) is stale, as take_reading says,
+# and left out.
 def load_full_since($figure; $readings; $now):
-  def full: try cores_full(.load.five; .load.cpus; $figure) catch false;
+  def full: try (cores_full(.load.five; .load.cpus; $figure) and (idle_share | machine_busy)) catch false;
   ([$readings[] | select((.at | fromdateiso8601) <= $now + 60)] | reverse) as $newest_first
   | (first(range(0; $newest_first | length) as $i
        | (if $i == 0 then $now else $newest_first[$i - 1].at | fromdateiso8601 end) as $after
@@ -684,28 +694,45 @@ def load_full_since($figure; $readings; $now):
      // ($newest_first | length)) as $run
   | if $run == 0 then null else $newest_first[$run - 1].at end;
 
+# The idle share of the newest of <readings> at most 15 minutes before <now>, or null.
+def idle_now($readings; $now):
+  [$readings[] | select((.at | fromdateiso8601) | . <= $now + 60 and $now - . <= 900)][-1] | idle_share;
+
 # " since 22:19" after "full", from cpu_load's object, in the zone capacity_clock reads; "" with no
 # since.
 def since_words: if .since == null then "" else " since \({at: .since} | capacity_clock)" end;
 
 # The load and whether the machine's cores are full, the one judge of the load: from the settings
-# <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it
-# could not be read, a string), the machine's cores <cpus> (null when unread), the stored readings
-# <readings> (stored_readings' .readings) and the time <now> (seconds): {load, cpus, per_core,
-# figure (load_per_core), full (the unrounded load per core at or above the figure, false with no
-# load), since (load_full_since's while full, else null), error (the reason, else null), says}.
-# says names the time in the zone of the jq process's TZ, Daniel's (capacity_clock).
-def cpu_load($settings; $load; $cpus; $readings; $now):
+# <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it could
+# not be read, a string), the machine's cores <cpus> (null when unread), the team's own limit in
+# cores <limit> (team_limit's; null when not asked), the stored readings <readings>
+# (stored_readings' .readings) and the time <now> (seconds): {load, cpus, per_core, figure
+# (load_per_core), full (the unrounded load per core at or above the figure and the idle share
+# machine_busy, false with no load), queued (that load on a machine that is not full, the words for
+# it; else null), since (load_full_since's while full, else null), error (the reason, else null),
+# says}. says names the time in the zone of the jq process's TZ, Daniel's (capacity_clock).
+def cpu_load($settings; $load; $cpus; $limit; $readings; $now):
   $settings.load_per_core as $figure
   | (if ($load | type) == "number" then $load / $cpus else null end) as $per_core
-  | ($per_core != null and cores_full($load; $cpus; $figure)) as $full
+  | ($per_core != null and cores_full($load; $cpus; $figure)) as $high
+  | idle_now($readings; $now) as $idle
+  | ($high and ($idle | machine_busy)) as $full
+  # A full machine never reads as a tenth idle, however near it was.
+  | (if $idle == null then null else $idle * 100 | round | [., if $full then 9 else 100 end] | min end) as $percent
   | {load: (if $per_core == null then null else $load | hundredths end), cpus: $cpus,
-     per_core: (if $per_core == null then null else $per_core | hundredths end), figure: $figure, full: $full,
+     per_core: (if $per_core == null then null else $per_core | hundredths end), figure: $figure,
+     full: $full,
+     queued: (if $high and ($full | not) then
+                "the team is at its own limit of \($limit | hundredths | cores_text), its work queues there; "
+                + "the machine is \($percent)% idle"
+              else null end),
      since: (if $full then load_full_since($figure; $readings; $now) else null end),
      error: (if $per_core == null then $load else null end)}
   | . + {says: (if .error != null then "the load average could not be read (\(.error)), so memory alone decides"
                 else "load \(.load) on \(.cpus | cores_text) over 5 minutes, \(.per_core) per core" as $read
-                  | if .full then "the machine's cores are full\(since_words): \($read), and new work waits at \(.figure) or more"
+                  | (if $percent == null then "" else ", \($percent)% idle" end) as $spare
+                  | if .full then "the machine's cores are full\(since_words): \($read)\($spare), and new work waits at \(.figure) or more"
+                    elif .queued != null then "\($read); \(.queued)"
                     else "\($read); new work waits at \(.figure) or more" end
                 end)};
 
@@ -1156,6 +1183,13 @@ def burst_cores($s; $level; $burst; $cpus):
   | {on: $on, limit: $limit, containers: $containers, side: $side,
      workers: ([$s.min_cores, $limit - $containers - $side] | max), each: ([$s.min_cores, $limit] | max)};
 
+# The team's own CPU limit in cores at the level <level>: with a base, its quota's limit under the
+# allowance record <burst> (stored_burst's), else the level's budget; <cpu> is the newest reading
+# with CPU (or null), <cpus> the machine's cores where no reading says them.
+def team_limit($s; $level; $burst; $cpu; $cpus):
+  if $s.base_cores != null then burst_cores($s; $level; $burst; $cpu.cpu.cpus // $cpus).limit
+  else capacity_budget($s; $level; null; $cpu; $cpus).cores end;
+
 # The cores runs may use and hold at the level <level>, from the settings <s>, the burst <burst> (as
 # burst_cores takes it), the stored readings' samples <samples> (capacity_samples'),
 # capacity_costs' array <costs>, the run table's entries <runs> and the machine's cores <cpus>:
@@ -1239,7 +1273,8 @@ def cores_short: "\(one_decimal) core\(if . == 1 then "" else "s" end)";
 # full since 22:19, so new work waits", or "load unreadable".
 def load_short:
   if .error != null then "load unreadable"
-  else "load \(.per_core) per core" + (if .full then ", full\(since_words), so new work waits" else "" end)
+  else "load \(.per_core) per core" + (if .full then ", full\(since_words), so new work waits"
+                                       elif .queued != null then "; \(.queued)" else "" end)
   end;
 
 # The level's one line from team-level's team-level/1 object, which the coordinator posts: "manual,

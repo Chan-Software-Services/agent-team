@@ -1705,9 +1705,18 @@ status_program() {
 # cpu_load's object (capacity.jq), on one line, for the load <load> (load_now's) over the readings
 # in <file>, after read_settings: judge_load <load> <file>
 judge_load() {
-  { cat "$2" 2>/dev/null || true; } | jq -Rnc -L "$TEAM_LIB" --argjson given "$GIVEN" --argjson load "$1" '
+  { cat "$2" 2>/dev/null || true; } | jq -Rnc -L "$TEAM_LIB" --argjson given "$GIVEN" --argjson load "$1" \
+    --rawfile record <(cat "$RECORD" 2>/dev/null || true) \
+    --rawfile allowance <(cat "$ALLOWANCE" 2>/dev/null || true) '
     include "capacity"; include "stack";
-    cpu_load($given | capacity_settings; $load.five // $load.error; $load.cpus; [inputs] | stored_readings | .readings; now)'
+    ($given | capacity_settings) as $s
+    | ($record | split("\n") | level_records | level_current) as $level
+    | ([inputs] | stored_readings | .readings) as $readings
+    | ([$readings[] | select(.cpu != null)][-1] // null) as $cpu
+    | cpu_load($s; $load.five // $load.error; $load.cpus;
+        if $load.cpus == null then null
+        else team_limit($s; $level.level; $allowance | stored_burst; $cpu; $load.cpus) end;
+        $readings; now)'
 }
 
 # The load now with its verdict (judge_load), after read_settings. Only with the cores full, when
@@ -1718,6 +1727,8 @@ load_verdict() {
   # Read in a $(...), where errexit is off, so each step returns its own failure.
   load=$(load_now) || return 1
   cpu=$(judge_load "$load" /dev/null) || return 1
+  # With no readings a load at the figure reads as full, so only then is the clock needed, and the
+  # readings, which may then say the machine is idle.
   if jq -e .full <<<"$cpu" >/dev/null; then
     daniel_zone >/dev/null
     # capacity.jq's capacity_clock reads the jq process's TZ.
@@ -1965,11 +1976,6 @@ admit() {
     return
   fi
   read_settings
-  # The load, and with the cores full whether a session asked for is new work, which waits for them.
-  cpu=$(load_verdict)
-  if [[ $kind == session:* ]] && jq -e .full <<<"$cpu" >/dev/null; then
-    new=$(asked_is_new)
-  fi
   WEEK=null
   [[ $kind != session:* ]] || read_week
   # Two admission ids, 12 hex digits each, the second for a clash of the first with one in the file.
@@ -1978,6 +1984,13 @@ admit() {
     [[ $new_ids =~ ^[0-9a-f]{24}$ ]] || die "could not read 12 random bytes from /dev/urandom for an admission id"
   fi
   admission_inputs
+  # The load, judged after a reading admission_inputs may have taken, which says how idle the
+  # machine is; and with the cores full whether a session asked for is new work, which waits for
+  # them.
+  cpu=$(load_verdict)
+  if [[ $kind == session:* ]] && jq -e .full <<<"$cpu" >/dev/null; then
+    new=$(asked_is_new)
+  fi
   hold_lock
   holding_privately "$ADMIT_FD" judge_admission
 }

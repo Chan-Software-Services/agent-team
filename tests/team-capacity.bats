@@ -2398,7 +2398,7 @@ loaded_reading() {
   run_bin -0 --separate-stderr team-capacity load
   assert_equal "$output$stderr" "load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"
   run_bin -0 team-capacity load --json
-  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"}'
+  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"queued":null,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"}'
   [[ ! -e $STATE_DIR/readings.jsonl ]]
   run_bin -2 team-capacity load now
   assert_contains "$output" "unexpected argument 'now'"
@@ -2550,6 +2550,14 @@ EOF
   loaded_reading 10 null
   loaded_reading 5 24
   since 3
+  # One the machine stood idle for a tenth or more of is not full, whatever its load.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 20 24
+  loaded_reading 12 24
+  jq -cs '.[-1].cpu = {cpus: 12, idle: 6} | .[]' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+  loaded_reading 4 24
+  since 2
   # A reading stamped over 60 seconds ahead of the clock (put back since) is stale: it neither
   # starts the run nor breaks it. One within those 60 seconds counts.
   rm "$STATE_DIR/readings.jsonl"
@@ -4508,6 +4516,53 @@ admit_behind_the_lock() {
   assert_contains "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
   assert_equal "$output" ""
   [[ ! -e $STATE_DIR/admitted.json ]]
+}
+
+# ten_cores <idle %> [<steal %>]: the machine's 10 cores, sampled twice five minutes apart, so the
+# newest reading says they were that idle, the host withheld that much of their time, and programs
+# ran on them the rest; the load is then 30, 3 per core.
+ten_cores() {
+  export TEAM_READING_CPUS=10
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  proc_stat 0 0 0 0 0 0 0 0
+  run_bin -0 team-capacity sample
+  age_by 300
+  proc_stat $((30 * (100 - $1 - ${2:-0}))) 0 0 $((30 * $1)) 0 0 0 $((30 * ${2:-0}))
+  run_bin -0 team-capacity sample
+  load_file '0 30.00 0 1/200 4242'
+}
+
+# waits_busy: admit refuses a builder for the cores of ten_cores' machine 5% idle.
+waits_busy() {
+  local CORES_FULL="the machine's cores are full: load 30 on 10 cores over 5 minutes, 3 per core, 5% idle, and new work waits at 1.5 or more"
+  waits builder
+}
+
+@test "cpu: a load that is the team's own queue does not fill the machine: 55% idle admits a new task" {
+  ten_cores 55
+  goes session:builder
+}
+
+@test "cpu: the same load on a machine 5% idle refuses a new task, naming the machine's cores and the idle share" {
+  ten_cores 5
+  waits_busy
+}
+
+@test "cpu: with a load that is the team's own queue, load and status say the team is at its own limit and how idle the machine is" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 4, "ceiling_cores": 4}' >"$HOME/.config/agent-team/capacity.json"
+  ten_cores 55
+  local queued="the team is at its own limit of 4 cores, its work queues there; the machine is 55% idle"
+  run_bin -0 team-capacity load
+  assert_equal "$output" "load 30 on 10 cores over 5 minutes, 3 per core; $queued"
+  run_bin -0 team-level status --stored
+  assert_contains "${lines[0]}" "; load 3 per core; $queued"
+  assert_contains "$output" "  load 30 on 10 cores over 5 minutes, 3 per core; $queued"
+}
+
+@test "cpu: time the host withheld is not idle: 5% idle and 50% withheld fills the machine" {
+  ten_cores 5 50
+  waits_busy
 }
 
 # plan_event <task> <time> <kind> [<jq object of more fields>]: a ledger line of <task> at <time>
