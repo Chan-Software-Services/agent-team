@@ -1,7 +1,11 @@
+use serde_json::Value;
+
 use super::{
-    ConsultMode, ConsultOutcome, Consulted, ItemClosed, ItemClosedReason, ItemOpened,
-    ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits, ItemSurfaced, ItemSurfacedPlace, Preference,
-    PreferenceState, ProposalAmended, ProposalKind, ProposalProposed, ProposalSize,
+    Blocked, BranchRenamed, ConsultMode, ConsultOutcome, Consulted, Denied, Done, Failed,
+    Injection, ItemClosed, ItemClosedReason, ItemOpened, ItemOpenedKind, ItemOpenedOwes,
+    ItemOpenedWaits, ItemSurfaced, ItemSurfacedPlace, Paused, Pr, Preference, PreferenceState,
+    ProposalAmended, ProposalKind, ProposalProposed, ProposalSize, Question, Review, ReviewVerdict,
+    TicketDone,
 };
 use crate::ids::{BodyHash, DoorRef, ItemId, ProposalId};
 
@@ -155,6 +159,191 @@ impl Preference {
             replaces: None,
             retires: None,
             message: None,
+            note: None,
+        }
+    }
+}
+
+impl Done {
+    #[must_use]
+    pub fn new(role: String, session: String) -> Done {
+        Done {
+            role,
+            session,
+            report: None,
+            report_chars: None,
+            relay: None,
+            review: None,
+            target: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl TicketDone {
+    #[must_use]
+    pub fn new(ticket: String, commits: Vec<Value>) -> TicketDone {
+        TicketDone {
+            ticket,
+            commits,
+            repo: None,
+            head: None,
+            pr: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Question {
+    #[must_use]
+    pub fn new(role: String) -> Question {
+        Question {
+            role,
+            text: None,
+            chars: None,
+            message: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Paused {
+    #[must_use]
+    pub fn new(reason: String) -> Paused {
+        Paused {
+            reason,
+            cause: None,
+            role: None,
+            session: None,
+            brief: None,
+            since: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Blocked {
+    #[must_use]
+    pub fn new(reason: String) -> Blocked {
+        Blocked {
+            reason,
+            cause: None,
+            role: None,
+            session: None,
+            since: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Denied {
+    #[must_use]
+    pub fn new(role: String, what: String, why: String) -> Denied {
+        Denied {
+            role,
+            what,
+            why,
+            session: None,
+            way: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Pr {
+    #[must_use]
+    pub fn new(url: String, head: String) -> Pr {
+        Pr {
+            url,
+            head,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl BranchRenamed {
+    #[must_use]
+    pub fn new(project: String, branch: String) -> BranchRenamed {
+        BranchRenamed {
+            project,
+            branch,
+            replaces: None,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Failed {
+    #[must_use]
+    pub fn new(reason: String) -> Failed {
+        Failed {
+            reason,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Injection {
+    #[must_use]
+    pub fn new(role: String, source: String, text: String) -> Injection {
+        Injection {
+            role,
+            source,
+            text,
+            report_id: None,
+            report_kind: None,
+            report_session: None,
+            note: None,
+        }
+    }
+}
+
+impl Review {
+    #[must_use]
+    pub fn new(verdict: ReviewVerdict, head: String) -> Review {
+        Review {
+            verdict,
+            head,
+            agent_review: None,
+            sent_back: None,
+            findings: None,
+            change: None,
+            before: None,
+            design: None,
+            user: None,
+            guarded: None,
+            widening: None,
+            checks: None,
+            confirmed: None,
+            memory: None,
+            report: None,
             note: None,
         }
     }
