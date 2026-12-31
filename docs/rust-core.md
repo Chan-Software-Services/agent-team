@@ -789,7 +789,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   A path's real path, every link in it followed (`real_path`), and a directory's files in name order, none when it is missing (`files_in`), are built in both adapters and the fake.
   A directory's subdirectories in name order, a link to a directory and a link that leads nowhere among them, none when it is missing (`directories_in`), are built in both adapters and the fake.
   Step 5c builds adopting a running process tree into a limit and the confinement's wrapper program, since a session's process is not always one the platform spawned (T768 confinement).
-  The process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user` all run through it: `systemctl` bounded at 10 seconds, `vcs-github`'s calls at 20 seconds and its record calls at 60, and `harness-claude-code`'s verbs at the limit their caller passes, which the Harness trait requires of every operation ([Harness](#harness)): 20 seconds for an observation of `team-core`'s sessions read (`sessions.rs`), 60 for `teamd`'s own session list, logs and activity (`session.rs`), and the lease's limit for the fence's read of the live sessions.
+  The process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user` all run through it: `systemctl` bounded at 10 seconds, `vcs-github`'s calls at 20 seconds and its record calls at 60, and `harness-claude-code`'s verbs at the limit their caller passes, which the Harness trait requires of every operation ([Harness](#harness)): 20 seconds for an observation of `team-core`'s sessions read (`sessions.rs`), 60 for `teamd`'s own session list, logs and activity and 600 for its launch (`session.rs`), and the lease's limit for the fence's read of the live sessions.
   A child whose `wait` or `signal` fails in `finish` is killed and reaped before that first error returns, whatever the kill gives, and each wait for its end has 2 seconds, after which the child is left and the error says so.
   The macOS adapter and the fake start one child at a time in a process (`process::spawn_alone`), since macOS makes a pipe and marks it close-on-exec in two steps, and a child started between them would hold another's pipe until it ended; the Linux adapter needs no such turn, as `pipe2` does both at once.
 - **Adapters**: Linux from step 2 (systemd user units and `/proc` built; scopes, cgroups and Landlock are not in the adapter yet, `bin/lib/confine.py`'s port map row being step 5c), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
@@ -838,6 +838,9 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Purpose**: one model harness's sessions behind the operations the team needs, so the team is poised to switch to better models and better harnesses without restriction (H266).
 - **Operations**: the fourteen of this table.
   Built are launch, list, stop, remove and logs, T656's verbs, and send, which writes to the session's messaging socket, found among the Unix sockets the session's process has bound (Platform's `bound_sockets`, given the time the send has left, which bounds the `lsof` read on macOS) whatever directory the session's own `TMPDIR` put it in, with `teamd`'s own runtime or temp directory as the place when the process has bound no socket named for its pid or its bound sockets cannot be read, and a send that fails on that place names the socket it tried and what the process has bound or why that could not be read; each other operation is built at its step.
+  Every worker's session starts through launch: `bin/team-worker` hands `teamd session launch` the launch as one JSON object on stdin, and that command calls the adapter in its own process, so a launch needs no running service, and prints the session's id and whether it started without its prompt or in an untrusted directory as one JSON line.
+  A launch with no answer in 10 minutes is ended, and the refusal names the session to look for, since it may have started.
+  The coordinator's and the assistant's launchers still run `claude` themselves.
   Read-transcript returns a session's activity: the seconds its transcript has been quiet and the tool calls still running.
   Built too are render-config's MCP servers (`team render-config mcp`).
   Every operation takes a limit, a plain `Duration`, so no caller can ask for none; the adapter's verbs end at it through the process primitive, and a transcript read checks it between lines and is `unavailable` past it.
@@ -847,7 +850,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 | Operation | What it does |
 | - | - |
-| launch | Start a session in a directory with a role's prompt, settings, MCP servers, toolkits, model and effort, named and unattended, and return the harness's own session id, which `Launched` holds as a string until step 5c gives the team an id of its own |
+| launch | Start a session in a directory with a role's prompt, settings, MCP servers, toolkits, model and effort, named and unattended, and return the harness's own session id, which `Launched` holds as a string until step 5c gives the team an id of its own, and which is missing only beside `promptless` or `untrusted`, the two answers that say the session did not start as asked |
 | resume | Start a fresh session from the team's records, not the harness's |
 | list | The live sessions, with name, state, harness id and start time |
 | stop | End a session |
@@ -1195,9 +1198,10 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, the doc's bats file is deleted in favour of `team check`'s rules, and the port map holds no script row of step 5a | T768 |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
-| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch, and the gate's launcher in Rust, with its read list, its closed sockets and its containers ([The gate's agents](#the-gates-agents)) | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, the port map holds no script row of step 5c, and on Linux the gate's settings start the Rust launcher, with the one in Python retired there | - |
+| 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action, of which the last step, the call of the harness, is done, and what is left is its admission, level and limits, the rendered files (settings, MCP servers, prompt and confinement), the ledger's `launch` event, the placement and the team's own session id, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch, and the gate's launcher in Rust, with its read list, its closed sockets and its containers ([The gate's agents](#the-gates-agents)) | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, the port map holds no script row of step 5c, and on Linux the gate's settings start the Rust launcher, with the one in Python retired there | - |
 | 5d | Merge and close in the engine: the merge gates and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
 | 5e | The manual holds judgment only: an engine check with a registry id for each mechanical rule of the coordinator's manual, the tier table for `teamd`'s own actions, the content scan as `team-guard`'s check of `teamd`'s outbound commands, judgment sessions woken by attention items | 5d | Every row of T662's inventory a script can decide has a registry id whose home is an engine check, `team check` finds each cited in the manual, and the port map holds no script row of steps 5a to 5e | - |
+| 5o | The team's sessions on OpenCode: a second Harness adapter, `harness-opencode`, through which a session is started, guarded, listed, messaged, restarted and stopped beside Claude Code's, the harness following from the session's model in `models.toml`, and the reviewer pilot's measurement as part of its trial; none of it in the bash launchers | 5b's phase 3 | The load check on OpenCode passes for every role, the coordinator and the assistant among them | - |
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5b, 5c | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
 | 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
 | 7b | Phase 3: `team handoff` and `team resume` in Rust, which call the stow step 5c's launch moves; then the drills on both machines | 5c, 7a | A handoff and a steal drill pass on the two machines, run again after the Rust handoff and resume | - |
@@ -1207,6 +1211,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 <!-- /data: steps -->
 
 Steps 5a to 5e move the team's lifecycle into the engine one part at a time, each action claiming its effect first.
+Step 5o runs after step 5b's phase 3 and before the rest of 5b, and stands last of step 5 because the table's letters rise; the launch's last step was taken out of 5c for it.
 A script row is a row of the port map's commands, hooks or library tables whose path is bash, jq, awk or Python; a row whose note begins "Config" and every row of the records table stay when the sub-step that reads them lands.
 A row whose Step cell is a range or a list counts as a row of the last step it names.
 
@@ -1234,7 +1239,7 @@ Once 5c's design is written and before its first build ticket, `/claude-api harn
 `door-discord` is built in two halves, at steps 4 and 6, and every script of the [port map](#the-port-map) has a step, the operations scripts among them (T648 Q5).
 
 From step 7 the hash chain is anchored in the lease ([The record](#the-record)).
-The reviewer pilot on another harness is a measurement, built as a second Harness adapter once step 5c moves the launch into the engine, and the switch of a harness comes after the core.
+The reviewer pilot on another harness is a measurement, made on step 5o's adapter.
 Every step's row in the [port map](#the-port-map) says which bash it deletes.
 
 Step 7's phases 1 and 2 (row 7a) need step 3's phase 1 alone, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9), so they run beside step 3's phase 2 (H318).
@@ -1365,7 +1370,6 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
 | 5e | A wait on a task whose workers a stow or a boot has stopped, or a stow under way is stopping, which their relaunch would go past, is refused, and the refusal names Daniel's hold | Kept, in `bin/team-log`, tested by `tests/team-log.bats` |
 | 5e | A park logged after the fact may begin before lines that move no task, never before the latest that does | Kept, in `bin/team-log`, tested by `tests/team-log.bats` |
-| after 5c | A reviewer runs on another harness beside Claude Code, as the measurement this section names, built as a second Harness adapter once the launch is in the engine, never in the bash launchers | Paused: the queued OpenCode reviewer pilot, held for the launch |
 | after 5c | The LSP plugins' trial: its arms are rows of the launch's config | Paused: the queued LSP plugins trial |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 6 | A session can post only to #coordinator, #assistant or a thread under them, never a DM channel: the door refuses any other target, with no hook on the plugin | Paused: the queued chat-id guard item, a requirement of this step's door, with no bash fix |
@@ -1392,7 +1396,7 @@ An option to weigh with it is a stacked build on the prerequisite's reviewed hea
 
 ## After the core
 
-The core is done when each row of the order of work has its `Done by` task closed, 8b the last, and its "Ends when" holds; what follows starts then, but for the room the core's steps build for toolkits and the reviewer pilot's adapter below, which start sooner.
+The core is done when each row of the order of work has its `Done by` task closed, 8b the last, and its "Ends when" holds; what follows starts then, but for the room the core's steps build for toolkits and the mixed team below, which start sooner.
 
 Daniel's interface requirements, but for their verified message and file transfer, which step 6 builds, and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
 
@@ -1417,7 +1421,7 @@ A link inbox: Daniel shares a link into its own channel, and each link starts a 
 Its fetchers are built ahead of it ([Fetchers](#fetchers)); its channel and its tasks wait for the core.
 
 The team is mixed: Claude Code and OpenCode run side by side for a long time, workers moving first and the coordinator and the assistant last, once the door carries conversation (H267 Q5).
-It starts with the reviewer pilot once step 5c's launch is in the engine, before step 8a, so 8a is planned with two harnesses in view, since guard coverage differs per harness.
+It starts with step 5o, before step 8a, so 8a is planned with two harnesses in view, since guard coverage differs per harness.
 
 Testing skills with and without them, and searching session transcripts once they are redacted, come after the core (H259 after).
 
@@ -1522,7 +1526,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record; the export reads a transcript again only when it can change a day file |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
-| `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5c | The launch: a session adopted into its task's slice, its shell in its confinement |
+| `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5c | The launch: a session adopted into its task's slice, its shell in its confinement; the script's last step is `teamd session launch`, which calls the harness |
 
 <!-- /data: port-map-commands -->
 
