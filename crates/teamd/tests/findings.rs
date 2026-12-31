@@ -627,9 +627,8 @@ fn at_a_heartbeat_mark_a_pending_finding_14_days_past_its_review_expires_and_its
     assert_eq!(local.ledger().len(), recorded + 2);
 }
 
-#[test]
-fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
-    let local = Local::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]);
+fn recorded(events: &[Value]) -> (Local, Writer, FakeClock) {
+    let local = Local::new(events);
     let mut writer = local.writer();
     let clock = FakeClock::new("2026-11-15T12:00:00Z".parse().expect("a time"));
     let recording = team_core::findings::Recording {
@@ -651,18 +650,25 @@ fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
         &clock,
     )
     .expect("recorded");
+    (local, writer, clock)
+}
+
+fn body_reads(local: &Local) -> usize {
     let store = local.home.join(STORE);
-    let body_reads = || {
-        local
-            .platform
-            .operations()
-            .into_iter()
-            .filter(|operation| {
-                matches!(operation, team_platform::fake::Operation::Read { path } if path.starts_with(&store))
-            })
-            .count()
-    };
-    let before = body_reads();
+    local
+        .platform
+        .operations()
+        .into_iter()
+        .filter(|operation| {
+            matches!(operation, team_platform::fake::Operation::Read { path } if path.starts_with(&store))
+        })
+        .count()
+}
+
+#[test]
+fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
+    let (local, mut writer, clock) = recorded(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]);
+    let before = body_reads(&local);
     let Changed::Listed(listed) =
         findings::changed(local.platform.as_ref(), &mut writer, Change::List, &clock)
             .expect("listed")
@@ -676,7 +682,58 @@ fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
             .all(|found| found.head.as_deref() == Some(&HEAD[..8])),
         "each finding is noted from the body"
     );
-    assert_eq!(body_reads() - before, 1);
+    assert_eq!(body_reads(&local) - before, 1);
+}
+
+#[test]
+fn a_looks_list_and_its_plan_each_read_a_body_once_however_many_notes_it_holds() {
+    let (local, mut writer, clock) = recorded(&[
+        opened("T7", "proj"),
+        reviewed("T7", &[3, 5]),
+        json!({"ts": AT, "task": "T7", "event": "closed", "worktree": "/w/T7"}),
+        opened("T9", "proj"),
+    ]);
+    let before = body_reads(&local);
+    let look = Change::Look {
+        project: "proj".to_owned(),
+        list: true,
+    };
+    let Changed::Looked {
+        list: Some(list), ..
+    } = findings::changed(local.platform.as_ref(), &mut writer, look, &clock).expect("listed")
+    else {
+        panic!("another answer");
+    };
+    assert_eq!(body_reads(&local) - before, 1, "{list}");
+
+    let request = FindingsApplyRequest {
+        project: "proj".to_owned(),
+        task: "T9".to_owned(),
+        rows: format!(
+            "T7/{AT}/3\tpatch\tone\t-\t-\tit still stands\n\
+             T7/{AT}/5\tdrop\t-\t-\tharmless\tbin/a:3 reads well\n"
+        ),
+        list,
+        causes: "one\tS\tsmall\t3\t-\tmake one right\n".to_owned(),
+        bodies: [("one".to_owned(), "Make one right.\n".to_owned())].into(),
+    };
+    let before = body_reads(&local);
+    let Changed::Planned(plan) = findings::changed(
+        local.platform.as_ref(),
+        &mut writer,
+        Change::Apply(Box::new(request)),
+        &clock,
+    )
+    .expect("planned") else {
+        panic!("another answer");
+    };
+    assert!(
+        matches!(plan.steps.as_slice(), [FindingsApplyStep::Propose(_)]),
+        "{:?}",
+        plan.steps
+    );
+    assert!(plan.report.contains("(harmless)"), "{}", plan.report);
+    assert_eq!(body_reads(&local) - before, 1);
 }
 
 struct Looked {

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -219,9 +220,13 @@ fn planned(
         steps,
         left,
         report,
-    } = queue::apply(writer.replay(), &request.project, &task, &files, &|hash| {
-        body_text(platform, writer, hash)
-    })
+    } = queue::apply(
+        writer.replay(),
+        &request.project,
+        &task,
+        &files,
+        &bodies_read_once(platform, writer),
+    )
     .map_err(|why| refused(why.to_string()))?;
     Ok(FindingsApplyAnswer {
         steps: steps.into_iter().map(wire_step).collect(),
@@ -448,9 +453,12 @@ pub fn changed(
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
         Change::Look { project, list } => {
             let list = list.then(|| {
-                queue::list(writer.replay(), &project, &at, &|hash| {
-                    body_text(platform, writer, hash)
-                })
+                queue::list(
+                    writer.replay(),
+                    &project,
+                    &at,
+                    &bodies_read_once(platform, writer),
+                )
             });
             let look = Box::new(queue::look(writer.replay(), &project));
             Ok(Changed::Looked { look, list })
@@ -514,6 +522,20 @@ fn body_text(platform: &dyn Platform, writer: &Writer, hash: &BodyHash) -> Optio
         .ok()
         .flatten()
         .map(|body| String::from_utf8_lossy(&body).into_owned())
+}
+
+fn bodies_read_once(
+    platform: &dyn Platform,
+    writer: &Writer,
+) -> impl Fn(&BodyHash) -> Option<String> {
+    let texts: RefCell<HashMap<BodyHash, Option<String>>> = RefCell::default();
+    move |hash| {
+        texts
+            .borrow_mut()
+            .entry(hash.clone())
+            .or_insert_with(|| body_text(platform, writer, hash))
+            .clone()
+    }
 }
 
 fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
