@@ -68,13 +68,14 @@ entry_ids() {
   ls -A --ignore=pass "$RUNS"
 }
 
-# learns_cores <kind> <cores>: 5 cost lines of <kind>, enough to learn that it uses <cores> cores,
-# each with a peak of 1 GiB.
+# learns_cores <kind> <cores> [<peak GiB>]: 5 cost lines of <kind>, enough to learn that it uses
+# <cores> cores, and its memory from a peak of <peak GiB>, else 1.
 learns_cores() {
   mkdir -p "${COSTS%/*}"
   for _ in 1 2 3 4 5; do
-    jq -cn --arg kind "$1" --argjson cores "$2" '{at: "2026-01-01T00:00:00Z", kind: $kind,
-      peak_bytes: 1073741824, cpu_seconds: ($cores * 60), seconds: 60, measure: "footprint"}'
+    jq -cn --arg kind "$1" --argjson cores "$2" --argjson peak "${3:-1}" \
+      '{at: "2026-01-01T00:00:00Z", kind: $kind, peak_bytes: ($peak * 1073741824),
+        cpu_seconds: ($cores * 60), seconds: 60, measure: "footprint"}'
   done >>"$COSTS"
 }
 
@@ -830,8 +831,9 @@ SH
 }
 
 @test "a run whose wait for room runs out exits 75 with the reason and runs nothing" {
-  settings '{"heavy_gib": 30}'
-  local why='no room for heavy:tests-run: it needs 30\.0 GiB, and [0-9.]+ GiB is free for runs now: [^'$'\n'']*'
+  # A measured kind over the room there is: 30 GiB peaks, so it is held at 33 GiB.
+  learns_cores heavy:tests-run 1 30
+  local why='no room for heavy:tests-run: it needs 33\.0 GiB, and [0-9.]+ GiB is free for runs now: [^'$'\n'']*'
   run_bin -75 --separate-stderr team-heavy run --wait 0 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_regex "$stderr" "^team-heavy: $why\$"
   # The wait outlasts the first admission, seconds on a loaded machine: one that does not says no
@@ -852,6 +854,21 @@ SH
   run_bin -1 --separate-stderr team-heavy run --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_equal "$stderr" "team-heavy: team-capacity admit failed for heavy:tests-run (exit 1): team-capacity: $HOME/.config/agent-team/capacity.json: heavy_gib must be a number above 0, not 0"
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a heavy run whose size is not known yet starts alone at the room there is, where its seed would never fit" {
+  # 1.9 GiB free for runs, less than the 5 GiB seed (heavy_gib) of a heavy run of an unmeasured
+  # kind.
+  available 6186598
+  # The command lists the run it is, then lives long enough for its memory to be sampled.
+  run_bin -0 --separate-stderr team-heavy run --wait 0 --kind tests-run-shellcheck -- \
+    bash -c '"$0" runs --json; sleep 1' "$REPO_ROOT/bin/team-heavy"
+  assert_equal "$(jq -c '.runs | map([.state, (.estimate_bytes / 1073741824 * 10 | round / 10)])' <<<"$output")" \
+    '[["admitted",1.9]]'
+  local said='the size of a heavy:tests-run-shellcheck run is not known yet, so it starts alone'
+  assert_contains "$stderr" "team-heavy: $said, held at the 1.9 GiB free for runs"
+  # Its cost line is what its kind's size is learned from.
+  assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run-shellcheck
 }
 
 @test "a heavy run that waits for room is held in a pass a test run asks, so the test run gets the room left, and is admitted at its next asking" {
@@ -1746,6 +1763,20 @@ STOPPED='team-heavy: stopped this run to free memory: the machine is under criti
   assert_equal "$output" "no run"
   run_bin -0 team-heavy status
   assert_equal "$output" free
+}
+
+@test "a heavy run of a size not known that stops itself for critical memory pressure leaves no cost line, though over what it was held at" {
+  # 1.9 GiB free for runs, so a run of no samples is held at that, and its scope reads 2.1 GiB.
+  available 6186598
+  fake_scopes 2254857830 12500000000
+  start_heavy first
+  wait_runs '.runs[0].use == 2254857830'
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED this run is 0.2 GiB over its estimate of 1.9 GiB; run it again, and it waits for room"
+  # The peak of a run cut short is less than its kind needs, and a kind with no line stays unsized.
+  [[ ! -e $COSTS ]]
 }
 
 @test "two live runs under critical memory pressure ask team-capacity for one relief in 10 seconds" {
