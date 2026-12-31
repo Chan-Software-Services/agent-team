@@ -11,8 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use home::{
-    CONVERSATION, Engine, Home, RAN, SESSION_ID, UID, door_job, door_job_within,
-    opened_and_builder_launched,
+    CONVERSATION, Engine, Home, RAN, SESSION_ID, UID, door_job_within, opened_and_builder_launched,
 };
 use serde_json::{Value, json};
 use team_api::client::ClientError;
@@ -337,7 +336,7 @@ fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made
             from: None,
         })
     });
-    let job = door_job(&door, &mut jobs);
+    let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
     assert_eq!(
         job.work.fields().expect("its fields")["name"],
         json!("the next one")
