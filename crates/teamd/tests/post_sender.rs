@@ -25,10 +25,10 @@ use team_platform::fake::FakePlatform;
 use teamd::lease::LeasePorts;
 use vcs_github::gh::{GitHub, Settings};
 
-use home::{Engine, Home, door_job, lease_on_origin, now, push_lease};
-
-const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
-const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+use home::{
+    Engine, Home, RECORDED_WORKTREE, SESSION_ID, assert_refused, door_job, lease_on_origin, now,
+    push_lease,
+};
 
 fn launched(role: &str) -> Home {
     built(Some(role))
@@ -228,13 +228,6 @@ fn in_thread(
 fn answer(door: &Client, job: &DoorJob, result: &Value) {
     door.door_result(&job.id, &home::answer(result))
         .expect("the result is taken");
-}
-
-fn assert_refused(error: &ClientError, words: &str) {
-    assert_eq!(
-        (error.class(), error.to_string()),
-        (Class::Refused, words.to_owned())
-    );
 }
 
 #[test]

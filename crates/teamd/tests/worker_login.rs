@@ -3,7 +3,6 @@
 mod home;
 
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -11,7 +10,7 @@ use team_api::client::REPORT_WAIT;
 use team_model::error::Class;
 use team_model::report::Report;
 
-use home::Home;
+use home::{Home, mirror};
 
 const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
 const MINE: &str = "aaaa1111-0000-4000-8000-000000000000";
@@ -24,16 +23,6 @@ fn built_checkout() -> PathBuf {
         .join("../..")
         .canonicalize()
         .expect("the checkout teamd was built in")
-}
-
-fn mirror(from: &Path, to: &Path, kept: &str) {
-    fs::create_dir_all(to).expect("the mirrored directory");
-    for entry in fs::read_dir(from).expect("the built directory") {
-        let name = entry.expect("an entry").file_name();
-        if name != kept {
-            symlink(from.join(&name), to.join(&name)).expect("a mirrored entry");
-        }
-    }
 }
 
 fn served_checkout(root: &Path) -> PathBuf {

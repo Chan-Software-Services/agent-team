@@ -14,7 +14,7 @@ use team_api::wire::{
 };
 use team_model::error::Class;
 
-use home::{END_WAIT, Home, answer, door_job, posted};
+use home::{END_WAIT, Home, answer, door_job, posted, seen};
 
 const DOOR_LATE: Duration = Duration::from_secs(1);
 const CUT_WITHIN: Duration = Duration::from_secs(2);
@@ -109,19 +109,8 @@ impl Home {
     }
 }
 
-fn until(limit: Duration, done: impl Fn() -> bool) -> bool {
-    let started = Instant::now();
-    while started.elapsed() < limit {
-        if done() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    done()
-}
-
 fn drained_once(home: &Home) -> bool {
-    until(SETTLED_WAIT, || home.program().log().contains("SIGTERM"))
+    seen(SETTLED_WAIT, || home.program().log().contains("SIGTERM"))
 }
 
 fn claimed_and_settled(home: &Home) -> (Value, Value) {

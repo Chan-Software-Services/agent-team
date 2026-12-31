@@ -14,7 +14,7 @@ use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
 
-use home::Home;
+use home::{Home, said};
 
 const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
@@ -134,14 +134,6 @@ impl Home {
             .expect("the input is written");
         child.wait_with_output().expect("teamd ends")
     }
-}
-
-fn said(output: &Output) -> (Option<i32>, String, String) {
-    (
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
 }
 
 fn hold(path: &Path) -> File {

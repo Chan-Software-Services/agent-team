@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use home::{Engine, Home, executable};
+use home::{Home, Served};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events};
 use team_api::wire::{
@@ -124,11 +124,6 @@ impl Door {
     }
 }
 
-struct Served {
-    client: Client,
-    engine: Engine,
-}
-
 impl Served {
     fn door(&self) -> Door {
         let (client, events) = self.engine.door();
@@ -139,38 +134,13 @@ impl Served {
 fn preferences_home(events: &[Value]) -> Home {
     let home = Home::new();
     home.registry(&[("proj", ""), ("other", "")]);
-    let scanner = home.code().join("bin/lib");
-    fs::create_dir_all(&scanner).expect("the scanner's directory");
-    let scanned = home.root().join("scanned");
-    executable(
-        &scanner.join("content-scan"),
-        &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'{}'\nfor word; do last=$word; done\nif grep -q REFUSE \"$last\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi\n",
-            scanned.display()
-        ),
-    );
+    home.record_scans();
     let text: String = events.iter().map(|event| format!("{event}\n")).collect();
     home.write_ledger(&text);
     home
 }
 
 impl Home {
-    fn scanned(&self) -> String {
-        fs::read_to_string(self.root().join("scanned")).unwrap_or_default()
-    }
-
-    fn logged(&self, kind: &str) -> Vec<Value> {
-        let mut events = self.events(kind);
-        for event in &mut events {
-            if let Some(fields) = event.as_object_mut() {
-                for noise in ["ts", "v", "prev", "writer", "machine"] {
-                    fields.remove(noise);
-                }
-            }
-        }
-        events
-    }
-
     fn settle(
         &self,
         ask: &str,
@@ -196,14 +166,6 @@ impl Home {
     fn record(&self) -> String {
         fs::read_to_string(self.records().join("preferences.md")).unwrap_or_default()
     }
-
-    fn served(&self, jobs: &[Background]) -> Served {
-        let engine = self.serve(jobs);
-        Served {
-            client: engine.client(),
-            engine,
-        }
-    }
 }
 
 fn propose(ask: &str, tables: &str) -> PreferenceProposeRequest {
@@ -217,7 +179,7 @@ fn propose(ask: &str, tables: &str) -> PreferenceProposeRequest {
 #[test]
 fn three_valid_tables_log_three_proposals_and_print_them_numbered() {
     let home = preferences_home(&[]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
 
     let answer = served
         .client
@@ -293,7 +255,7 @@ source = "1004"
 #[test]
 fn one_invalid_table_logs_nothing_and_each_problem_is_named() {
     let home = preferences_home(&[]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     let tables = format!(
         "{THREE}\n[[preference]]\ntopic = \"cooking\"\nprojects = [\"nowhere\"]\ntext = \"x\"\n\
          words = \"\"\nsaid = \"2026-12-04\"\nsource = \"1004\"\n"
@@ -334,7 +296,7 @@ fn one_invalid_table_logs_nothing_and_each_problem_is_named() {
 #[test]
 fn an_ask_id_lists_once_and_again_lists_the_open_entries_under_a_new_one() {
     let home = preferences_home(&[]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     let none = refusal(served.client.preference_propose(&again("preferences-0")));
     assert!(none.contains("no entry is open"), "{none}");
     let other = refusal(served.client.preference_propose(&propose("prefs-1", ONE)));
@@ -373,7 +335,7 @@ fn an_ask_id_lists_once_and_again_lists_the_open_entries_under_a_new_one() {
 fn the_record_is_written_at_start_even_with_no_entry() {
     let home = preferences_home(&[]);
 
-    let _served = home.served(&[Background::PreferencesRecord]);
+    let _served = home.serve_with_client(&[Background::PreferencesRecord]);
 
     let file = home.records().join("preferences.md");
     let started = Instant::now();
@@ -386,7 +348,7 @@ fn the_record_is_written_at_start_even_with_no_entry() {
 #[test]
 fn settle_enters_the_yeses_drops_the_noes_and_writes_the_record() {
     let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -440,7 +402,7 @@ type Refusal = (&'static str, fn(&mut Value), &'static str);
 #[test]
 fn a_refused_message_logs_nothing_and_the_next_one_settles_the_same_ask() {
     let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -499,7 +461,7 @@ fn a_settle_past_sixty_set_entries_is_refused_whole() {
         .chain([team_ask("preferences-1", QUESTION)])
         .collect();
     let home = preferences_home(&held);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -541,7 +503,7 @@ fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn a_bare_yes_is_taken_when_no_other_ask_was_open() {
     let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", ONE))
@@ -560,7 +522,7 @@ fn a_bare_yes_is_refused_when_it_may_answer_another_ask() {
         task_asked("q1"),
         team_ask("preferences-1", QUESTION),
     ]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", ONE))
@@ -600,7 +562,7 @@ fn a_bare_yes_counts_the_asks_that_were_open_when_it_was_written() {
         ),
     ] {
         let home = preferences_home(&events);
-        let served = home.served(&[]);
+        let served = home.serve_with_client(&[]);
         served
             .client
             .preference_propose(&propose("preferences-1", ONE))
@@ -632,7 +594,7 @@ fn a_later_list_leaves_an_open_entry_alone_until_it_is_asked_again() {
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
         team_ask_numbered("request/team/0a1b2e", "preferences-3", QUESTION),
     ]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -688,7 +650,7 @@ fn a_bare_yes_or_all_to_a_second_list_leaves_the_first_lists_open_entries() {
             team_ask("preferences-1", QUESTION),
             team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
         ]);
-        let served = home.served(&[]);
+        let served = home.serve_with_client(&[]);
         served
             .client
             .preference_propose(&propose("preferences-1", THREE))
@@ -715,7 +677,7 @@ fn a_bare_yes_or_all_to_a_second_list_leaves_the_first_lists_open_entries() {
 #[test]
 fn two_proposals_filed_at_once_are_given_ids_of_their_own() {
     let home = preferences_home(&[]);
-    let _served = home.served(&[]);
+    let _served = home.serve_with_client(&[]);
 
     let filing = ["preferences-1", "preferences-2"].map(|ask| {
         let runtime = home.platform().runtime_dir();
@@ -739,7 +701,7 @@ fn a_yes_to_a_list_asked_again_since_says_that_nothing_went_in_or_out() {
         team_ask("preferences-1", QUESTION),
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
     ]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", ONE))
@@ -790,7 +752,7 @@ fn a_yes_replaces_or_retires_the_old_entry_and_a_no_leaves_it_set() {
         team_ask("preferences-1", QUESTION),
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
     ]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -837,7 +799,7 @@ fn a_yes_replaces_or_retires_the_old_entry_and_a_no_leaves_it_set() {
 #[test]
 fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
     let home = preferences_home(&[opened_task(), task_asked("preferences-1")]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", ONE))
@@ -883,7 +845,7 @@ fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
 #[test]
 fn the_rest_after_a_first_answer_fills_only_the_entries_still_open() {
     let home = preferences_home(&[opened_task(), task_asked("preferences-1")]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", THREE))
@@ -924,7 +886,7 @@ fn rewritten(home: &Home, expected: &str) {
 #[test]
 fn a_record_edited_or_removed_is_written_again_at_the_next_start() {
     let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
-    let served = home.served(&[]);
+    let served = home.serve_with_client(&[]);
     served
         .client
         .preference_propose(&propose("preferences-1", ONE))
@@ -940,11 +902,11 @@ fn a_record_edited_or_removed_is_written_again_at_the_next_start() {
     let file = home.records().join("preferences.md");
 
     fs::write(&file, "- P9 [all] Anything goes.\n").expect("the hand edit");
-    let served = home.served(&[Background::PreferencesRecord]);
+    let served = home.serve_with_client(&[Background::PreferencesRecord]);
     rewritten(&home, &written);
     drop(served);
     fs::remove_file(&file).expect("the removal");
-    let _served = home.served(&[Background::PreferencesRecord]);
+    let _served = home.serve_with_client(&[Background::PreferencesRecord]);
     rewritten(&home, &written);
 }
 

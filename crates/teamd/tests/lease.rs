@@ -5,6 +5,8 @@
 )]
 
 mod home;
+#[path = "home/ports.rs"]
+mod ports;
 
 use std::fs;
 use std::io::Write;
@@ -13,28 +15,24 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use home::{Engine, Gate, Home, Log, UID, executable};
+use home::{Engine, Gate, Home, Log, UID, executable, seen};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
     LeaseSteal, LeaseTakeRequest,
 };
 use team_clock::{FakeClock, Timestamp};
-use team_core::lease::Ports;
 use team_model::error::Class;
 use team_model::lease::{Anchor, Lease, LocalLease, PROBE, RECORD, State, Time};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
 use team_platform::socket::Peer;
-use team_vcs::fake::{FakeVcs, ScriptedGithub};
-use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordRead, RecordWrite};
+use team_vcs::fake::FakeVcs;
+use team_vcs::types::{Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
-use teamd::lease::{LeasePorts, PortsFactory};
 use teamd::words::Recheck;
-
-use team_harness::fake::FakeHarness;
 
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
@@ -46,24 +44,6 @@ const LEDGER_THREE: &str = "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n";
 const WAIT: Duration = Duration::from_secs(10);
 const HANGUP_SEEN: Duration = Duration::from_millis(300);
 const SCRIPT: &str = "#!/bin/sh\nexit 0\n";
-
-struct Fakes {
-    platform: Arc<FakePlatform>,
-    vcs: Arc<FakeVcs>,
-    clock: Arc<FakeClock>,
-    harness: Arc<FakeHarness>,
-}
-
-impl LeasePorts for Fakes {
-    fn ports(&self) -> Ports<'_> {
-        Ports {
-            platform: self.platform.as_ref(),
-            vcs: self.vcs.as_ref(),
-            clock: self.clock.as_ref(),
-            harness: self.harness.as_ref(),
-        }
-    }
-}
 
 struct Teamd {
     engine: Engine,
@@ -94,23 +74,10 @@ impl Teamd {
         for name in ["team-ops-end", "team-timers"] {
             executable(&home.code().join("bin").join(name), SCRIPT);
         }
-        let vcs = Arc::new(FakeVcs::new(github()));
+        let vcs = Arc::new(FakeVcs::new(ports::github()));
         let clock = Arc::new(FakeClock::new(at(NOW)));
-        let harness = Arc::new(FakeHarness::with_sessions(Vec::new()));
         let gate = Gate::default();
-        let factory: PortsFactory = {
-            let (platform, vcs, clock) =
-                (Arc::clone(&platform), Arc::clone(&vcs), Arc::clone(&clock));
-            Arc::new(move || {
-                Ok(Box::new(Fakes {
-                    platform: Arc::clone(&platform),
-                    vcs: Arc::clone(&vcs),
-                    clock: Arc::clone(&clock),
-                    harness: Arc::clone(&harness),
-                }) as Box<dyn LeasePorts>)
-            })
-        };
-        let factory = gate.wrap(factory);
+        let factory = gate.wrap(ports::lease_ports(&platform, &vcs, clock.clone()));
         let engine = home.serve_with(&[], |parts| parts.lease = factory);
         let log = engine.log.clone();
         Teamd {
@@ -140,15 +107,11 @@ impl Teamd {
     }
 
     fn wait_for(&self, what: &str, mut done: impl FnMut(&Teamd) -> bool) {
-        let until = Instant::now() + WAIT;
-        while !done(self) {
-            assert!(
-                Instant::now() < until,
-                "{what} did not happen: {}",
-                self.log.text()
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        assert!(
+            seen(WAIT, || done(self)),
+            "{what} did not happen: {}",
+            self.log.text()
+        );
     }
 
     fn rechecks(&self) -> Vec<Recheck> {
@@ -264,24 +227,6 @@ impl Teamd {
 
     fn root(&self) -> &Path {
         self.home.root()
-    }
-}
-
-fn github() -> ScriptedGithub {
-    ScriptedGithub {
-        capabilities: Default::default(),
-        prs: Vec::new(),
-        reachable: true,
-        rate_limit: RateLimit {
-            limit: 5000,
-            remaining: 5000,
-            used: 0,
-            reset: 0,
-        },
-        login: Login {
-            name: "worker".to_owned(),
-            kind: LoginKind::Worker,
-        },
     }
 }
 

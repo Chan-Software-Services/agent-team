@@ -4,7 +4,6 @@ mod home;
 
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Barrier};
@@ -16,7 +15,7 @@ use team_api::client::{Client, REPORT_WAIT};
 use team_model::error::Class;
 use team_model::report::Report;
 
-use home::{Home, START_WAIT, Service};
+use home::{Home, START_WAIT, Service, mirror};
 
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const SHORT: Duration = Duration::from_secs(2);
@@ -239,16 +238,6 @@ const PROJECTS: &str = concat!(
     "toolkits = []\n",
     "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
 );
-
-fn mirror(from: &Path, to: &Path, kept: &str) {
-    fs::create_dir_all(to).expect("the mirrored directory");
-    for entry in fs::read_dir(from).expect("the built directory") {
-        let name = entry.expect("an entry").file_name();
-        if name != kept {
-            symlink(from.join(&name), to.join(&name)).expect("a mirrored entry");
-        }
-    }
-}
 
 fn verdict() -> Report {
     serde_json::from_value(json!({

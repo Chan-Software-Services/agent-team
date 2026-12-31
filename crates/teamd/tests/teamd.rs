@@ -8,7 +8,7 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
-use home::Home;
+use home::{Home, said};
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
@@ -32,14 +32,6 @@ impl Home {
             .expect("the input is written");
         child.wait_with_output().expect("teamd ends")
     }
-}
-
-fn said(output: &Output) -> (Option<i32>, String, String) {
-    (
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
 }
 
 #[test]

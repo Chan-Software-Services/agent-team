@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use home::{Engine, Home};
+use home::{
+    Engine, Home, SESSION_ID, Session, assert_refused, door_job_within, found_message,
+    hours_before, message,
+};
 use jiff::ToSpan;
 use serde_json::{Value, json};
-use team_api::client::{Client, ClientError, Events};
-use team_api::wire::{
-    DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
-};
+use team_api::client::{Client, ClientError};
+use team_api::wire::{DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult};
 use team_clock::Timestamp;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
@@ -25,18 +26,13 @@ use team_model::ids::DoorKind;
 use team_platform::Platform;
 use teamd::doors;
 
+const SENT: &str = "Add a to-do: call the dentist.";
 const NOW: &str = "2026-12-09T03:20:00Z";
 const DOOR_WAIT: Duration = Duration::from_secs(10);
 const FRAME_WAIT: Duration = Duration::from_secs(20);
-const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
-const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
 const DENTIST: &str = "Call the dentist";
 const PASSPORT: &str = "Renew the passport";
 const LISTED: &str = "listed-session";
-
-fn message() -> String {
-    format!("15{}1", "0".repeat(16))
-}
 
 fn head_message() -> String {
     format!("16{}1", "0".repeat(16))
@@ -72,12 +68,6 @@ fn listing(name: &str) -> Listed {
     }
 }
 
-enum Session<'name> {
-    CommandLine,
-    Named(&'name str),
-    Worker(&'name str),
-}
-
 fn day_home(session: &Session) -> Home {
     let home = Home::new();
     symlink(
@@ -87,7 +77,9 @@ fn day_home(session: &Session) -> Home {
     .expect("the scanner");
     home.released();
     home.registered();
-    home.launches(session);
+    if let Session::Worker(role) = session {
+        home.launches_worker(role);
+    }
     home.lists(session);
     home.clock_at(NOW);
     home
@@ -100,7 +92,7 @@ impl Home {
             format!("{}\n", self.records().display()),
         )
         .expect("the team home's name");
-        self.write(
+        self.write_record(
             "projects.toml",
             concat!(
                 "[proj]\n",
@@ -116,23 +108,10 @@ impl Home {
                 "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
             ),
         );
-        self.write(
+        self.write_record(
             "projects/proj/real-data-markers.json",
             r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
         );
-    }
-
-    fn launches(&self, session: &Session) {
-        let Session::Worker(role) = session else {
-            return;
-        };
-        self.append(&[
-            json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-                "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-                "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
-            json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
-                "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
-        ]);
     }
 
     fn append(&self, lines: &[Value]) {
@@ -148,7 +127,7 @@ impl Home {
 
     fn list_of_today(&self) {
         let date = today();
-        let ts = hours_ago(3);
+        let ts = hours_before(now(), 3);
         let key = format!("day-post/{date}");
         let thread = format!("day-thread/{date}");
         let mut lines = vec![
@@ -191,12 +170,6 @@ impl Home {
 
     fn agent_runtime(&self) -> PathBuf {
         self.platform().runtime_dir()
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        let path = self.records().join(name);
-        fs::create_dir_all(path.parent().expect("a parent")).expect("its directory");
-        fs::write(path, text).expect("the file");
     }
 
     fn logged_since(&self, before: usize) -> Vec<Value> {
@@ -267,46 +240,12 @@ impl Call {
     }
 }
 
-fn assert_refused(error: &ClientError, words: &str) {
-    assert_eq!(
-        (error.class(), error.to_string()),
-        (Class::Refused, words.to_owned())
-    );
-}
-
 fn assert_refused_with(error: &ClientError, words: &str) {
     assert_eq!(error.class(), Class::Refused, "{error}");
     assert!(
         error.to_string().contains(words),
         "{error} does not hold {words}"
     );
-}
-
-fn door_job(door: &Client, events: &mut Events) -> DoorJob {
-    loop {
-        match door.next_frame(events, FRAME_WAIT).expect("a frame") {
-            Some(StreamFrame::Job { data }) => return data,
-            Some(StreamFrame::Ledger { .. }) => {}
-            None => panic!("the door's stream ended"),
-        }
-    }
-}
-
-fn hours_ago(hours: i64) -> String {
-    let at = Timestamp::from_second(now().as_second() - hours * 3600).expect("a time");
-    format!("{at:.0}")
-}
-
-fn found(from_owner: bool, edited: bool, created: &str) -> Value {
-    json!({
-        "read": "found",
-        "from_owner": from_owner,
-        "author": if from_owner { "daniel (111)" } else { "bot (7)" },
-        "place": {"conversation": {"door": "discord", "id": "900"}, "role": "assistant"},
-        "created": created,
-        "edited": edited,
-        "content": "Add a to-do: call the dentist.",
-    })
 }
 
 fn on_message(
@@ -323,7 +262,7 @@ fn on_message(
     let call = call.clone();
     let caller =
         thread::spawn(move || call.run(&Client::connect(&runtime, &records)?, Some(&message())));
-    let job = door_job(&door, &mut jobs);
+    let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
     assert_eq!(
         job.work.fields().expect("its fields")["message"],
         json!({"door": "discord", "id": message()})
@@ -337,7 +276,12 @@ fn on_message(
 }
 
 fn by_daniel(home: &Home, token: &str, call: &Call) -> Result<DayAnswer, ClientError> {
-    on_message(home, token, call, &found(true, false, &hours_ago(0)))
+    on_message(
+        home,
+        token,
+        call,
+        &found_message(true, false, &hours_before(now(), 0), SENT),
+    )
 }
 
 fn command_line(home: &Home, call: &Call) -> Result<DayAnswer, ClientError> {
@@ -416,7 +360,7 @@ fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
         ),
         ("name", "Day: ", json!({"conversation": head})),
     ] {
-        let job = door_job(&door, &mut jobs);
+        let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
         let said = job.work.fields().expect("its fields")[field].clone();
         assert!(
             said.as_str().is_some_and(|said| said.starts_with(starts)),
@@ -510,7 +454,7 @@ fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
 fn a_bare_list_answers_the_day_the_zone_and_the_not_done_steps() {
     let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    home.write(
+    home.write_record(
         "zone.json",
         "{\"zone\": \"Asia/Taipei\", \"machines\": {}}\n",
     );
@@ -526,7 +470,7 @@ fn a_bare_list_answers_the_day_the_zone_and_the_not_done_steps() {
 fn a_broken_zone_json_makes_the_list_read_in_utc_marked_as_the_fallback() {
     let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    home.write(
+    home.write_record(
         "zone.json",
         "{\"zone\": \"Mars/Olympus\", \"machines\": {}}\n",
     );
@@ -703,7 +647,7 @@ fn a_done_on_a_number_after_a_keep_closes_the_kept_to_do_for_a_message_sent_befo
     home.list_of_today();
     let token = home.token();
     let _service = home.serve_day();
-    let sent_before = found(true, false, &hours_ago(0));
+    let sent_before = found_message(true, false, &hours_before(now(), 0), SENT);
     let kept = command_line_as_daniel(&home, &Call::Keep(2));
     kept.expect("the keep");
     let before = home.lines().len();
@@ -741,21 +685,21 @@ fn the_assistant_is_refused_with_no_from_or_on_a_message_that_is_no_word() {
     );
     for (read, words) in [
         (
-            found(false, false, &hours_ago(1)),
+            found_message(false, false, &hours_before(now(), 1), SENT),
             format!(
                 "message {} is not Daniel's: its author is bot (7)",
                 message()
             ),
         ),
         (
-            found(true, true, &hours_ago(1)),
+            found_message(true, true, &hours_before(now(), 1), SENT),
             format!(
                 "message {} was edited, so it is not the text Daniel sent; ask for the word again in a new message",
                 message()
             ),
         ),
         (
-            found(true, false, &hours_ago(30)),
+            found_message(true, false, &hours_before(now(), 30), SENT),
             "was sent before".to_owned(),
         ),
     ] {

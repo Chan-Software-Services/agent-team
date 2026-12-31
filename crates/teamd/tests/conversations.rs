@@ -15,7 +15,7 @@ use team_api::wire::{
 use team_model::error::Class;
 use teamd::background::Background;
 
-use home::{END_WAIT, Home, Service, answer, door_job, executable, posted};
+use home::{END_WAIT, Home, Service, answer, door_job, posted, seen};
 
 const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:02Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
@@ -33,9 +33,7 @@ const QUIET: Duration = Duration::from_millis(500);
 fn held(lines: &[&str]) -> Home {
     let home = Home::new();
     home.registry(&[("proj", "")]);
-    let scanner = home.code().join("bin/lib");
-    std::fs::create_dir_all(&scanner).expect("the scanner's directory");
-    executable(&scanner.join("content-scan"), "#!/bin/sh\nexit 0\n");
+    home.accept_every_scan();
     let project = home.records().join("projects/proj");
     std::fs::create_dir_all(&project).expect("the project's records");
     std::fs::write(
@@ -47,17 +45,6 @@ fn held(lines: &[&str]) -> Home {
         home.append_outside(line);
     }
     home
-}
-
-fn until(limit: Duration, done: impl Fn() -> bool) -> bool {
-    let started = std::time::Instant::now();
-    while started.elapsed() < limit {
-        if done() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    done()
 }
 
 fn opening(kind: ConversationKind, task: Option<&str>) -> ConversationOpenRequest {
@@ -239,7 +226,7 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
     door.door_result(&notice.id, &answer(&posted("601")))
         .expect("the notice's post is taken");
     assert!(
-        until(SETTLED_WAIT, || !home.events("item-surfaced").is_empty()),
+        seen(SETTLED_WAIT, || !home.events("item-surfaced").is_empty()),
         "{}",
         home.text()
     );
@@ -281,7 +268,7 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
     let third = home.program().serve();
     let (_door, _jobs) = home.program().door();
     assert!(
-        until(SETTLED_WAIT, || !home.events("item-closed").is_empty()),
+        seen(SETTLED_WAIT, || !home.events("item-closed").is_empty()),
         "{}",
         home.text()
     );
@@ -491,7 +478,7 @@ fn an_archiving_is_claimed_before_its_door_job_so_one_cut_off_after_it_is_settle
 
     let again = home.program().serve();
     assert!(
-        until(SETTLED_WAIT, || !settled(&home, "conversation-archive")
+        seen(SETTLED_WAIT, || !settled(&home, "conversation-archive")
             .is_empty()),
         "{}",
         home.text()
@@ -526,7 +513,7 @@ fn a_retract_cut_off_after_its_act_is_logged_as_retracted_by_its_retry() {
     let again = home.program().serve();
     let (door, mut jobs) = home.program().door();
     assert!(
-        until(SETTLED_WAIT, || !settled(&home, "attachment-retract")
+        seen(SETTLED_WAIT, || !settled(&home, "attachment-retract")
             .is_empty()),
         "{}",
         home.text()
@@ -622,7 +609,7 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
     let job = job_of(&door, &mut jobs, DoorJobKind::Post);
     service.signal("TERM");
     assert!(
-        until(SETTLED_WAIT, || home.program().log().contains("SIGTERM")),
+        seen(SETTLED_WAIT, || home.program().log().contains("SIGTERM")),
         "{}",
         home.program().log()
     );

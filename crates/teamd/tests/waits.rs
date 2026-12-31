@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use home::{Engine, Home, UID};
+use home::{Engine, Home, UID, door_job_within};
 use serde_json::{Value, json};
-use team_api::client::{Client, ClientError, Events};
-use team_api::wire::{DoorJob, DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame};
+use team_api::client::ClientError;
+use team_api::wire::{DoorJobResult, PostAnswer, PostRequest, PostTo};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
 use team_harness::fake::FakeHarness;
@@ -28,6 +28,7 @@ use teamd::background::Background;
 
 const CAP: Duration = Duration::from_millis(600);
 const ONE_SECOND: Duration = Duration::from_secs(1);
+const FRAME_WAIT: Duration = Duration::from_secs(20);
 const MINE: &str = "aaaa1111-0000-4000-8000-000000000000";
 const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
@@ -330,19 +331,6 @@ fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_faile
     );
 }
 
-fn door_job(door: &Client, events: &mut Events) -> DoorJob {
-    loop {
-        match door
-            .next_frame(events, Duration::from_secs(20))
-            .expect("a frame")
-        {
-            Some(StreamFrame::Job { data }) => return data,
-            Some(StreamFrame::Ledger { .. }) => {}
-            None => panic!("the door's stream ended"),
-        }
-    }
-}
-
 fn sleep_past(deadline: &str, past: Duration) {
     let deadline: team_clock::Timestamp = deadline.parse().expect("the job's deadline is a time");
     let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
@@ -361,7 +349,7 @@ fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_t
     let request = post_to_t1(&home);
     let caller =
         thread::spawn(move || -> Result<PostAnswer, ClientError> { client.post(&request) });
-    let job = door_job(&door, &mut jobs);
+    let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
     sleep_past(&job.deadline, Duration::from_millis(200));
     let reason = "Discord did not answer part 2 of the post before the job's deadline; 1 of 2 parts was posted";
     let answer = json!({

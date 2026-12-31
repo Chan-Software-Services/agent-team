@@ -39,6 +39,18 @@ pub fn no_lease() -> PortsFactory {
     Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")))
 }
 
+pub struct Served {
+    pub client: Client,
+    pub engine: Engine,
+}
+
+impl Served {
+    pub fn stop(self) {
+        drop(self.client);
+        self.engine.stop();
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Gate {
     open: Arc<Mutex<()>>,
@@ -336,5 +348,13 @@ impl Home {
         let mut parts = self.parts(jobs);
         change(&mut parts);
         Engine::start(Arc::clone(self.platform()), parts)
+    }
+
+    pub fn serve_with_client(&self, jobs: &[Background]) -> Served {
+        let engine = self.serve(jobs);
+        Served {
+            client: engine.client(),
+            engine,
+        }
     }
 }

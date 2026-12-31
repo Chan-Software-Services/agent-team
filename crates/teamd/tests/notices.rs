@@ -6,7 +6,7 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use home::{Home, now};
+use home::{Home, now, without_fields};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{NoticeJudgeAnswer, NoticeJudgeRequest, NoticeProblem};
@@ -29,16 +29,6 @@ impl Home {
     fn machine(&self, name: &str) {
         fs::write(self.config().join("machine"), format!("{name}\n"))
             .expect("the machine is named");
-    }
-
-    fn hold(&self, holder: &str, taken_at: &str) {
-        fs::write(
-            self.state().join("lease.json"),
-            json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
-                "taken_at": taken_at, "written_at": taken_at})
-            .to_string(),
-        )
-        .expect("the lease record");
     }
 }
 
@@ -74,22 +64,16 @@ fn listed(client: &Client) -> Vec<(String, String, bool)> {
 }
 
 fn notice_events(home: &Home) -> Vec<Value> {
-    home.lines()
+    let notices = home
+        .lines()
         .into_iter()
         .filter(|event| {
             event["item"]
                 .as_str()
                 .is_some_and(|item| item.starts_with("notice/"))
         })
-        .map(|mut event| {
-            if let Some(fields) = event.as_object_mut() {
-                for noise in ["ts", "v", "prev", "writer", "machine", "opened"] {
-                    fields.remove(noise);
-                }
-            }
-            event
-        })
-        .collect()
+        .collect();
+    without_fields(notices, &["ts", "v", "prev", "writer", "machine", "opened"])
 }
 
 const WEEK: &str = "seven_day/90/2099-01-01T00:00:00Z";
@@ -187,7 +171,7 @@ fn judge_refuses_teamds_own_sources_an_unknown_one_a_post_with_no_text_and_a_key
 fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_an_earlier_holdings()
  {
     let home = notices_home();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     let engine = home.serve(&[]);
     let client = engine.client();
     let first = judge(&client, "tmp", vec![problem("tmp", "/tmp is 60% full")]);
@@ -196,7 +180,7 @@ fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_
 
     thread::sleep(Duration::from_millis(1100));
     home.machine(SECOND);
-    home.hold(SECOND, &now());
+    home.record_lease(SECOND, &now());
     let engine = home.serve(&[]);
     let client = engine.client();
     assert_eq!(
@@ -255,7 +239,7 @@ fn left_record() -> Value {
 #[test]
 fn a_left_notices_json_kept_at_a_start_that_cannot_read_the_lease_moves_before_the_next_judging() {
     let home = notices_home();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     fs::write(home.state().join("notices.json"), left_record().to_string())
         .expect("the left record");
     fs::remove_file(home.state().join("probe.json")).expect("the probe goes");
@@ -285,11 +269,11 @@ fn a_left_notices_json_kept_at_a_start_that_cannot_read_the_lease_moves_before_t
 fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record()
  {
     let home = notices_home();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     fs::write(home.state().join("notices.json"), left_record().to_string())
         .expect("the left record");
 
-    home.hold(SECOND, "2026-12-02T00:00:00Z");
+    home.record_lease(SECOND, "2026-12-02T00:00:00Z");
     let engine = home.serve(&[Background::OwnNotices]);
     let client = engine.client();
     assert!(listed(&client).is_empty());
@@ -297,7 +281,7 @@ fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too
     assert!(home.state().join("notices.json").exists());
     engine.stop();
 
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     let engine = home.serve(&[Background::OwnNotices]);
     let client = engine.client();
     let started = Instant::now();
