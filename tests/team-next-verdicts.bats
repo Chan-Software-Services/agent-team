@@ -449,9 +449,11 @@ $(arm_line "$sha")"
   pr_on_github "$merge"
   sends_verdict c0000001 pass "$url" 'guarded=["ci"]'
   hands_on "$(arm_line "$sha")"
+  assert_equal "$(jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl")" "$sha"
   run_bin -0 --separate-stderr team-next T7 --report "$first"
   assert_equal "$(tail -n 1 <<<"$output")" "$(arm_line "$sha")"
   assert_equal "$(guard_launches)" brief-guard-review-1
+  assert_equal "$(jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl")" "$sha"
 }
 
 @test "a guard review launched only after team-catch-up merged the base names the head the first pass was on" {
@@ -468,6 +470,7 @@ $(arm_line "$sha")"
   hands_on "$(arm_line "$sha")"
   assert_equal "$(guard_launches)" brief-guard-review-1
   assert_equal "$(record guard-review-1 | jq -r .values.head)" "$sha"
+  assert_equal "$(jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl")" "$sha"
 }
 
 @test "a guard review's findings go back as a round, and the fixed head's pass launches a new guard review with its since" {

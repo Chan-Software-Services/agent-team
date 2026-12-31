@@ -2806,8 +2806,9 @@ if [[ $handoff == verdict ]]; then
   fi
   log_events
   # A round since the PR's `pr` event may have reported review-ready, which logs none, and a pass
-  # counts toward the merge only at the head the ledger holds for the PR.
-  if [[ $kind == "DONE pass" && $sent == '[]' && $pr != null && $head_moved == true ]]; then
+  # counts toward the merge only at the head the ledger holds for the PR. A pass taken through a
+  # catch-up (guard_head is not the live head) reviewed no commit at the live head, so logs none.
+  if [[ $kind == "DONE pass" && $sent == '[]' && $pr != null && $head_moved == true && $guard_head == "$live_head" ]]; then
     sibling team-log "$task" pr "url=$pr_url" "head=$live_head" on_pass=true || exit
     echo "logged pr url=$pr_url head=$live_head on_pass=true"
   fi
