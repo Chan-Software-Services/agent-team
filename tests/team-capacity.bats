@@ -4163,6 +4163,33 @@ pass_small() {
   assert_equal "$(kept_mib)" 1536
 }
 
+@test "plan: with the laptop's memory_gib and nothing learned, one live session is within budget, though admission keeps a second one out for the heavy run's room" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"memory_gib": 7}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  plan_task T7 10:00 builder:a1b2c3d4
+  live a1b2c3d4 T7-builder busy
+  team_reading 8 "T7 builder a1b2c3d4 0.3"
+  age_by 300
+  team_reading 8 "T7 builder a1b2c3d4 0.3"
+  # 0.3 GiB of use, the coordinator's 2 and the 5 kept for a heavy run are over the 7, and no stow
+  # is taken for that room.
+  assert_equal "$(plan_verdict)" '[false,false,7,7.3]'
+  assert_equal "$(plan_steps)" ''
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at full (90%): 7.3 GiB reserved of 7.0 GiB, counting room kept for a heavy run, which nothing stows for: nothing to stop or stow."
+  run_bin -75 team-capacity admit --dry-run --kind session:builder --task T8
+  assert_contains "$output" '7.3 GiB of 7.0 GiB reserved, a builder needs 0.5 GiB'
+  # A use that leaves no room for one test run is over, and its stow frees what that judgement
+  # counts.
+  team_reading 8 "T7 builder a1b2c3d4 6"
+  age_by 300
+  team_reading 8 "T7 builder a1b2c3d4 6"
+  assert_equal "$(plan_verdict)" '[true,true,7,13]'
+  assert_equal "$(plan_steps)" '["stow","T7",7.5]'
+}
+
 @test "the pass keeps the team within its budget: three test runs admitted take the room kept for runs, and plan stows nobody" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"

@@ -137,6 +137,9 @@ says() {
   assert_equal "$(says)" "room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
   plan '.level = "minor" | .share = 0.3 | .budget = (9.2 * '"$GIB"' | round) | .reserved = (8.3 * '"$GIB"' | round)'
   assert_equal "$(says)" "no room: 0.9 GiB free at minor (30%), a builder needs 1.7 GiB"
+  # A plan within budget can reserve above it, the room kept for a heavy run: none is free.
+  plan '.reserved = .budget + (0.3 * '"$GIB"' | round)'
+  assert_equal "$(says)" "no room: 0.0 GiB free at full (90%), a builder needs 1.7 GiB"
   # Exactly a builder's estimate free is room.
   plan '.reserved = .budget - (1.7 * '"$GIB"' | round)'
   assert_equal "$(says)" "room for one more task at full (90%): 1.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"

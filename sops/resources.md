@@ -231,6 +231,8 @@ It binds the runs alone, and reserves no CPU for a session or a launch.
 
 So the sessions and the runs together reserve the sessions' use plus `max(S, A, R)`: the room for runs is the largest of what the sessions' averages pay for, one largest test run, and what the live runs hold.
 With no live session nothing is kept for runs, and the live runs are still reserved.
+With `memory_gib` set, the largest heavy run's part of the room is kept by admission alone: `team-capacity plan` judges over budget, and what a stop or stow frees, with `A` at one largest test run, so no task is stowed to make room for a heavy run.
+Its `reserved` still counts the room as admission does, so a plan within budget can show more reserved than the budget, and then says so.
 Without `memory_gib`, `A` counts test kinds alone: a heavy kind in it would keep 5 GiB free on a machine whose whole budget is 6, and a heavy run with no room waits for the team's work to shrink either way.
 
 A session idles at a fraction of what it takes while it builds or tests, so reserving each new session at its learned peak refused builders while memory sat unused: on the laptop on 2026-12-21 a builder needed 1.9 GiB.
@@ -833,7 +835,7 @@ The steps live in `bin/lib/stow.sh`, which `team-stow` alone sources.
 When the budget shrinks below what the team's work reserves, the team first stops what nobody needs, then stows tasks, newest first, until the rest fits; when room comes back, the stowed tasks come back, oldest first.
 `team-capacity plan [--json]` says both, from the stored readings only, the load now, the ledger and the session list (an unreadable one fails it).
 
-Over budget is what the newest reading reserves (as `team-capacity status --json` counts it) above the level's memory budget, or at none any open task with a live worker or a running stack.
+Over budget is what the newest reading reserves (as `team-capacity status --json` counts it, but for the heavy run's part of the room kept for runs, "What is reserved") above the level's memory budget, or at none any open task with a live worker or a running stack.
 It counts only once it is confirmed: the reading before the newest was over too, or the last level change is newer than that reading.
 So one reading over never stows a task, and a change Daniel makes takes effect at once.
 

@@ -2124,6 +2124,9 @@ def capacity_plan($in):
           admitted: [$in.admitted[] | select((.task // "") | IN($g[]) | not)], now: $in.now})
       | if $current.level == "none" then drop(.part == "coordinator") else . end;
   largest_run($in.costs; $s) as $largest
+  # Over budget, and what a stop or stow frees, count the room kept for runs at one test run:
+  # admission alone keeps a heavy run's.
+  | largest_test($in.costs; $s) as $stowed_for
   | items($r) as $items
   | budget($r) as $budget
   | ($items | reserved_total($largest)) as $reserved
@@ -2142,7 +2145,7 @@ def capacity_plan($in):
       | sort_by(.opened, (.task[1:] | tonumber)) | reverse
       | map(select(.walk | not)) + map(select(.walk));
     def over($items; $budget):
-      $budget != null and (($items | reserved_total($largest)) > $budget
+      $budget != null and (($items | reserved_total($stowed_for)) > $budget
         or ($current.level == "none" and stowable($items | drop(.part == "stacks" and (.name as $n | any($idle[]; .name == $n)))) != []));
   over($items; $budget) as $over
   | ($prev != null and over(items($prev); budget($prev))) as $prev_over
@@ -2161,16 +2164,16 @@ def capacity_plan($in):
      else
        reduce $finished[] as $f ({rest: $items, sessions: []};
          (.rest | drop(.name == $f.session and (.kind | startswith("session:")))) as $after
-         | .sessions += [$f + {frees: ((.rest | reserved_total($largest)) - ($after | reserved_total($largest)))}] | .rest = $after)
+         | .sessions += [$f + {frees: ((.rest | reserved_total($stowed_for)) - ($after | reserved_total($stowed_for)))}] | .rest = $after)
        | reduce $idle[] as $st (. + {stacks: []};
            (.rest | drop(.part == "stacks" and .name == $st.name)) as $after
            | .stacks += [{task: $st.task, name: $st.name, worktree: $st.worktree,
-                          frees: ((.rest | reserved_total($largest)) - ($after | reserved_total($largest)))}] | .rest = $after)
+                          frees: ((.rest | reserved_total($stowed_for)) - ($after | reserved_total($stowed_for)))}] | .rest = $after)
        | .rest |= drop((.task // "") | IN($stowing[]))
        | reduce stowable(.rest)[] as $t (. + {stow: []};
-           if $current.level != "none" and (.rest | reserved_total($largest)) <= $budget then .
+           if $current.level != "none" and (.rest | reserved_total($stowed_for)) <= $budget then .
            else (.rest | drop(.task == $t.task)) as $after
-             | .stow += [{task: $t.task, opened: $t.opened, frees: ((.rest | reserved_total($largest)) - ($after | reserved_total($largest)))}]
+             | .stow += [{task: $t.task, opened: $t.opened, frees: ((.rest | reserved_total($stowed_for)) - ($after | reserved_total($stowed_for)))}]
              | .rest = $after end)
      end) as $steps
   | {schema: "team-capacity-plan/1", mode: $current.mode, level: $current.level,
@@ -2197,7 +2200,8 @@ def plan_text:
   (select(.cpu_load.full) | .cpu_load.says | sentence),
   (select(.week.held) | .week.says | sentence),
   if .budget == null then "No reading of the machine's load, so no budget: nothing to plan."
-  elif .over | not then "Within budget at \(plan_at): \(.reserved | gib) reserved of \(.budget | gib): nothing to stop or stow."
+  elif .over | not then "Within budget at \(plan_at): \(.reserved | gib) reserved of \(.budget | gib)\(
+    if .reserved > .budget then ", counting room kept for a heavy run, which nothing stows for" else "" end): nothing to stop or stow."
   elif .confirmed | not then
     "Over budget at \(plan_at) in the newest reading only: \(.reserved | gib) reserved of \(.budget | gib); nothing stops or stows unless the next reading shows it too."
   else

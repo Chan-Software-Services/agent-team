@@ -672,14 +672,16 @@
 #          takes the open tasks from <file>, plan_tasks' answer (bin/lib/ledger.jq) that the caller
 #          read against that session list, such as team-sweep's, in place of parsing the ledger for
 #          them; a file that holds no JSON array fails it, exit 1. Over budget is what the newest
-#          reading reserves (as status --json says it) above the budget, or at none any open task
-#          with a live worker or a running stack, leaving out a task stowed at or after a reading
-#          with no session live now (the reading still holds its sessions, stacks and admissions
-#          until the next one, so it is never named again); it is confirmed when the reading before
-#          it was over too, or the last level change is newer than that reading, so one spike in
-#          other programs' use never stows a task. While confirmed, the steps in order, each with
-#          what it frees: stop each finished session (idle, its work handed on: handed_on_launches
-#          in bin/lib/ledger.jq, the rule team-worker stops a task's own by, over every open task),
+#          reading reserves (as status --json says it, but for the room kept for runs, counted at
+#          one test run: admission alone keeps a heavy run's) above the budget, or at none any open
+#          task with a live worker or a running stack, leaving out a task stowed at or after a
+#          reading with no session live now (the reading still holds its sessions, stacks and
+#          admissions until the next one, so it is never named again); it is confirmed when the
+#          reading before it was over too, or the last level change is newer than that reading, so
+#          one spike in other programs' use never stows a task. While confirmed, the steps in
+#          order, each with what it frees: stop each finished session (idle, its work handed on:
+#          handed_on_launches in bin/lib/ledger.jq, the rule team-worker stops a task's own by, over
+#          every open task),
 #          stop each running team dev stack of an open task that no busy session (interactive ones
 #          too) works in and whose walk does not count now (walk_holds in bin/lib/ledger.jq), then
 #          stow open tasks with a live worker or a reservation left, the most recently opened first
