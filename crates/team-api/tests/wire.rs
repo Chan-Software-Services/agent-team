@@ -541,6 +541,7 @@ fn each_kind_of_job() -> Vec<DoorJob> {
             mentions: DoorMentions::None,
             mention_owner: true,
             flags: 4096,
+            followed_by: Vec::new(),
         })),
         job(DoorWork::Edit(EditJob {
             message: reference("1001"),
@@ -624,6 +625,7 @@ fn each_type_of_answer_is_the_json_the_door_gave_before_the_answers_were_typed()
             name: "a.png".to_owned(),
         }],
         failure: Some(DoorFailure::new(DoorFailureClass::Unavailable, "cut")),
+        sectioned: false,
     };
     let given = [
         answer(&found),

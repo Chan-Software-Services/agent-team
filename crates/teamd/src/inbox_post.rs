@@ -123,6 +123,7 @@ pub async fn post(
             mentions: DoorMentions::None,
             mention_owner: false,
             flags: SUPPRESS_EMBEDS,
+            followed_by: Vec::new(),
         };
         let answered = posts::run(&shared, &named, job).await;
         let went_now = match answered {
