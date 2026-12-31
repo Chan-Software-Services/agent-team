@@ -54,7 +54,8 @@
 #         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
 #         1). Each asking has what the run's wait has left, and 30 seconds at least
 #         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
-#         keeps the runs of run one at a time, and the pass alone gives them room.
+#         keeps the runs of run one at a time, and the pass alone gives them room: memory, cores
+#         and, with base_cores set, CPU allowance (team-capacity's header).
 #         The command runs in a process group of its own, its stdin /dev/null when team-heavy's is
 #         a terminal (a background group reading one would stop). On Linux it also runs in a
 #         transient scope, agent-team-heavy-<team-heavy's pid>.scope, in the task's slice

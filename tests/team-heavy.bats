@@ -1437,6 +1437,43 @@ start_form() {
     '^team-heavy: waiting up to 30 minutes for room: no room for test:second: it needs 1\.0 core, and 0\.0 of [0-9.]+ are free for runs now: 2 x [0-9.]+ cores, 100\.0 held by 1 live run; room comes when a run ends; if this call moves to the background it goes on waiting there: do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for room$'
 }
 
+# spent_allowance <seconds ago>: a record of an allowance with nothing left, written that long ago,
+# so the base has refilled it since: 4 core-hours after an hour.
+spent_allowance() {
+  local dir=$HOME/.local/state/agent-team/level
+  mkdir -p "$dir"
+  jq -cn --argjson ago "$1" '{schema: "allowance/1", at: (now - $ago | floor | todate), left: 0,
+    shrink: 1, limited: null, burst: {on: true}, counters: {}}' >"$dir/allowance.new"
+  mv "$dir/allowance.new" "$dir/allowance.json"
+}
+
+@test "a test run waits for allowance, starts once it has refilled and exits with its command's status" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  fake_scopes 1048576
+  settings '{"base_cores": 4, "ceiling_cores": 8, "allowance_core_hours": 5}'
+  # A reading that says what to count, without which there is no allowance: taken in place of
+  # setup's, which a sample of the same minute would leave standing.
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+  # The record is a minute ahead, so nothing has refilled.
+  spent_allowance -60
+  "$REPO_ROOT/bin/team-heavy" test --label suite -- bash -c 'touch "$0/ran"; exit 3' \
+    "$BATS_TEST_TMPDIR" 2>"$BATS_TEST_TMPDIR/suite.err" 3>&- &
+  local suite=$! rc=0
+  started
+  wait_for_condition --alive "$suite" 20 'the run to wait for allowance' \
+    grep -qF 'waiting up to' "$BATS_TEST_TMPDIR/suite.err"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  # The clock an hour on.
+  spent_allowance 3600
+  wait "$suite" || rc=$?
+  assert_equal "$rc" 3
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+  assert_regex "$(cat "$BATS_TEST_TMPDIR/suite.err")" \
+    '^team-heavy: waiting up to 30 minutes for room: no room for test:suite: waiting for allowance: 0 of 5 core-hours left, 0 of it held by live runs, this run needs 0\.02[^'$'\n'']*do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for room$'
+}
+
 @test "a test run whose kind uses more cores than the limit starts at once on an idle machine and finishes" {
   fake_scopes 1048576
   learns_cores test:big 100

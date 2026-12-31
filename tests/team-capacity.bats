@@ -5916,9 +5916,221 @@ DEFCASES
   run_entry 111111111111 test:other "$$" 0 '.cores = 1'
   run_waiter aaaaaaaaaaaa test:wide 10
   allowance_record 0 -600 '{}' '.burst = {on: false}'
+  # Spent, the limit is the base, and the run hears that before the cores it lacks there.
   ask 75 aaaaaaaaaaaa
-  assert_regex "$stderr" 'it needs 10\.0 cores, and 7\.0 of 8\.0 are free'
+  assert_regex "$stderr" 'waiting for allowance: 0 of 5 core-hours left, '
+  # The ceiling's 16 cores again, of which the 10 fit beside the live run.
   allowance_record 1 -600 '{}' '.burst = {on: true}'
   rm "$STATE_DIR/runs/pass"
   ask 0 aaaaaaaaaaaa
+}
+
+# allowance_wait <status> <id> <kind> [<filter>]: a new waiter of <kind> asks, and no run waits or
+# runs beside it.
+allowance_wait() {
+  rm -rf "${STATE_DIR:?}/runs"
+  run_waiter "$2" "$3" 10 "${4:-.}"
+  ask "$1" "$2"
+}
+
+@test "admit --entry: a kind's hold is its seed below 5 cost lines, then its lines' 90th percentile" {
+  allowance_machine
+  level full
+  # 0.4 core-hours a run.
+  local line=1440:3600
+  cpu_cost test:shop:pytest $line $line $line $line
+  allowance_record 0.01 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.02$'
+  allowance_wait 75 aaaaaaaaaaaa heavy:shop
+  assert_regex "$stderr" 'this run needs 0\.15$'
+  cpu_cost test:shop:pytest $line
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.4$'
+}
+
+@test "admit --entry: a kind's hold is read from its last 20 cost lines" {
+  allowance_machine
+  level full
+  local old=14400:3600 small=360:3600 large=1440:3600 n lines=()
+  for n in {1..18}; do lines+=("$small"); done
+  cpu_cost test:shop:pytest $old $old $old "${lines[@]}" $large $large
+  allowance_record 0.05 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.1$'
+}
+
+@test "admit --entry: a hold is at most half the allowance in force, the shrunk one" {
+  allowance_machine
+  level full
+  # 10 core-hours a run, twice the allowance.
+  local line=36000:36000
+  cpu_cost test:shop:pytest $line $line $line $line $line
+  allowance_record 3.75 -600 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  allowance_record 2.4 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 2\.5$'
+  allowance_record 1.3 -600 '{}' '.burst = {on: true} | .shrink = 0.5'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  allowance_record 1.2 -600 '{}' '.burst = {on: true} | .shrink = 0.5'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 1\.25$'
+}
+
+run_states() { jq -r .state "$STATE_DIR"/runs/*/entry.json | tr '\n' ' '; }
+
+# team_cores <cores>: the newest reading says the team uses <cores> of the machine's 8.
+team_cores() {
+  jq -c --argjson team "$1" '.cpu = {cpus: 8, seconds: 300, stacks: 0, team: $team, others: 0}' \
+    "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+}
+
+# 0.2 core-hours, as test:shop:pytest's hold.
+hold_a_fifth() { cpu_cost test:shop:pytest 720:3600 720:3600 720:3600 720:3600 720:3600; }
+
+@test "admit --entry: a run is admitted while what is left, less the live holds' unused part, covers its hold" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  allowance_record 0.5 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:pytest 30
+  run_waiter bbbbbbbbbbbb test:shop:pytest 20
+  run_waiter cccccccccccc test:shop:pytest 10
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(run_states)" "admitted admitted waiting "
+  rm "$STATE_DIR/runs/pass"
+  ask 75 cccccccccccc
+  assert_regex "$stderr" '0\.5 of 5 core-hours left, 0\.4 of it held by live runs, this run needs 0\.2$'
+  # Each live run has used half its hold, 0.1 core-hours, so 0.2 of the two holds is left.
+  echo "0 0 36000" >"$STATE_DIR/runs/aaaaaaaaaaaa/use"
+  echo "0 0 36000" >"$STATE_DIR/runs/bbbbbbbbbbbb/use"
+  rm "$STATE_DIR/runs/pass"
+  ask 0 cccccccccccc
+}
+
+@test "admit: after the allowance has run out, no run and no stack starts until a twentieth is back" {
+  allowance_machine
+  level full
+  # A hundredth back: more than the run's 0.02, and the limit is still the base.
+  allowance_record 0.05 -600 '{}' '.burst = {on: false}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" '0\.05 of 5 core-hours left, 0 of it held by live runs, this run needs 0\.02$'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_regex "$stderr" 'waiting for allowance: 0\.05 of 5 core-hours left, .*this stack needs some'
+  # A twentieth back, before the level step has raised the quota and after it.
+  allowance_record 0.25 -600 '{}' '.burst = {on: false}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.02; it starts once the level step raises the quota$'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  allowance_record 0.25 -600 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  run_bin -0 --separate-stderr team-capacity admit --kind stack:shop
+}
+
+@test "admit --entry: a wait for allowance says when it refills, or that none does at the base" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  cpu_cost test:shop:other 1080:3600 1080:3600 1080:3600 1080:3600 1080:3600
+  allowance_record 0.4 -600 '{}' '.burst = {on: true}'
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:other "$$" 0
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  # 0.1 core-hours short at 0.24 cores under the base.
+  team_cores 3.76
+  ask 75 bbbbbbbbbbbb
+  local words='no room for test:shop:pytest: waiting for allowance: 0.4 of 5 core-hours left, 0.3 of it held by live runs, this run needs 0.2'
+  assert_equal "$stderr" "$words; about 25 minutes at the present use"
+  team_cores 4
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "$words; none refills while the team uses its whole base"
+}
+
+@test "admit: a wait that needs more than the whole allowance names no time" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  # 10 core-hours a run, held as half the allowance.
+  local line=36000:36000
+  cpu_cost test:shop:big $line $line $line $line $line
+  allowance_record 5 -600 '{}' '.burst = {on: true}'
+  team_cores 0.1
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:big "$$" 0
+  run_entry bbbbbbbbbbbb test:shop:big "$$" 0
+  run_waiter cccccccccccc test:shop:pytest 10
+  ask 75 cccccccccccc
+  local left='waiting for allowance: 5 of 5 core-hours left, 5 of it held by live runs'
+  local when='it starts once live runs have used or released their holds'
+  assert_equal "$stderr" "no room for test:shop:pytest: $left, this run needs 0.2; $when"
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" "no room for stack:shop: $left, this stack needs some that no run holds; $when"
+}
+
+@test "admit --entry: a run waits for allowance with the base nearly unused" {
+  allowance_machine
+  level full
+  allowance_record 0.01 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:pytest 10
+  team_cores 0.1
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'waiting for allowance: 0\.01 of 5 .*; about 1 minute at the present use$'
+}
+
+@test "admit: the pass judges by the present allowance, not the record's figure" {
+  allowance_machine
+  level full
+  cgroup_cpu "$(workers_slice)" 1000
+  allowance_record 3 0 '{"workers": 1000}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  # 4 core-hours more on the counter than the record counted.
+  cgroup_cpu "$(workers_slice)" 15400
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'waiting for allowance:'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_regex "$stderr" 'waiting for allowance:'
+}
+
+@test "admit on macOS: the pass charges a run that ended since the record by its cost line" {
+  as_macos
+  allowance_machine
+  level full
+  allowance_record 3 0 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  # A run that came and went since the record, 4 core-hours.
+  run_cost r1 14400
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'waiting for allowance:'
+}
+
+@test "admit --entry: after 120 seconds nobody passes a waiter short of allowance" {
+  allowance_machine
+  level full
+  cpu_cost test:shop:big 3600:3600 3600:3600 3600:3600 3600:3600 3600:3600
+  allowance_record 0.5 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:big 60
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  ask 0 bbbbbbbbbbbb
+  rm -rf "${STATE_DIR:?}/runs"
+  run_waiter aaaaaaaaaaaa test:shop:big 130
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" 'no room for test:shop:pytest yet: it waits behind run aaaaaaaaaaaa (test:shop:big), which has waited 2 min for 1 core-hour of allowance'
+  assert_equal "$(run_states)" "waiting waiting "
+}
+
+@test "admit --kind stack: a stack waits while nothing is left over the live runs' holds" {
+  allowance_machine
+  level full
+  cpu_cost test:shop:other 1080:3600 1080:3600 1080:3600 1080:3600 1080:3600
+  allowance_record 0.3 -600 '{}' '.burst = {on: true}'
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:other "$$" 0
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" 'no room for stack:shop: waiting for allowance: 0.3 of 5 core-hours left, 0.3 of it held by live runs, this stack needs some that no run holds'
+  allowance_record 0.31 -600 '{}' '.burst = {on: true}'
+  run_bin -0 --separate-stderr team-capacity admit --kind stack:shop
 }

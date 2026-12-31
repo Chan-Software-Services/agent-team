@@ -536,6 +536,24 @@ def seed_cores($s; $kind):
   elif $kind | startswith("heavy:") then $s.heavy_cores
   else 0 end;
 
+# A run kind's hold of the allowance until its cost lines teach it, in core-hours; 0 for a kind
+# that is no run's.
+def seed_hold($kind):
+  if $kind | startswith("test:") then 0.02
+  elif $kind | startswith("heavy:") then 0.15
+  else 0 end;
+
+# The hold of a waiter or a live run <.>, with <of> core-hours of allowance in force: its kind's,
+# from <costs> (capacity_costs' array), at most half of <of>, so every kind can start.
+def run_hold($costs; $of):
+  .kind as $kind
+  | [(first($costs[] | select(.kind == $kind) | .hold // empty) // seed_hold($kind)), $of / 2] | min;
+
+# The core-hours of allowance that the holds of the live runs of the entries <.> have not used yet.
+def runs_held($costs; $of):
+  [.[] | select(.state == "admitted")
+   | [0, run_hold($costs; $of) - (.cpu_seconds // 0) / 3600] | max] | add // 0;
+
 # The estimate of each kind of work, from $in: {settings (capacity_settings), costs (the cost lines,
 # oldest first), roles (the worker roles), stack_projects (the registered projects with a stack
 # block), limits (live.json's limits)}: [{kind, estimate_bytes (null with no seed), source
@@ -545,9 +563,11 @@ def seed_cores($s; $kind):
 # sessions by role, the stacks by project, the gate, then every other kind the costs have. A test or
 # heavy kind also has cores and cores_source: a line's cores are its cpu_seconds over its seconds,
 # taken as 1 when under, and from 5 lines with a number of both on they are the 90th percentile
-# (nearest rank) of the last 20, never under 0.5 ("learned"); else seed_cores ("seed"). A sample
-# (cost_class "sample") is a session line's average use (mean_bytes) and any other line's peak. From
-# 5 samples it is the 90th percentile (nearest rank) of the last 20 plus 10%; else the seed:
+# (nearest rank) of the last 20, never under 0.5 ("learned"); else seed_cores ("seed"). Its hold, in
+# core-hours of allowance, is from 5 lines with a number of cpu_seconds on the 90th percentile of
+# the last 20, else seed_hold. A sample (cost_class "sample") is a session line's average use
+# (mean_bytes) and any other line's peak. From 5 samples it is the 90th percentile (nearest rank) of
+# the last 20 plus 10%; else the seed:
 # session_gib, heavy_gib, test_gib or gate_gib, and for a stack the sum of its services' mem_limits
 # as last seen running; but when the kind's lines from before the working set (cost_class "before")
 # are 5 or more and give, the same way, less than the seed (or there is none), that ("before"),
@@ -578,6 +598,10 @@ def capacity_costs($in):
         | .cpu_seconds / ([.seconds, 1] | max)][-20:]) as $lines
       | if ($lines | length) < 5 then {cores: seed_cores($s; $kind), cores_source: "seed"}
         else {cores: ([0.5, ($lines | p90)] | max | hundredths), cores_source: "learned"} end;
+    def learned_hold($kind):
+      ([$in.costs[] | select(.kind == $kind) | .cpu_seconds | numbers][-20:]) as $used
+      | {hold: (if ($used | length) < 5 then seed_hold($kind)
+                else ($used | p90) / 3600 * 10000 | round / 10000 end)};
   [$kinds[] as $kind
    | ($kind | startswith("session:")) as $session
    | [$in.costs[] | select(.kind == $kind)
@@ -606,7 +630,7 @@ def capacity_costs($in):
             samples: $n, range: $range, says: ($seed.says + $count)}
          end
      end
-   | if $kind | test("^(test|heavy):") then . + run_cores($kind) else . end
+   | if $kind | test("^(test|heavy):") then . + run_cores($kind) + learned_hold($kind) else . end
    | if $recent | index($kind) != null then . + {recent_test: true} else . end
    | if $recent_heavy | index($kind) != null then . + {recent_heavy: true} else . end];
 
@@ -1283,23 +1307,57 @@ def capacity_week($settings; $week; $error):
             elif $held then "the week is at \($week.used | floor)%, at its \($reserve)% reserve; it \($week.reset_text)"
             else "the week is at \($week.used | floor)%, under its \($reserve)% reserve" end)};
 
+# The allowance as a start is judged by, from status --json's object <.>: its core-hours left, in
+# force and held by live runs, the CPU base, the team's present cores (null when unread), and
+# at_ceiling, whether the limit is the ceiling; null where no allowance holds a start. The limit is
+# the ceiling only when both the record the level step wrote and the present figure say so.
+def allowance_gate:
+  . as $c | .allowance // null
+  | if . == null then null
+    else {left, of, base, held, use: $c.reading.cpu.team,
+          at_ceiling: ($c.cores.ceiling != false and .record.burst.on != false)} end;
+
+# What a start waiting for the allowance <.> (allowance_gate's) hears: <$held> core-hours held by
+# live runs, <$aside> what else is held, <$needs> what the start needs, and about when <$target>
+# core-hours are left, or a twentieth of the allowance if that is more and the limit is the base.
+# No refill passes the whole allowance, so a start that needs more names no time.
+def allowance_says($held; $aside; $needs; $target):
+  ([$target, if .at_ceiling then 0 else .of / 20 end] | max) as $at
+  | "waiting for allowance: \(.left | hundredths) of \(.of | hundredths) core-hours left, \($held | hundredths) of it held by live runs\($aside), \($needs)"
+    + (if (($at - .of) * 10000 | round) > 0 then "; it starts once live runs have used or released their holds"
+       elif ($at - .left) * 10000 < 0.5 then "; it starts once the level step raises the quota"
+       elif .use == null then ""
+       elif .use >= .base then "; none refills while the team uses its whole base"
+       else ([1, (($at - .left) / (.base - .use) * 60 - 0.001 | ceil)] | max) as $min
+         | "; about \($min) minute\(if $min == 1 then "" else "s" end) at the present use"
+       end);
+
 # The admission of <kind> at its estimate <bytes> against team-capacity status's object <status>
 # (its reserved and room), the load <cpu> (cpu_load's), whether it is new work <new> (ledger.jq's
 # launch_is_new) and the week <week> (capacity_week's, or null for a kind the week holds back none
 # of): {admitted, says}. Nothing is admitted at none; else what is reserved plus the estimate must
-# be at most the budget, then new work waits while the cores are full, and then nothing is admitted
-# while the week is held. A refusal starts "no room for <kind>", which team-open, team-stack and the
-# ledger's park_cause read, and says why and what makes room: the team's work shrinking (a finished
-# session or idle stack stopped, a task stowed) or the level rising, which at none is Daniel's to
-# raise, or automatic mode's; for the CPU, the running work easing; for the week, its reset, which
-# the words name. With the load unread the admission goes by memory, its words ending with why.
+# be at most the budget, then a stack waits while the allowance holds it back (none left over the
+# live runs' holds, or the limit the base), new work waits while the cores are full, and then
+# nothing is admitted while the week is held. A refusal starts "no room for <kind>", which
+# team-open, team-stack and the ledger's park_cause read, and says why and what makes room: the
+# team's work shrinking (a finished session or idle stack stopped, a task stowed) or the level
+# rising, which at none is Daniel's to raise, or automatic mode's; for the CPU, the running work
+# easing; for the week, its reset, which the words name; for the allowance, its refill. With the
+# load unread the admission goes by memory, its words ending with why.
 def capacity_admit($status; $kind; $bytes; $cpu; $new; $week):
   $status.room as $room | $status.reserved.bytes as $reserved
+  | ($status | allowance_gate) as $gate
   | "\($room.level)\($room.share | percent_note)" as $at
   | if $room.level == "none" then
       {admitted: false, says: "no room for \($kind): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)"}
     elif $reserved + $bytes > $room.budget_bytes then
       {admitted: false, says: "no room for \($kind) at \($at): \($reserved | gib) of \($room.budget_bytes | gib) reserved, \($kind | kind_noun) needs \($bytes | gib); room comes when the team's work shrinks or the level rises"}
+    # A stack holds no allowance, how long it runs not being known; it needs a hundredth over the
+    # live runs' holds, the least the sentence shows.
+    elif ($kind | startswith("stack:")) and $gate != null
+         and ($gate.at_ceiling and (($gate.left - $gate.held) * 10000 | round) > 0 | not) then
+      {admitted: false, says: ("no room for \($kind): "
+                               + ($gate | allowance_says(.held; ""; "this stack needs some that no run holds"; .held + 0.01)))}
     elif cpu_holds($cpu; $new) then
       {admitted: false, says: "no room for \($kind): \($cpu.says); room comes when the running work eases"}
     elif $week.held then {admitted: false, says: "no room for \($kind): \($week.says)"}
@@ -1348,14 +1406,14 @@ def runs_charge($record; $in):
                   or (.key as $key | any($ended[]; .key == $key and .at >= $now)))))};
 
 # The CPU allowance now (spec decisions 2 and 3 of the base and burst), or null while capacity.json
-# sets no base_cores or no reading has said what to count: {left, of (the allowance in force),
-# unread (the counters that could not be read), record}, the record being what team-level tick
-# writes to level/allowance.json: {schema: "allowance/1", at, left, shrink, limited, burst,
-# counters}, left in core-hours and counters in CPU seconds. $in: {record (that file's text, "" with
-# none), counted (the reading's, as capacity_reading gives it), counters (allowance.awk's output),
-# runs (the run table's entries), costs_lines (costs.jsonl's text), boot (boot_time's, 0 when
-# unread), level (level.jsonl's level now), now, cpus}. It fills at the machine's base, and at level
-# minor at the lower of it and minor_share of the cores.
+# sets no base_cores or no reading has said what to count: {left, of (the allowance in force), base
+# (the cores it fills at), unread (the counters that could not be read), record}, the record being
+# what team-level tick writes to level/allowance.json: {schema: "allowance/1", at, left, shrink,
+# limited, burst, counters}, left in core-hours and counters in CPU seconds. $in: {record (that
+# file's text, "" with none), counted (the reading's, as capacity_reading gives it), counters
+# (allowance.awk's output), runs (the run table's entries), costs_lines (costs.jsonl's text), boot
+# (boot_time's, 0 when unread), level (level.jsonl's level now), now, cpus}. It fills at the
+# machine's base, and at level minor at the lower of it and minor_share of the cores.
 # A counter lower than the record's counts whole, as a new one does, and a clock put back is no
 # time.
 # The record's burst is what the quota is worked out from (burst_cores), {on, base_since,
@@ -1398,11 +1456,11 @@ def capacity_allowance($s; $in):
     | [$now | to_entries[] | .key as $key | ($record.counters[$key] // 0) as $then
        | {key: $key, value: (.value | if . >= $then then . - $then else . end)}] as $deltas
     | def mean_cores(of_side): ([$deltas[] | select(.key | of_side) | .value] | add // 0) / $since;
-    (if $record == null then $of / 2
+    (if $in.level == "minor" and $in.cpus > 0
+     then $in.level | figure_budget($s; $s.base_cores; $in.cpus).amount
+     else $s.base_cores end) as $base
+    | (if $record == null then $of / 2
        else ([0, $in.now - ($record.at | fromdateiso8601)] | max / 3600) as $hours
-         | (if $in.level == "minor" and $in.cpus > 0
-            then $in.level | figure_budget($s; $s.base_cores; $in.cpus).amount
-            else $s.base_cores end) as $base
          | ([$deltas[].value] | add // 0) as $counted
          # Docker gives macOS the containers' CPU now and no counter, so it stands for the time
          # since the record that the machine was on, 10 minutes at most: two of tick's looks.
@@ -1427,7 +1485,7 @@ def capacity_allowance($s; $in):
        base_seconds: ((($was.base_seconds | numbers) // 0)
                       + if ($lowered | not) and $since_lowered != null
                         then [0, ($in.now | floor) - $since_lowered] | max else 0 end)} as $state
-    | {left: $left, of: ($of | shown), unread: $unread,
+    | {left: $left, of: ($of | shown), base: $base, unread: $unread,
        record: {schema: "allowance/1", at: ($in.now | floor | todate), left: $left, shrink: $shrink,
                 limited: $record.limited, burst: ($state + $means),
                 counters: ((($record.counters // {}) | with_entries(select(.key | IN($unread[]))))
@@ -1474,7 +1532,9 @@ def capacity_status_object($in):
      allowance: (if $in.allowance == null then null
                  else capacity_allowance($s; $in.allowance
                                              + {record: ($in.record // ""), level: $in.level.level, now: $in.now,
-                                                cpus: ($r.cpu.cpus // $in.cpus), runs: $in.runs}) end)};
+                                                cpus: ($r.cpu.cpus // $in.cpus), runs: $in.runs})
+                   | if . == null then null else . + {held: (.of as $of | $in.runs | runs_held($in.costs; $of))} end
+                 end)};
 
 # The estimate a waiter's run is admitted at ($costs as kind_estimate takes it): its kind's, and
 # while that kind has fewer than 5 samples no more than its seed_kind's.
@@ -1568,14 +1628,20 @@ def capacity_pass($in):
       # and cores what they hold in all. aside is the held exclusive waiter, part of all three and
       # not yet live.
       | $status.cores.limit as $limit
+      | ($status | allowance_gate) as $gate
       | reduce ($waiting | sort_by([.asked == null, .asked, .id])[]) as $w
           ({holds: $holds, growth: $growth, cores: ($in.runs | runs_cores($in.costs; $s)), runs: ($live | length),
+            held: ($gate.held // 0),
             aside: null, admitted: [], reasons: {},
             exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
            | ($w | waiter_estimate($in.costs; $s)) as $e
            | ($w | waiter_cores($in.costs; $s)) as $c
+           # What the walk has let in holds allowance too, so the next is judged over it.
+           | (if $gate == null then 0 else $w | run_hold($in.costs; $gate.of) end) as $h
+           | (.held) as $held
+           | ($gate == null or ($gate.at_ceiling and (($gate.left - $held - $h) * 10000 | round) >= 0)) as $covered
            | ($limit - .cores) as $spare
            # A run that is alone always fits by cores, so one larger than the limit runs too.
            | ((.runs == 0 and .fitting == 0) or (($spare - $c) | hundredths) >= 0) as $cores_fit
@@ -1586,23 +1652,29 @@ def capacity_pass($in):
                .reasons[$w.id] = "no room for \($w.kind) yet: it waits behind \(.behind)"
              elif $w.exclusive and .exclusive != null then
                .reasons[$w.id] = "no room for \($w.kind) yet: heavy runs go one at a time, and \(.exclusive) is running or next"
-             elif $e <= $fits and $cores_fit then
+             elif $covered and $e <= $fits and $cores_fit then
                (if $w.exclusive then .exclusive = $w.label else . end)
                # Under warn the walk ends here once no further run may start, whether this one is
                # admitted now or held for its own asking.
                | .fitting += 1
                | (if $warn and ($admitted_runs | length) + .fitting >= runs_under_warn
                   then .behind = "\($w.label) (\($w.kind))" else . end)
-               | .holds += $e | .growth += $e | .cores += $c
+               | .holds += $e | .growth += $e | .cores += $c | .held += $h
                | if $takes then
                    .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e, cores: $c,
                                   says: "admitted \($w.kind): it needs \($e | gib), \([$fits, 0] | max | gib) free for runs before it"}]
                  else
-                   .aside = {bytes: $e, cores: $c, name: "\($w.label) (\($w.kind))"}
+                   .aside = {bytes: $e, cores: $c, hold: $h, name: "\($w.label) (\($w.kind))"}
                    | .reasons[$w.id] = "\($w.kind) fits, and is admitted at its own asking" end
              else
-               # Short of both, a waiter hears of memory.
-               .reasons[$w.id] = if $e > $fits then
+               # A waiter hears of the allowance before memory and cores, and of memory before
+               # cores.
+               .reasons[$w.id] = if $covered | not then
+                   "no room for \($w.kind): " + (.aside as $aside
+                     | $gate | allowance_says($held - ($aside.hold // 0);
+                         if $aside == null then "" else ", \($aside.hold | hundredths) set aside for \($aside.name), which is next" end;
+                         "this run needs \($h | hundredths)"; $held + $h))
+                 elif $e > $fits then
                    "no room for \($w.kind): it needs \($e | gib), and \([$fits, 0] | max | gib) is free for runs now"
                      + (if $shared < $free
                         then ", bound by \(if $s.memory_gib != null then "the team's memory budget" else "the level's share" end): \([$shared, 0] | max | gib) of \($room.level)\($room.share | percent_note) left"
@@ -1613,7 +1685,7 @@ def capacity_pass($in):
                  end
                # Cores always fit an idle machine, so only memory says whether this one would.
                | if $waited >= waiter_starved_after and $e <= $idle then
-                   .behind = "\($w.label) (\($w.kind)), which has waited \($waited / 60 | floor) min for \(if $e > $fits then $e | gib else $c | cores_short end)"
+                   .behind = "\($w.label) (\($w.kind)), which has waited \($waited / 60 | floor) min for \(if $covered | not then "\($h | hundredths) core-hour\(if ($h | hundredths) == 1 then "" else "s" end) of allowance" elif $e > $fits then $e | gib else $c | cores_short end)"
                  else . end
              end)
       | . as $walk
