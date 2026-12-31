@@ -2352,11 +2352,13 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 @test "--merge-group names a roll-up whose shard was cut off at its time limit, with the queue's commit given up" {
   trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
   entry 0 OPEN
-  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)"
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)" \
+    "$(check_run "test-shards (2)" completed cancelled 7001 97004)"
   head_runs 0
   statuses 0
   job 0 97001 runner-1 "Set up job=success" "Run tests=failure"
   annotations 0 97003 "The job has exceeded the maximum execution time of 50m0s" "The operation was canceled."
+  annotations 0 97004 "The run was canceled by @owner."
   # Annotations that cannot be read, none that names the run's cancel, and one of a kind not known.
   for annotated in time-limit fail unnamed unknown; do
     case $annotated in
