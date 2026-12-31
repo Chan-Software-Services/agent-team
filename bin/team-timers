@@ -381,6 +381,8 @@
 #                         base since <HH:MM>, so new tasks and stowed ones wait while the work in
 #                         flight goes on: <team-capacity load's words>." It is marked resolved once
 #                         new work no longer waits so, or the load can no longer be read.
+#                         A change of what holds new work dates the wait anew, so it can be marked
+#                         resolved while new work still waits, and posted again.
 #                       host  the host limiting the machine, at once: "The host of <machine> has
 #                         limited it since <HH:MM>, so nothing heavy starts there until that lifts:
 #                         <what was seen>. The CPU allowance is now <n> of its <figure> core-hours;

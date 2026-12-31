@@ -2162,6 +2162,12 @@ held_alert() {
 
 @test "a spent allowance that has held new sessions for an hour is told, without naming load_per_core" {
   held_alert "the allowance is spent, so sessions and runs share the base"
+
+  # What holds new work changes, so the wait is dated anew: the alert is marked resolved while new
+  # work still waits.
+  load_prints '{full: true, since: (now - 300 | todate), says: "full", why: "team", open: 1}'
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
 }
 
 @test "a host's limit back in the same episode that has held new sessions for an hour is told" {

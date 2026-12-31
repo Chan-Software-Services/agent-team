@@ -789,6 +789,7 @@ To raise the figure, on Daniel's word, set `load_per_core` in the machine's `~/.
   It is no sweep finding, since there is nothing for the coordinator to fix.
 - A base full for 60 minutes raises the same alert in its own words, "The team on <machine> has been at its base since <HH:MM>, so new tasks and stowed ones wait ...", which names `session_share` and `base_cores`.
 - So does a team held to its base for 60 minutes, by a spent allowance or a host's limit: "The team on <machine> has been held to its base since <HH:MM>, so new tasks and stowed ones wait ...", which says which of the two holds it and names no figure to raise.
+  A change of what holds new work dates the wait anew, so this alert can be marked resolved while new work still waits, and posted again.
 - Each new episode of the host's limit raises its own alert ("The host's limit" above), and so does a run that waits an hour for allowance ("A test run's wait" above).
 - Of the load, `team-doctor` warns only when the average cannot be read, and fails when the cores cannot be counted ("What the doctor says" below).
 
