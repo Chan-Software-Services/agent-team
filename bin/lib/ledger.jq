@@ -436,13 +436,14 @@ def launch_ticket:
 # ticket): a launch with a ticket (a builder in that ticket's worktree) only by a done of its
 # session or a ticket-done of its ticket; any other by its DONE, which the coordinator logs as a
 # done of that role, a review (a reviewer's), or a ticket-done or a pr (a builder's: a delivering
-# builder's PR <url> is logged as a pr, not a done).
+# builder's PR <url> is logged as a pr, not a done; a pr marked on_pass, which team-next logs on a
+# review's pass, is no builder's report and ends nothing).
 def ends_launch($launch):
   if $launch.ticket != null then
     (.event == "done" and .session == $launch.session) or (.event == "ticket-done" and .ticket == $launch.ticket)
   else
     (.event == "done" and .role == $launch.role) or (.event == "review" and $launch.role == "reviewer")
-    or ((.event == "ticket-done" or .event == "pr") and $launch.role == "builder")
+    or ((.event == "ticket-done" or (.event == "pr" and .on_pass != true)) and $launch.role == "builder")
   end;
 
 
@@ -1175,18 +1176,19 @@ def live_session($session; $sessions):
   else null end;
 
 # Whether the builder of the launch $launch delivered and nothing is asked of it since, over the
-# task's events after that launch: a pr follows it, and after the latest one come only launches of a
-# reviewer, what another session logged of itself (a reviewer's done), and a park that is not the
-# builder's with its end, by the kinds' effects in bin/lib/lifecycle.json: an event that opens a
-# park (held, blocked, waiting, paused) and does not name the builder's session, and one that ends
-# parks (resumed, which carries no session) with no brief, after such an opening. A review, an ask,
-# an answer, a resumed naming a brief or a later builder's launch is the task asking for work again;
+# task's events after that launch: a pr not marked on_pass follows it (a marked one is no builder's
+# report), and after the latest such come only launches of a reviewer, what another session logged
+# of itself (a reviewer's done), and a park that is not the builder's with its end, by the kinds'
+# effects in bin/lib/lifecycle.json: an event that opens a park (held, blocked, waiting, paused) and
+# does not name the builder's session, and one that ends parks (resumed, which carries no session)
+# with no brief, after such an opening. A review, an ask, an answer, a resumed naming a brief or a
+# later builder's launch is the task asking for work again;
 # a denied (the worker went past the denial) and a walk-message (Daniel spoke, the worker did not)
 # are neither, and are read as if not there.
 def delivered($launch):
   def effect: lifecycle_table.kinds[.event // ""].effect // null;
   $launch.role == "builder" and ($launch.ticket | type) != "string"
-  and (map(select(.event | IN("denied", "walk-message") | not)) | (map(.event == "pr") | rindex(true)) as $pr
+  and (map(select(.event | IN("denied", "walk-message") | not)) | (map(.event == "pr" and .on_pass != true) | rindex(true)) as $pr
     | $pr != null
       and (.[$pr + 1:] as $after
         | all(range($after | length); . as $k | $after[$k]

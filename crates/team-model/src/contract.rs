@@ -188,7 +188,7 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (5), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (team-model's CURRENT_VERSION), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.";
 
@@ -305,6 +305,22 @@ const REPORT_WRITERS: &[(&str, &str)] = &[
     (REPORT_ID_FIELD.0, "teamd"),
     (REPORT_KIND_FIELD.0, "teamd"),
     (REPORT_SESSION_FIELD.0, "teamd"),
+];
+
+pub const ON_PASS_FIELD: (&str, FieldType) = ("on_pass", FieldType::Boolean);
+
+const PR_OPTIONAL: [(&str, FieldType); 4] = [
+    ON_PASS_FIELD,
+    REPORT_ID_FIELD,
+    REPORT_KIND_FIELD,
+    REPORT_SESSION_FIELD,
+];
+
+const PR_FIELD_WRITERS: &[(&str, &str)] = &[
+    (REPORT_ID_FIELD.0, "teamd"),
+    (REPORT_KIND_FIELD.0, "teamd"),
+    (REPORT_SESSION_FIELD.0, "teamd"),
+    (ON_PASS_FIELD.0, "team-log"),
 ];
 
 pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
@@ -1454,10 +1470,12 @@ const KINDS: &[KindSpec] = &[
         inbox: true,
         push: false,
         retired: None,
-        about: None,
+        about: Some(
+            "head: the commit the PR's branch is at; on_pass: true where team-next logged the line on a review's pass rather than on a builder's report, since the PR's live head, the reviewed one, was not the head the ledger held for the PR, as after a round that reported review-ready; it moves the PR's head as any pr line does and ends no builder's launch, so it adds no round to a builder's lifetime and moves no end of it; absent on every other pr line",
+        ),
         required: &[("url", FieldType::String), ("head", FieldType::String)],
-        optional: &REPORT_FIELDS,
-        field_writers: REPORT_WRITERS,
+        optional: &PR_OPTIONAL,
+        field_writers: PR_FIELD_WRITERS,
         field_when: &[],
         one_of: &[],
     },

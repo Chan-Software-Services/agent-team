@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
+use team_model::upcast::CURRENT_VERSION;
 
 use home::{DONE, DONE_PROBLEM, Home, RAN, said};
 
@@ -158,7 +159,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
         (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
-        "{},\"writer\":\"team-run-approved\",\"v\":5,\"prev\":\"{NOTHING}\"}}",
+        "{},\"writer\":\"team-run-approved\",\"v\":{CURRENT_VERSION},\"prev\":\"{NOTHING}\"}}",
         RAN.trim_end_matches('}')
     );
     assert_eq!(home.text(), format!("{line}\n"));

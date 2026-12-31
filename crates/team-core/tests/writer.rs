@@ -835,6 +835,7 @@ fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_ta
         &format!("\"v\":{CURRENT_VERSION}"),
         &format!("\"v\":{}", CURRENT_VERSION + 1),
     );
+    assert_ne!(newer, written);
     for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
         home.rewrite_keeping_the_time(&rewritten);
         assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);

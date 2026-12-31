@@ -958,6 +958,7 @@ events! {
     Pr = "pr" {
         url: String = "url",
         head: String = "head",
+        on_pass: Option<bool> = "on_pass",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",

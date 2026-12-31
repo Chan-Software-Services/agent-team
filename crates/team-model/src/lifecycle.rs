@@ -1988,7 +1988,9 @@ fn ends_launch(event: &Value, launch: &Running) -> bool {
     if launch.ticket.is_null() {
         (is(kind, Done::KIND) && same(get(event, "role"), &launch.role))
             || (is(kind, crate::event::Review::KIND) && is(&launch.role, "reviewer"))
-            || ((is(kind, TicketDone::KIND) || is(kind, crate::event::Pr::KIND))
+            || ((is(kind, TicketDone::KIND)
+                || (is(kind, crate::event::Pr::KIND)
+                    && get(event, "on_pass") != &Value::Bool(true)))
                 && is(&launch.role, "builder"))
     } else {
         (is(kind, Done::KIND) && same(get(event, "session"), &launch.session))

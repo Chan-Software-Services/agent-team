@@ -10,12 +10,13 @@ use crate::rename;
 
 type Step = fn(Value) -> Value;
 
-const STEPS: [Step; 5] = [
+const STEPS: [Step; 6] = [
     numbers_step,
     names_step,
     no_writer_step,
     setting_kind_step,
     trial_kind_step,
+    on_pass_step,
 ];
 
 pub const CURRENT_VERSION: u64 = STEPS.len() as u64;
@@ -112,6 +113,10 @@ fn setting_kind_step(line: Value) -> Value {
 }
 
 fn trial_kind_step(line: Value) -> Value {
+    line
+}
+
+fn on_pass_step(line: Value) -> Value {
     line
 }
 

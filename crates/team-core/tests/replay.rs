@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -89,9 +89,15 @@ fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
         .filter(|(_, value)| value.is_object())
         .collect();
     assert!((objects.len() as u64) < replay.report.total);
+    let every: BTreeSet<String> = (0..=CURRENT_VERSION).map(|held| held.to_string()).collect();
     assert_eq!(
-        replay.report.versions.keys().collect::<Vec<_>>(),
-        ["0", "1", "2", "3", "4", "5"]
+        replay
+            .report
+            .versions
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
+        every
     );
     assert_eq!(
         replay.report.versions.values().sum::<u64>(),
