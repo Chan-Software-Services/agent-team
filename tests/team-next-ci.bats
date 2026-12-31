@@ -119,6 +119,36 @@ reruns_logged() {
     T7 --report "$id"
 }
 
+# The builder's round reports review-ready, which logs no pr event, so only the pass can tell the
+# ledger the PR moved.
+@test "a pass at a head pushed by a review-ready round logs the PR at it, so the task awaits its merge and the sweep names it" {
+  local moved
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  review_logged findings "$sha" '[1]' '{"blocking": 1}'
+  launched b0000002 brief-round-1
+  moved=$(commit two.txt "fix: the review's finding")
+  sends b0000002 review-ready "sha=$moved"
+  jq -cn --arg url "$url" --arg h "$moved" '{template: "reviewer", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '[]' reviewer
+  pr_on_github "$moved"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  run_bin -0 --separate-stderr team-state T7 --json
+  assert_equal "$(jq -r .phase <<<"$output")" awaiting-merge
+  # The command run again logs no second pr event.
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(jq -c 'select(.event == "pr") | [.head, .on_pass]' "$TEAM_HOME/ledger.jsonl")" \
+    "[\"$sha\",null]
+[\"$moved\",true]"
+  # A build that does not know on_pass would read the line as a builder's delivery, so it must
+  # refuse it: the line's schema version is above 5, the last one with no such field.
+  assert_equal "$(jq -c 'select(.on_pass) | .v > 5' "$TEAM_HOME/ledger.jsonl")" true
+  event ci "$(jq -cn --arg url "$url" --arg h "$moved" '{url: $url, head: $h, outcome: "passed"}')"
+  run_bin -1 --separate-stderr team-sweep
+  assert_contains "$output" "T7 merge-due: awaiting the merge of $url"
+}
+
 @test "a pass on a PR logs the review and ends on the arm line, with no merge line, even on pending checks" {
   local count
   reviewing "$sha"

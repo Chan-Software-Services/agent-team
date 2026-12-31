@@ -675,9 +675,9 @@ default_rounds() {
 # T102 (agent-team bug): planner p1020001 14:00 to the stow at 15:00 (60); builder b1020001 from
 # 16:00, running at 20:00 (240 so far, building), its done at 21:00 after the window.
 # Minutes by role: builder 300, 60, 46, 40, 30; reviewer 90, 40, 20, 30; planner 30, 60.
-# Toolkits: b1000001, r1000001, b1010001 and b1010002 carry codegraph; r1000002 codegraph, browser
-# and codegraph again (browser+codegraph); b1020001 browser; b1010003 is a legacy launch with no
-# toolkits field; every other launch an empty list.
+# Toolkits: b1000001, r1000001, b1010001 and b1010002 carry rust; r1000002 rust, browser and rust
+# again (browser+rust); b1020001 browser; b1010003 is a legacy launch with no toolkits field; every
+# other launch an empty list.
 workers_json() {
   cp "$BATS_TEST_DIRNAME/fixtures/ledger-workers.jsonl" "$TEAM_HOME/ledger.jsonl"
   time_json --until 2026-10-28T20:00:00Z "$@"
@@ -707,6 +707,19 @@ workers_json() {
   json=$(workers_json)
   assert_equal "$(jq -c '[.workers.lifetimes[] | select(.task == "T96" or .task == "T98") | [.session, .end, .ended, .minutes, .rounds, .first_done_minutes]]' <<<"$json")" \
     '[["b0960001","2026-10-27T08:30:00Z","done",30,1,30],["b0960002","2026-10-27T09:31:00Z","done",31,1,30],["b0980001","2026-10-27T23:00:00Z","done",180,1,180],["r0980001","2026-10-28T00:30:00Z","done",90,1,90]]'
+}
+
+@test "a pr logged on a pass's behalf adds no round to a builder's lifetime and moves no end of it" {
+  cat >"$TEAM_HOME/ledger.jsonl" <<'PASSPR'
+{"ts":"2026-10-27T10:00:00Z","task":"T95","event":"opened","class":"code","path":"small","project":"agent-team"}
+{"ts":"2026-10-27T10:00:00Z","task":"T95","event":"launch","role":"builder","session":"b0950001","toolkits":[],"project":"agent-team"}
+{"ts":"2026-10-27T10:30:00Z","task":"T95","event":"done","role":"builder","session":"b0950001"}
+{"ts":"2026-10-27T11:00:00Z","task":"T95","event":"pr","url":"https://github.com/owner/proj/pull/9","head":"1111111","on_pass":true}
+PASSPR
+  local json
+  json=$(time_json --until 2026-10-28T20:00:00Z)
+  assert_equal "$(jq -r '.workers.lifetimes[] | [.session, .end, .ended, .rounds] | @tsv' <<<"$json")" \
+    $'b0950001\t2026-10-27T10:30:00Z\tdone\t1'
 }
 
 @test "a worker's stow ends a builder's or a planner's lifetime there, never a reviewer's" {
@@ -827,9 +840,9 @@ workers_json() {
   local json
   json=$(workers_json --since 2026-10-28T00:00:00Z)
   assert_equal "$(jq -c '[.workers.lifetimes[] | {(.session): .toolkits}] | add' <<<"$json")" "$(jq -c . <<<'{
-    "r0980001": [], "p1000001": [], "b1000001": ["codegraph"], "r1000001": ["codegraph"],
-    "r1000002": ["browser", "codegraph"], "r1000003": [], "b1010001": ["codegraph"],
-    "b1010002": ["codegraph"], "b1010003": [], "b0990001": [], "p1020001": []}')"
+    "r0980001": [], "p1000001": [], "b1000001": ["rust"], "r1000001": ["rust"],
+    "r1000002": ["browser", "rust"], "r1000003": [], "b1010001": ["rust"],
+    "b1010002": ["rust"], "b1010003": [], "b0990001": [], "p1020001": []}')"
   assert_equal "$(jq -c '.workers.running | map({session, toolkits})' <<<"$json")" '[{"session":"b1020001","toolkits":["browser"]}]'
 }
 
@@ -839,16 +852,16 @@ workers_json() {
   assert_equal "$(jq -c '[.workers.stats.by_role_project_toolkits[] | keys_unsorted] | unique' <<<"$json")" \
     '[["role","project","toolkits","workers","mean","median","p90","longest"]]'
   assert_equal "$(jq -r '.workers.stats.by_role_project_toolkits[] | [.role, .project, (.toolkits | join("+")), .workers, .mean, .median, .p90, .longest] | @tsv' <<<"$json")" "$(
-    printf '%s\n' $'builder\tconventioner\tcodegraph\t2\t53\t46\t60\t60' \
-      $'builder\tagent-team\t\t1\t30\t30\t30\t30' $'builder\tagent-team\tcodegraph\t1\t300\t300\t300\t300' \
+    printf '%s\n' $'builder\tconventioner\trust\t2\t53\t46\t60\t60' \
+      $'builder\tagent-team\t\t1\t30\t30\t30\t30' $'builder\tagent-team\trust\t1\t300\t300\t300\t300' \
       $'builder\tconventioner\t\t1\t40\t40\t40\t40' \
-      $'reviewer\tagent-team\t\t1\t30\t30\t30\t30' $'reviewer\tagent-team\tbrowser+codegraph\t1\t20\t20\t20\t20' \
-      $'reviewer\tagent-team\tcodegraph\t1\t40\t40\t40\t40' $'reviewer\tconventioner\t\t1\t90\t90\t90\t90' \
+      $'reviewer\tagent-team\t\t1\t30\t30\t30\t30' $'reviewer\tagent-team\tbrowser+rust\t1\t20\t20\t20\t20' \
+      $'reviewer\tagent-team\trust\t1\t40\t40\t40\t40' $'reviewer\tconventioner\t\t1\t90\t90\t90\t90' \
       $'planner\tagent-team\t\t2\t45\t30\t60\t60'
   )"
   # Each row's toolkits is a list, the empty list for none.
   assert_equal "$(jq -c '[.workers.stats.by_role_project_toolkits[] | select(.role == "builder") | .toolkits]' <<<"$json")" \
-    '[["codegraph"],[],["codegraph"],[]]'
+    '[["rust"],[],["rust"],[]]'
 }
 
 @test "--task keeps that task's workers alone" {
@@ -872,9 +885,9 @@ workers_json() {
   grep -Eq '^role +model +workers +mean +median +p90 +longest$' <<<"$output"
   grep -Eq '^reviewer +claude-sonnet-5-5 +1 +30\.0 +30\.0 +30\.0 +30\.0$' <<<"$output"
   grep -Eq '^role +project +toolkits +workers +mean +median +p90 +longest$' <<<"$output"
-  grep -Eq '^builder +conventioner +codegraph +2 +53\.0 +46\.0 +60\.0 +60\.0$' <<<"$output"
+  grep -Eq '^builder +conventioner +rust +2 +53\.0 +46\.0 +60\.0 +60\.0$' <<<"$output"
   grep -Eq '^builder +agent-team +none +1 +30\.0 +30\.0 +30\.0 +30\.0$' <<<"$output"
-  grep -Eq '^reviewer +agent-team +browser\+codegraph +1 +20\.0 +20\.0 +20\.0 +20\.0$' <<<"$output"
+  grep -Eq '^reviewer +agent-team +browser\+rust +1 +20\.0 +20\.0 +20\.0 +20\.0$' <<<"$output"
   grep -Eq '^planner +agent-team +none +2 +45\.0 +30\.0 +60\.0 +60\.0$' <<<"$output"
   # The toolkits table comes right after the model table, before the longest lifetimes.
   local after_model=${output#*Lifetimes by role and model, minutes}

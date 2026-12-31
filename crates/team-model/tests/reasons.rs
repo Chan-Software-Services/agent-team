@@ -10,6 +10,7 @@ use team_model::error::{
 };
 use team_model::ids::{Adapter, BodyHash, DoorKind};
 use team_model::lease::{Anchor, NotHolding};
+use team_model::upcast::CURRENT_VERSION;
 
 fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
     vec![
@@ -185,11 +186,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         (
             Reason::from(LedgerReason::NewerSchema {
                     line: 3,
-                    version: 5,
+                    version: 999,
                 }),
             "newer_schema",
             Class::Unavailable,
-            "line 3 is schema version 5, newer than this team-model's 4: build the current teamd",
+            format!(
+                "line 3 is schema version 999, newer than this team-model's {CURRENT_VERSION}: \
+                 build the current teamd"
+            )
+            .leak(),
         ),
         (
             Reason::from(LedgerReason::UnreadableLine {
@@ -1057,32 +1062,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "path_not_absolute",
             Class::Refused,
             "--worktree names work/tree, which is not an absolute path",
-        ),
-        (
-            Reason::from(HarnessReason::WorktreeNotADirectory(PathBuf::from("/work/tree"))),
-            "worktree_not_a_directory",
-            Class::Refused,
-            "the worktree /work/tree is not a directory",
-        ),
-        (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-01T00:00:00Z".to_owned(),
-                    since: Some("2026-12-02T00:00:00Z".to_owned()),
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
-        ),
-        (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-04T00:00:00Z".to_owned(),
-                    since: None,
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
         ),
         (
             Reason::from(IdReason::InvalidProposalId("x".to_owned())),

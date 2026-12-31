@@ -26,7 +26,6 @@ pub mod reports;
 pub mod screens;
 pub mod sessions;
 pub mod settings;
-pub mod uptake;
 pub mod words;
 pub mod writer;
 

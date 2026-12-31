@@ -42,9 +42,8 @@ use crate::wire::{
     PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest, QueueAnswer,
     QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
-    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
-    socket_path,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptimeRunAnswer,
+    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -247,10 +246,6 @@ impl Client {
             Some(body(request, &self.socket)?),
             wait,
         )
-    }
-
-    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, ClientError> {
-        self.call(&Target::Of(Verb::Uptake), Some(body(query, &self.socket)?))
     }
 
     pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {

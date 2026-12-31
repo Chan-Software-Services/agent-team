@@ -48,15 +48,15 @@ def worker_rounds:
 # launch of its ticket (first_next_launch). Its rounds (worker_rounds) are of its session's dones
 # and, for a builder, the events after its launch and before its next launch that end it but name
 # no session (ends_launch in ledger.jq): its ticket's ticket-dones for a ticket builder, else the
-# task's pr and ticket-done events; it ends at its last round's last event (ended done when that
-# round holds a done, else pr or ticket-done); else, for a reviewer, at the task's last review
-# after its launch and before its next launch (review); else at the first after its launch of its
-# next launch (replaced), its stowed or, for a builder or a planner, a paused whose cause is stow
-# (park_cause), which names no session and so says nothing of a reviewer beside them (stowed), or
-# its closed (closed); else it is running (ended "running", end null). Its first done is the
-# minutes to its first round's report; its phases the minutes per phase of the task's segments
-# (gate runs included) over its span, null for a legacy task. Its segments, those over its span,
-# are for workers_join, which drops them.
+# task's ticket-done events and its pr events but those marked on_pass; it ends at its last
+# round's last event (ended done when that round holds a done, else pr or ticket-done); else, for
+# a reviewer, at the task's last review after its launch and before its next launch (review); else
+# at the first after its launch of its next launch (replaced), its stowed or, for a builder or a
+# planner, a paused whose cause is stow (park_cause), which names no session and so says nothing
+# of a reviewer beside them (stowed), or its closed (closed); else it is running (ended "running",
+# end null). Its first done is the minutes to its first round's report; its phases the minutes per
+# phase of the task's segments (gate runs included) over its span, null for a legacy task. Its
+# segments, those over its span, are for workers_join, which drops them.
 def task_lifetimes($hi):
   . as $events
   | (map(select(.event == "opened")) | first) as $opened

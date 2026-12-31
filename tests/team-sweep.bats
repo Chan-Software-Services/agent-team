@@ -375,6 +375,27 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   assert_contains "$output" "T12 waiting-input: T12-builder 5fcd3daf"
 }
 
+@test "waiting-input: a pr logged on a pass's behalf is no builder's delivery" {
+  opened T12
+  launch T12 builder 5fcd3daf
+  # A second PR still to be reviewed keeps the task in-review after the pass on the first: of the
+  # workers of a task awaiting its merge the sweep reports only an open dialog.
+  event T12 pr '{url: "https://github.com/owner/other/pull/6", head: "bbbbbbb"}'
+  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T12", event: "launch", role: "builder", session: "6a6a6a6a",
+    worktree: "/w/2", toolkits: [], project: "other", branch: "feat/T12-work"}'
+  event T12 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  event T12 review '{verdict: "findings", head: "1234567", findings: {blocking: 1}, sent_back: [1]}'
+  # The first builder's round ends as review-ready, which logs no pr.
+  event T12 'done' '{role: "builder", session: "5fcd3daf", report_kind: "review-ready"}'
+  launch T12 reviewer 7e7e7e7e
+  event T12 'done' '{role: "reviewer", session: "7e7e7e7e"}'
+  event T12 review '{verdict: "pass", head: "89abcde", findings: {blocking: 0}}'
+  event T12 pr '{url: "https://github.com/owner/proj/pull/5", head: "89abcde", on_pass: true}'
+  sessions "$(session 6a6a6a6a T12-builder idle blocked)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T12 waiting-input: T12-builder 6a6a6a6a is waiting for input"
+}
+
 @test "waiting-input: never for a builder idle after the pr it delivered, while nothing is asked of it since" {
   # Claude Code calls a session blocked when its last turn's summary says it waits on someone
   # (here "awaiting Daniel's go to merge"), with no dialog open: status idle, no waitingFor.

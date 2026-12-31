@@ -274,6 +274,7 @@ impl Pr {
         Pr {
             url,
             head,
+            on_pass: None,
             report_id: None,
             report_kind: None,
             report_session: None,

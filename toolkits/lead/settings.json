@@ -1,0 +1,75 @@
+{
+  "env": {
+    "AGENT_TEAM_SETUP": "lead"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@TEAM_CODE@/bin/team",
+            "args": ["guard", "lead", "--dir", "@CONFINE_DIR@", "--prompt", "@PROMPT_FILE@"],
+            "onFailure": "block",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@TEAM_CODE@/bin/team",
+            "args": ["guard", "lead", "--dir", "@CONFINE_DIR@", "--prompt", "@PROMPT_FILE@"],
+            "onFailure": "block",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@TEAM_CODE@/bin/team",
+            "args": ["guard", "lead", "--dir", "@CONFINE_DIR@", "--prompt", "@PROMPT_FILE@"],
+            "onFailure": "block",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@TEAM_CODE@/bin/team",
+            "args": ["guard", "lead", "--dir", "@CONFINE_DIR@", "--prompt", "@PROMPT_FILE@"],
+            "onFailure": "block",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@TEAM_CODE@/bin/team",
+            "args": ["guard", "lead", "--dir", "@CONFINE_DIR@", "--prompt", "@PROMPT_FILE@"],
+            "onFailure": "block",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

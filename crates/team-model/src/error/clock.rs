@@ -12,17 +12,6 @@ reasons! {
         EmptySchedule => "empty_schedule", Refused, |formatter| {
             formatter.write_str("a schedule needs at least one time of day")
         };
-        SplitOutsideWindow { split: String, since: Option<String>, until: String }
-            as { split, since, until }
-            => "split_outside_window", Refused, |formatter| {
-            match since {
-                Some(since) => write!(
-                    formatter,
-                    "the split {split} is not strictly between --since {since} and --until {until}"
-                ),
-                None => write!(formatter, "the split {split} is not before --until {until}"),
-            }
-        };
         NoDate(String) as (at) => "no_date", Bug, |formatter| {
             write!(formatter, "{at} has no date")
         };

@@ -1,0 +1,8 @@
+{
+  "name": "lead",
+  "version": "0.1.0",
+  "description": "For the builder of a task drawn for the lead setup, whose launch team-worker adds the toolkit to: the helper agent, a Haiku subagent that makes the changes, and the builder's line that sends the lead to its manual. The launch also takes the guard's hooks from settings.json. No MCP server, skill or script.",
+  "author": {
+    "name": "Daniel Chan"
+  }
+}

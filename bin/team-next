@@ -318,11 +318,15 @@
 # When it fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
 # logged, but recording its notes failed: <its last stderr line>", "run: team findings record ..."
 # and "then team-next T<n> again for the next step, which logs nothing twice and records nothing
-# twice". Once the review and its done are logged, the last line is what is left for the
-# coordinator, the holder being the task's latest builder launch naming no ticket, under the
-# context mark (`bin/lib/context-mark`, 250,000 tokens today) while team-state reads its context
-# under it or none, and gone when its session is not live. For a pass on a PR, whatever its
-# checks show, the last line arms the checks wait and no merge line is printed:
+# twice". A pass that sends no finding back, on a PR whose live head, the reviewed one, is not the
+# head the ledger holds for it, as after a round that reported review-ready, logs a pr event at that
+# head marked on_pass, once, since a pass counts toward the merge only at the head the ledger holds;
+# on_pass ends no builder's launch, and a branch's replaced PR gets none. Once the review and its
+# done are logged, the last line is what is left for the coordinator, the holder being the task's
+# latest builder launch naming no ticket, under the context mark (`bin/lib/context-mark`, 250,000
+# tokens today) while team-state reads its context under it or none, and gone when its session is
+# not live. For a pass on a PR, whatever its checks show, the last line arms the checks wait and no
+# merge line is printed:
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then merges the PR when its gates hold, says what
 # holds it, or hands a red check back as a round".
@@ -783,17 +787,17 @@ read_state() {
   state=$(jq -c --arg s "$holder_session" 'if $s == "" then . else .workers |= (map(select(.role != "builder"))
     + (map(select(.role == "builder")) | map(select(.session != $s)) + map(select(.session == $s)))) end' <<<"$state") || exit
   # In one jq run over the task's state: its PR (null when none); the builder who holds the
-  # worktree's context, the task's latest builder launch naming no ticket (holder, false when
-  # none), its session, whether it holds it (live and under the mark: holds, else full or gone)
-  # and its context as "<context>k"; whether GitHub could not be read for the PR, its url, error
-  # and head; whether that head is the reviewed one; the fix round's findings (sent), the
-  # reviewed head's first 8 characters, and the PR's facts for a merge base; the PR's branch for
-  # a fix round's step, GitHub's or, when GitHub cannot be read, the task's own branch in the
-  # PR's project; the holder's worktree, the latest open one naming no ticket in the PR's project,
-  # else in the task's first project, and that project.
+  # worktree's context, the task's latest builder launch naming no ticket (holder, false when none),
+  # its session, whether it holds it (live and under the mark: holds, else full or gone) and its
+  # context as "<context>k"; whether GitHub could not be read for the PR, its url, error and head,
+  # and whether the ledger holds another head for it (head_moved); whether that head is the reviewed
+  # one; the fix round's findings (sent), the reviewed head's first 8 characters, and the PR's facts
+  # for a merge base; the PR's branch for a fix round's step, GitHub's or, when GitHub cannot be
+  # read, the task's own branch in the PR's project; the holder's worktree, the latest open one
+  # naming no ticket in the PR's project, else in the task's first project, and that project.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
   same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' queue='' holder_wt=''
-  holder_project=''
+  holder_project='' head_moved=''
   local own='[.workers[] | select(.role == "builder" and (.ticket | type) != "string")] | last'
   json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder="$own"' | . != null' \
     session="$own"' | .session | tostring' \
@@ -803,6 +807,7 @@ read_state() {
       | if .live | not then "gone" elif (.context | type) == "number" then "\(.context / 1000 | round)k" else "context unknown" end' \
     pr_error='.pr | objects | has("error")' pr_url='.pr | objects | .url | tostring' pr_reason='.pr | objects | .error | tostring' \
     live_head='.pr | objects | .head | tostring' reviewed='$review.head | tostring' \
+    head_moved='.pr | objects | .head_moved' \
     same='same_head(.pr | objects | .head | tostring; $review.head | tostring)' \
     sent='$review.sent_back // [] | tojson' short='$review.head[:8] | tostring' \
     behind='.pr | objects | .behind_by // 0' base='.pr | objects | .base | tostring' \
@@ -2800,6 +2805,13 @@ if [[ $handoff == verdict ]]; then
     holder_refusal
   fi
   log_events
+  # A round since the PR's `pr` event may have reported review-ready, which logs none, and a pass
+  # counts toward the merge only at the head the ledger holds for the PR. A pass taken through a
+  # catch-up (guard_head is not the live head) reviewed no commit at the live head, so logs none.
+  if [[ $kind == "DONE pass" && $sent == '[]' && $pr != null && $head_moved == true && $guard_head == "$live_head" ]]; then
+    sibling team-log "$task" pr "url=$pr_url" "head=$live_head" on_pass=true || exit
+    echo "logged pr url=$pr_url head=$live_head on_pass=true"
+  fi
 
   # The reviewer App's check, posted once the review is logged, for a PR of a project whose
   # agent-review the App posts (own_bar): success for a pass, failure for findings (a pass that

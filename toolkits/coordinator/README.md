@@ -14,7 +14,7 @@ The coordinator's MCP servers, and the one place a server is added for it.
 ## Why it holds so little
 
 From 2026-10-27, by Daniel's decision in T52, the coordinator stops loading Daniel's own MCP servers (user, local and project scope, and the servers of plugins Daniel enables) and the claude.ai connectors, and gets only this toolkit's.
-Before, it loaded about 450 tools from `vercel` and `resend` alone, with `playwright`, `codegraph`, the claude.ai Claude Docs connector and the `mongodb-atlas` plugin's server, and its manual names none of them.
+Before, it loaded about 450 tools from `vercel` and `resend` alone, with `playwright`, the claude.ai Claude Docs connector and the `mongodb-atlas` plugin's server, and its manual names none of them.
 It keeps the Discord plugin's server, which is how Daniel reaches it.
 It kept the Claude Docs connector too, with which it kept documents for Daniel (2026-10-20 to 10-23), until Daniel turned it off on 2026-10-27 (T72): the coordinator keeps what it writes in local files or the team home.
 `coordinator.settings.json` turns off every skill synced from claude.ai (`syncClaudeAiSkills`), among them `docs`, which tells a session to make every document in Claude Docs.

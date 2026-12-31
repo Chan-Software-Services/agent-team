@@ -333,6 +333,7 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
         json!(["team-answer", "team-log", "team-ui"]),
     );
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
+        assert_eq!(kinds.shift_remove("trial"), Some(json!({})));
         for kind in [
             "merge-delegated",
             "merge-delegation-withdrawn",
@@ -911,6 +912,46 @@ fn t278_a1_a_part_merged_then_a_builders_ticket_reads_building() {
         json!({"role": "builder", "session": "b2", "report": "05"}),
     );
     assert_eq!(ledger.phase(), "building");
+}
+
+#[test]
+fn a_trials_event_is_taken_on_an_open_research_task_in_every_phase_and_moves_no_phase_and_no_park()
+{
+    let started = json!({"act": "started", "message": {"door": "discord", "id": "1564"}});
+    let mut ledger = Ledger::new();
+    ledger.opened("research");
+    for (kind, fields, want) in [
+        ("held", json!({"reason": "OS update"}), "planning"),
+        ("plan-approved", json!({"by": "Daniel"}), "building"),
+        (
+            "pr",
+            json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111"}),
+            "in-review",
+        ),
+        (
+            "review",
+            json!({"verdict": "pass", "head": "1111111"}),
+            "awaiting-merge",
+        ),
+    ] {
+        ledger.on(kind, fields);
+        let before = (
+            ledger.json()["since"].clone(),
+            ledger.json()["parks"].clone(),
+        );
+        assert_eq!(ledger.problems("trial", started.clone()), strings(&[]));
+        ledger.on("trial", started.clone());
+        assert_eq!(ledger.state().phase.name(), want);
+        assert_eq!(ledger.park_ids(), strings(&["held-1"]), "{want}");
+        assert_eq!(
+            (
+                ledger.json()["since"].clone(),
+                ledger.json()["parks"].clone()
+            ),
+            before,
+            "{want}"
+        );
+    }
 }
 
 #[test]
@@ -2609,6 +2650,23 @@ fn a_round_handed_to_the_builder_whose_launch_ended_runs_it_again_until_an_event
     ledger.on("launch", json!({"role": "builder", "session": "b2"}));
     ledger.on("review", sent_back());
     assert_eq!(running(&ledger), json!([["b2", null]]));
+}
+
+#[test]
+fn a_pr_logged_on_a_passs_behalf_moves_the_prs_head_and_ends_no_builders_launch() {
+    let url = "https://github.com/owner/proj/pull/5";
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+    ledger.on(
+        "pr",
+        json!({"url": url, "head": "2222222", "on_pass": true}),
+    );
+    assert_eq!(
+        pick(&ledger.json()["running"], &["session"]),
+        json!([["b1"]])
+    );
+    assert_eq!(ledger.json()["prs"][0]["head"], "2222222");
 }
 
 #[test]

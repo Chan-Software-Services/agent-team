@@ -295,7 +295,6 @@ verbs! {
     Status "status" Get "/v1/status" [CommandLine Readers];
     Sessions "sessions" Get "/v1/sessions" [CommandLine Readers];
     ReportShow "report_show" Get "/v1/reports/{task}/{id}" [CommandLine Readers];
-    Uptake "uptake" Post "/v1/uptake" [CommandLine Readers];
     Report "report" Post "/v1/reports" [CommandLine];
     LeaseStatus "lease_status" Get "/v1/lease/status" [CommandLine];
     LeaseCheck "lease_check" Get "/v1/lease/check" [CommandLine];
@@ -414,7 +413,6 @@ impl Verb {
             | Verb::Status
             | Verb::Sessions
             | Verb::ReportShow
-            | Verb::Uptake
             | Verb::Report
             | Verb::LeaseStatus
             | Verb::LeaseCheck
