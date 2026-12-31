@@ -970,7 +970,7 @@ A read of a word's source whose place is the named channel `assistant` covers th
 One whose place is another named channel, or a conversation's id, covers that place alone, so a word given in another task's thread is not found for this one.
 The time a word is bound by is the door's too: a read of a word's source names the message that bounds it, `since`, and the door's `found` answer gives that message's time beside the read one's, both taken from the message ids to the second.
 `teamd` judges the bound only after the read, two messages of one second told apart by their ids, and keeps no Discord epoch.
-A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.
+A bound by a time (`team word read --since <time>`, an ask whose question names no message, or a plan's ask) sends no `since`, and neither does a read with no bound.
 A `found` answer with no `since` for a read that named one is a bug, "the door gave no time for message <id>", which a door from before the field gives until it is restarted.
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 An `ask` and a `team_ask` check the question's `Consult:` lines before anything is posted (`teamd`'s `ask_consults`, over `team_model::consult::check`): the writer hands the check its replayed `consulted` and `consult-cited` lines (`consults::Change::Evidence`), `teamd` reads the record files raw and, for a plan ask, the modification times of the plan's files, and any problem refuses the ask with all of them and appends nothing.
