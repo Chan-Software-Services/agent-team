@@ -337,7 +337,7 @@ esac
 const LAUNCHING_CLAUDE: &str = r#"#!/bin/bash
 [ "$1" = probe ] && exit 0
 printf '%s\n' "$PWD" "$@" >"${0%/*}/../launched"
-read -r typed && echo "stdin: $typed" >>"${0%/*}/../launched"
+[ -p /dev/stdin ] && echo "stdin: inherited" >>"${0%/*}/../launched"
 case "${!#}" in
   hang) sleep 60 ;;
   fail) printf 'warning: odd\nError: no such model\n' >&2; exit 3 ;;
@@ -404,6 +404,9 @@ fn session_launch_refuses_in_one_line_what_it_cannot_start() {
     let environment = [("PATH", path.as_str())];
     let launched = home.root().join("launched");
     let missing = home.root().join("nowhere");
+    let logged = format!("{DONE}\n");
+    fs::write(home.ledger(), &logged).expect("written");
+    let ledger = || fs::read_to_string(home.ledger()).expect("the ledger");
     for (stdin, line) in [
         (
             json!({"name": "n", "colour": "red"}).to_string(),
@@ -431,6 +434,7 @@ fn session_launch_refuses_in_one_line_what_it_cannot_start() {
         assert!(stderr.starts_with(&line), "{stderr}");
         assert_eq!(stderr.lines().count(), 1, "{stderr}");
         assert!(!launched.exists(), "{stdin}");
+        assert_eq!(ledger(), logged, "{stdin}");
     }
     let failing = json!({"name": "n", "prompt": "fail"}).to_string();
     let (_, stdout, stderr) = said(&home.teamd(&["session", "launch"], &failing, &environment));
@@ -438,6 +442,7 @@ fn session_launch_refuses_in_one_line_what_it_cannot_start() {
         (stdout.as_str(), stderr.as_str()),
         ("", "claude --bg failed: exit 3: Error: no such model\n")
     );
+    assert_eq!(ledger(), logged);
 }
 
 #[test]

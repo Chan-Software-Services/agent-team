@@ -109,10 +109,10 @@
 # The session itself is started by `teamd session launch`, a process of its own that asks the
 # running service nothing, so a launch works with teamd stopped wherever it otherwise would. A
 # teamd that is missing or older than its sources is built first, and a build that fails refuses
-# the launch with the build's last line. A harness that fails to start the session, that gives no
-# id, or that gives no answer in 10 minutes, which names the session to look for before launching
-# again, is each refused in one line (exit 1, never 75, which says there was no room), with no
-# launch logged.
+# the launch with the build's last line. A harness that does not trust the worktree, that fails to
+# start the session, that gives no id, or that gives no answer in 10 minutes, which names the
+# session to look for before launching again, is each refused in one line (exit 1, never 75, which
+# says there was no room), with no launch logged.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
@@ -1475,6 +1475,8 @@ if ((launch_exit != 0)); then
   said=$(tail -n 1 "$launch_err")
   die "${said:-teamd exited $launch_exit and said nothing}"
 fi
+[[ $(jq -r '.untrusted' <<<"$out") != true ]] ||
+  die "no session started: Workspace not trusted in $worktree (team-doctor's trust line names the fix)"
 # The session runs from here on and its id is not printed yet, so nothing this script says on
 # stderr may end it before the id: its caller would never learn of the session. PIPE, which a write
 # to a stderr that is a pipe nobody reads any more raises, is ignored from here to the script's

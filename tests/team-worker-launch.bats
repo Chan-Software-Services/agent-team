@@ -258,3 +258,18 @@ CLAUDE
   assert_equal "$stderr" "team-worker: claude --bg failed: exit 3: Error: no such model"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$logged"
 }
+
+@test "a directory claude does not trust is one line of refusal that says so, with nothing logged" {
+  open_task
+  local logged
+  logged=$(cat "$TEAM_HOME/ledger.jsonl")
+  stub_script claude <<'CLAUDE'
+if [[ $* == "agents --json" ]]; then echo '[]'; exit 0; fi
+echo "Workspace not trusted" >&2
+exit 1
+CLAUDE
+  run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- "$PROMPT"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: no session started: Workspace not trusted in $wt1 (team-doctor's trust line names the fix)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$logged"
+}
