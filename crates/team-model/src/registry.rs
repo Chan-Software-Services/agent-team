@@ -57,6 +57,7 @@ const PROJECT_OPTIONAL: &[&str] = &[
     "changed_tests",
     "docs_check",
     "branch_ci",
+    "kept_pictures",
     "uptime",
     "visibility",
     "confine",
@@ -219,6 +220,7 @@ pub struct Project {
     pub changed_tests: Option<String>,
     pub docs_check: Option<String>,
     pub branch_ci: Option<String>,
+    pub kept_pictures: Option<String>,
     pub uptime: Vec<Uptime>,
     pub task_dir: String,
     pub docs: Vec<String>,
@@ -426,6 +428,7 @@ impl Project {
             ("changed_tests", Value::String(String::new())),
             ("docs_check", Value::String(String::new())),
             ("branch_ci", Value::String(String::new())),
+            ("kept_pictures", Value::String(String::new())),
             ("uptime", Value::Array(Vec::new())),
             ("visibility", Value::String("public".to_owned())),
             ("confine", Value::String("off".to_owned())),
@@ -1086,6 +1089,16 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
                 )));
             }
         }
+        if let Some(kept) = project.get("kept_pictures")
+            && kept.as_str().is_none_or(|kept| {
+                !is_relative_path(kept)
+                    || kept.split('/').any(|part| part.is_empty() || part == ".")
+            })
+        {
+            problems.push(hard(format!(
+                "{name}.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part"
+            )));
+        }
         uptime_checks += check_uptime(name, project.get("uptime"), &mut problems);
         if let Some(value) = project.get("visibility")
             && value
@@ -1275,6 +1288,10 @@ fn build(registry: &Table) -> Registry {
                     .map(str::to_owned),
                 branch_ci: project
                     .get("branch_ci")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned),
+                kept_pictures: project
+                    .get("kept_pictures")
                     .and_then(toml::Value::as_str)
                     .map(str::to_owned),
                 uptime,

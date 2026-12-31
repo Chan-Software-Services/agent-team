@@ -50,7 +50,10 @@
 #         goes on waiting there: do not start it again", and every 5 seconds
 #         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
 #         it, within the same --wait, then exits 75 with the reason and what makes room; admitted
-#         after that wait, it says "team-heavy: started after waiting <n> s for room". An asking
+#         after that wait, it says "team-heavy: started after waiting <n> s for room". A run the
+#         pass admitted at the idle room, its size not being known, says on stderr as it starts
+#         "team-heavy: the size of a heavy:<kind> run is not known yet, so it starts alone, held
+#         at the <n> GiB free for runs". An asking
 #         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
 #         1). Each asking has what the run's wait has left, and 30 seconds at least
 #         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
@@ -92,8 +95,9 @@
 #         asks team-capacity relieve to name a run, one per 10 seconds at most, each in
 #         capacity/runs/relief.log. A run that finds itself named stops itself, as stop would, and
 #         exits 75 with "team-heavy: stopped this run to free memory: <why>; run it again, and it
-#         waits for room", writing its cost line only when its peak is above its estimate. No
-#         process signals another run's.
+#         waits for room", writing its cost line only when its peak is above its estimate, and
+#         never for a run held at the room free for runs because its size is not known
+#         (team-capacity admit). No process signals another run's.
 #         Under a run already, the command is part of that run, in its sample, its admission and
 #         its cost line, with none of its own and no entry. Under TEAM_HEAVY_HELD it runs at once,
 #         inside its parent's group and scope: a nested heavy command, tests/run as a local check in
@@ -637,6 +641,17 @@ admitted_now() {
   esac
 }
 
+# Say that this run starts at the room there is, when the pass admitted it so, its size not being
+# known.
+say_unsized() {
+  local room
+  [[ -n $RUNS_ID ]] || return 0
+  room=$(jq -r -L "$TEAM_LIB" 'include "stack";
+    select(.unsized) | .estimate_bytes / 1073741824 | one_decimal' "$RUNS_DIR/$RUNS_ID/entry.json") || return 0
+  [[ -z $room ]] ||
+    echo "${0##*/}: the size of a heavy:$KIND run is not known yet, so it starts alone, held at the $room GiB free for runs" >&2
+}
+
 cmd_run() {
   local deadline left said_lock='' waited_since='' inside
   read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
@@ -697,6 +712,7 @@ cmd_run() {
     sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS)) {RUNS_FD}>&-
   done
   [[ -z $waited_since ]] || say_started "$waited_since"
+  say_unsized
   export TEAM_HEAVY_HELD=1
   [[ -z $inside ]] || execute ''
   execute "heavy:$KIND"
@@ -924,8 +940,10 @@ execute() {
   if ((termed)) && [[ -s $tmp/relieved ]]; then
     say_relieved "$tmp/relieved"
     rc=75
-    # Cut short, so its peak says something only when it is above what was estimated.
-    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '.estimate_bytes != null and $peak > .estimate_bytes' \
+    # Cut short, so its peak says something only when it is above what was estimated. It says
+    # nothing for a run held at the idle room, its size not being known (unsized): its estimate was
+    # only the room there was, so a peak above it can still teach the kind as smaller than it is.
+    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '(.unsized | not) and .estimate_bytes != null and $peak > .estimate_bytes' \
       "$RUNS_DIR/$RUNS_ID/entry.json" >/dev/null; then
       write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
     fi

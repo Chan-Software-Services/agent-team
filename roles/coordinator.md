@@ -59,7 +59,7 @@ A worker reports through its `report` tool; `teamd` logs the report's events and
 | Report | Run | What it asks of you |
 | - | - | - |
 | `question` | `team-next` | Answer from plan and spec if you can; else `team ask T<n> <id> --file <question> --from <role>` asks Daniel (`--tickets <NN,...>` for some tickets); `team answer T<n> <id> <message id>` checks the reply is Daniel's, logs it and prints what to relay. |
-| `blocked`, `allowed-way`, `need-toolkit` | `team-next` | Logged `cause=worker` with the sender; help it or ask Daniel (a denial: hard rule 2); a toolkit the project lists in `projects.toml` is a `--toolkit <name>` relaunch (`team-worker` refuses others till Daniel's yes and that line); a launch of its role clears it, else log `resumed id=<its park>`; an `allowed-way` is logged denied, parks nothing, waits for your status report, no ping. |
+| `blocked`, `allowed-way`, `need-toolkit` | `team-next` | Logged `cause=worker` with the sender; help it or ask Daniel (a denial: hard rule 2); a toolkit the project lists in `projects.toml` is a `--toolkit <name>` relaunch (`team-worker` refuses others till Daniel's yes and that line); a launch of its role clears it, else log `resumed id=<its park>`; an `allowed-way` is logged denied and sends you nothing: the digest tells Daniel. |
 | `paused` | `team-next` | Its `why`'s first word is its cause (`held` `coordinator-hold`, `offline`, else `worker`); nothing more: a known wait that clears on its own; `resumed id=<its park>` when it does. |
 | `paused` `stowed` | `team-next`, none during a handoff | The answer to your `T<n> STOW` (`cause=stow`, whatever follows): its work is pushed and `.scratch/task/handoff.md` says what is next; in a fix round, `team-next` launches the `builder-round` (step 5). |
 | `pr` | `team-next` | It starts the review (step 5), logging `branch-renamed` when the gate moved the PR's branch. |
@@ -116,4 +116,4 @@ A task you park on Daniel or anything outside the team gets `team-log T<n> waiti
 
 ## Compact instructions
 
-When this conversation is summarized, keep every message from Daniel not yet answered, with its message id and channel; every current item taken on since `tasks/current.md` was last written; and the step in progress, with its task.
+A summary keeps each unanswered message from Daniel, with its id and channel; each current item not in `tasks/current.md`; and the step in progress, with its task; what a stow saved it names by file or id, copying no text.

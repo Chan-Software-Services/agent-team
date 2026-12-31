@@ -7,6 +7,7 @@ use team_model::session::TaskSession;
 
 pub const TARGET: &str = COORDINATOR;
 pub const FAILED_SETTLES: u32 = 3;
+const KIND_THE_DIGEST_ALONE_TELLS: &str = "allowed-way";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -92,7 +93,9 @@ pub fn owed_in(replay: &Replay) -> Owed {
     let known = replay.sessions.all();
     let mut owed = Owed::default();
     for recorded in replay.reports.values() {
-        if replay.effects.state(&key(&recorded.id)) == Some(EffectState::Done) {
+        if recorded.kind == KIND_THE_DIGEST_ALONE_TELLS
+            || replay.effects.state(&key(&recorded.id)) == Some(EffectState::Done)
+        {
             continue;
         }
         match Notice::of(recorded, known) {

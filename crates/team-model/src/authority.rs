@@ -227,224 +227,156 @@ impl fmt::Display for Principal {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Verb {
-    Hello,
-    Append,
-    Status,
-    Sessions,
-    ReportShow,
-    Uptake,
-    Report,
-    LeaseStatus,
-    LeaseCheck,
-    LeaseTake,
-    LeaseRenew,
-    LeaseRelease,
-    LeaseAnchor,
-    Events,
-    DoorResult,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Get,
     Post,
-    ConversationOpen,
-    ConversationArchive,
-    Ask,
-    AnswerAsk,
-    ReadWord,
-    LogWord,
-    ListInbox,
-    AdoptInbox,
-    PostInbox,
-    OweAdd,
-    OweDone,
-    OweRenew,
-    OweList,
-    NoticeJudge,
-    NoticeList,
-    UptimeStatus,
-    UptimeRun,
-    Queue,
-    QueuePropose,
-    QueueAmend,
-    QueueReady,
-    QueueApprove,
-    QueueDrop,
-    QueueTake,
-    QueueSet,
-    QueueTidy,
-    QueueImport,
-    FindingsRecord,
-    FindingsTriage,
-    FindingsList,
-    FindingsNumbers,
-    MemoryCollect,
-    MemoryList,
-    MemoryDue,
-    MemoryApprove,
-    MemoryDrop,
-    MemoryRegroup,
-    MemoryRevise,
-    MemoryTicket,
-    ConsultRecord,
-    ConsultList,
-    ConsultCheck,
-    ZoneSet,
-    DayList,
-    DayAdd,
-    DayDone,
-    DayKeep,
-    DayDrop,
-    DayDate,
-    PreferencePropose,
-    PreferenceSettle,
-    PreferenceList,
 }
 
-impl Verb {
-    pub const ALL: &[Verb] = &[
-        Verb::Hello,
-        Verb::Append,
-        Verb::Status,
-        Verb::Sessions,
-        Verb::ReportShow,
-        Verb::Uptake,
-        Verb::Report,
-        Verb::LeaseStatus,
-        Verb::LeaseCheck,
-        Verb::LeaseTake,
-        Verb::LeaseRenew,
-        Verb::LeaseRelease,
-        Verb::LeaseAnchor,
-        Verb::Events,
-        Verb::DoorResult,
-        Verb::Post,
-        Verb::ConversationOpen,
-        Verb::ConversationArchive,
-        Verb::Ask,
-        Verb::AnswerAsk,
-        Verb::ReadWord,
-        Verb::LogWord,
-        Verb::ListInbox,
-        Verb::AdoptInbox,
-        Verb::PostInbox,
-        Verb::OweAdd,
-        Verb::OweDone,
-        Verb::OweRenew,
-        Verb::OweList,
-        Verb::NoticeJudge,
-        Verb::NoticeList,
-        Verb::UptimeStatus,
-        Verb::UptimeRun,
-        Verb::Queue,
-        Verb::QueuePropose,
-        Verb::QueueAmend,
-        Verb::QueueReady,
-        Verb::QueueApprove,
-        Verb::QueueDrop,
-        Verb::QueueTake,
-        Verb::QueueSet,
-        Verb::QueueTidy,
-        Verb::QueueImport,
-        Verb::FindingsRecord,
-        Verb::FindingsTriage,
-        Verb::FindingsList,
-        Verb::FindingsNumbers,
-        Verb::MemoryCollect,
-        Verb::MemoryList,
-        Verb::MemoryDue,
-        Verb::MemoryApprove,
-        Verb::MemoryDrop,
-        Verb::MemoryRegroup,
-        Verb::MemoryRevise,
-        Verb::MemoryTicket,
-        Verb::ConsultRecord,
-        Verb::ConsultList,
-        Verb::ConsultCheck,
-        Verb::ZoneSet,
-        Verb::DayList,
-        Verb::DayAdd,
-        Verb::DayDone,
-        Verb::DayKeep,
-        Verb::DayDrop,
-        Verb::DayDate,
-        Verb::PreferencePropose,
-        Verb::PreferenceSettle,
-        Verb::PreferenceList,
-    ];
-
+impl Method {
     #[must_use]
-    pub fn name(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Verb::Hello => "hello",
-            Verb::Append => "append",
-            Verb::Status => "status",
-            Verb::Sessions => "sessions",
-            Verb::ReportShow => "report_show",
-            Verb::Uptake => "uptake",
-            Verb::Report => "report",
-            Verb::LeaseStatus => "lease_status",
-            Verb::LeaseCheck => "lease_check",
-            Verb::LeaseTake => "lease_take",
-            Verb::LeaseRenew => "lease_renew",
-            Verb::LeaseRelease => "lease_release",
-            Verb::LeaseAnchor => "lease_anchor",
-            Verb::Events => "events",
-            Verb::DoorResult => "door_result",
-            Verb::Post => "post",
-            Verb::ConversationOpen => "conversation_open",
-            Verb::ConversationArchive => "conversation_archive",
-            Verb::Ask => "ask",
-            Verb::AnswerAsk => "answer_ask",
-            Verb::ReadWord => "read_word",
-            Verb::LogWord => "log_word",
-            Verb::ListInbox => "list_inbox",
-            Verb::AdoptInbox => "adopt_inbox",
-            Verb::PostInbox => "post_inbox",
-            Verb::OweAdd => "owe_add",
-            Verb::OweDone => "owe_done",
-            Verb::OweRenew => "owe_renew",
-            Verb::OweList => "owe_list",
-            Verb::NoticeJudge => "notice_judge",
-            Verb::NoticeList => "notice_list",
-            Verb::UptimeStatus => "uptime_status",
-            Verb::UptimeRun => "uptime_run",
-            Verb::Queue => "queue",
-            Verb::QueuePropose => "queue_propose",
-            Verb::QueueAmend => "queue_amend",
-            Verb::QueueReady => "queue_ready",
-            Verb::QueueApprove => "queue_approve",
-            Verb::QueueDrop => "queue_drop",
-            Verb::QueueTake => "queue_take",
-            Verb::QueueSet => "queue_set",
-            Verb::QueueTidy => "queue_tidy",
-            Verb::QueueImport => "queue_import",
-            Verb::FindingsRecord => "findings_record",
-            Verb::FindingsTriage => "findings_triage",
-            Verb::FindingsList => "findings_list",
-            Verb::FindingsNumbers => "findings_numbers",
-            Verb::MemoryCollect => "memory_collect",
-            Verb::MemoryList => "memory_list",
-            Verb::MemoryDue => "memory_due",
-            Verb::MemoryApprove => "memory_approve",
-            Verb::MemoryDrop => "memory_drop",
-            Verb::MemoryRegroup => "memory_regroup",
-            Verb::MemoryRevise => "memory_revise",
-            Verb::MemoryTicket => "memory_ticket",
-            Verb::ConsultRecord => "consult_record",
-            Verb::ConsultList => "consult_list",
-            Verb::ConsultCheck => "consult_check",
-            Verb::ZoneSet => "zone_set",
-            Verb::DayList => "day_list",
-            Verb::DayAdd => "day_add",
-            Verb::DayDone => "day_done",
-            Verb::DayKeep => "day_keep",
-            Verb::DayDrop => "day_drop",
-            Verb::DayDate => "day_date",
-            Verb::PreferencePropose => "preference_propose",
-            Verb::PreferenceSettle => "preference_settle",
-            Verb::PreferenceList => "preference_list",
+            Method::Get => "GET",
+            Method::Post => "POST",
         }
     }
 
+    #[must_use]
+    pub fn from_wire(text: &str) -> Option<Method> {
+        [Method::Get, Method::Post]
+            .into_iter()
+            .find(|method| method.as_str() == text)
+    }
+}
+
+impl fmt::Display for Method {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Holder {
+    CommandLine,
+    Readers,
+    Work,
+    Door,
+}
+
+macro_rules! verbs {
+    ($($verb:ident $name:literal $method:ident $path:literal [$($holder:ident)*];)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Verb {
+            $($verb,)+
+        }
+
+        impl Verb {
+            pub const ALL: &[Verb] = &[$(Verb::$verb,)+];
+
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Verb::$verb => $name,)+
+                }
+            }
+
+            #[must_use]
+            pub const fn method(self) -> Method {
+                match self {
+                    $(Verb::$verb => Method::$method,)+
+                }
+            }
+
+            #[must_use]
+            pub const fn path(self) -> &'static str {
+                match self {
+                    $(Verb::$verb => $path,)+
+                }
+            }
+
+            #[must_use]
+            pub const fn holders(self) -> &'static [Holder] {
+                match self {
+                    $(Verb::$verb => &[$(Holder::$holder),*],)+
+                }
+            }
+        }
+    };
+}
+
+verbs! {
+    Hello "hello" Get "/v1/hello" [CommandLine Readers Door];
+    Append "append" Post "/v1/ledger/append" [CommandLine];
+    Status "status" Get "/v1/status" [CommandLine Readers];
+    Sessions "sessions" Get "/v1/sessions" [CommandLine Readers];
+    ReportShow "report_show" Get "/v1/reports/{task}/{id}" [CommandLine Readers];
+    Uptake "uptake" Post "/v1/uptake" [CommandLine Readers];
+    Report "report" Post "/v1/reports" [CommandLine];
+    LeaseStatus "lease_status" Get "/v1/lease/status" [CommandLine];
+    LeaseCheck "lease_check" Get "/v1/lease/check" [CommandLine];
+    LeaseTake "lease_take" Post "/v1/lease/take" [CommandLine];
+    LeaseRenew "lease_renew" Post "/v1/lease/renew" [CommandLine];
+    LeaseRelease "lease_release" Post "/v1/lease/release" [CommandLine];
+    LeaseAnchor "lease_anchor" Post "/v1/lease/anchor" [CommandLine];
+    Events "events" Get "/v1/events" [CommandLine Door];
+    DoorResult "door_result" Post "/v1/door/jobs/{id}" [Door];
+    Post "post" Post "/v1/posts" [CommandLine Work];
+    ConversationOpen "conversation_open" Post "/v1/conversations/open" [CommandLine];
+    ConversationArchive "conversation_archive" Post "/v1/conversations/archive" [CommandLine];
+    Ask "ask" Post "/v1/asks" [CommandLine];
+    AnswerAsk "answer_ask" Post "/v1/answers" [CommandLine];
+    ReadWord "read_word" Post "/v1/words/read" [CommandLine];
+    LogWord "log_word" Post "/v1/words/log" [CommandLine];
+    ListInbox "list_inbox" Get "/v1/inbox" [CommandLine Readers];
+    AdoptInbox "adopt_inbox" Post "/v1/inbox/adopt" [CommandLine];
+    PostInbox "post_inbox" Post "/v1/inbox/post" [CommandLine];
+    OweAdd "owe_add" Post "/v1/owes" [CommandLine];
+    OweDone "owe_done" Post "/v1/owes/done" [CommandLine];
+    OweRenew "owe_renew" Post "/v1/owes/renew" [CommandLine];
+    OweList "owe_list" Get "/v1/owes" [CommandLine Readers];
+    NoticeJudge "notice_judge" Post "/v1/notices/judge" [CommandLine];
+    NoticeList "notice_list" Get "/v1/notices" [CommandLine Readers];
+    UptimeStatus "uptime_status" Get "/v1/uptime" [CommandLine Readers];
+    UptimeRun "uptime_run" Post "/v1/uptime/run" [CommandLine];
+    Queue "queue" Get "/v1/queue" [CommandLine Readers];
+    QueuePropose "queue_propose" Post "/v1/queue/propose" [CommandLine];
+    QueueAmend "queue_amend" Post "/v1/queue/amend" [CommandLine];
+    QueueReady "queue_ready" Post "/v1/queue/ready" [CommandLine];
+    QueueApprove "queue_approve" Post "/v1/queue/approve" [CommandLine];
+    QueueDrop "queue_drop" Post "/v1/queue/drop" [CommandLine];
+    QueueTake "queue_take" Post "/v1/queue/take" [CommandLine];
+    QueueSet "queue_set" Post "/v1/queue/set" [CommandLine];
+    QueueTidy "queue_tidy" Post "/v1/queue/tidy" [CommandLine];
+    QueueImport "queue_import" Post "/v1/queue/import" [CommandLine];
+    FindingsRecord "findings_record" Post "/v1/findings/record" [CommandLine];
+    FindingsTriage "findings_triage" Post "/v1/findings/triage" [CommandLine];
+    FindingsList "findings_list" Get "/v1/findings" [CommandLine];
+    FindingsNumbers "findings_numbers" Get "/v1/findings/numbers" [CommandLine];
+    MemoryCollect "memory_collect" Post "/v1/memory/collect" [CommandLine];
+    MemoryList "memory_list" Get "/v1/memory" [CommandLine];
+    MemoryDue "memory_due" Get "/v1/memory/due" [CommandLine];
+    MemoryApprove "memory_approve" Post "/v1/memory/approve" [CommandLine];
+    MemoryDrop "memory_drop" Post "/v1/memory/drop" [CommandLine];
+    MemoryRegroup "memory_regroup" Post "/v1/memory/regroup" [CommandLine];
+    MemoryRevise "memory_revise" Post "/v1/memory/revise" [CommandLine];
+    MemoryTicket "memory_ticket" Post "/v1/memory/ticket" [CommandLine];
+    ConsultRecord "consult_record" Post "/v1/consults/record" [CommandLine Readers Work];
+    ConsultList "consult_list" Get "/v1/consults" [CommandLine Readers Work];
+    ConsultCheck "consult_check" Post "/v1/consults/check" [CommandLine Readers];
+    ZoneSet "zone_set" Post "/v1/zone/set" [CommandLine];
+    DayList "day_list" Get "/v1/day" [CommandLine];
+    DayAdd "day_add" Post "/v1/day/add" [CommandLine];
+    DayDone "day_done" Post "/v1/day/done" [CommandLine];
+    DayKeep "day_keep" Post "/v1/day/keep" [CommandLine];
+    DayDrop "day_drop" Post "/v1/day/drop" [CommandLine];
+    DayDate "day_date" Post "/v1/day/date" [CommandLine];
+    PreferencePropose "preference_propose" Post "/v1/preferences/propose" [CommandLine];
+    PreferenceSettle "preference_settle" Post "/v1/preferences/settle" [CommandLine];
+    PreferenceList "preference_list" Get "/v1/preferences" [CommandLine Readers];
+}
+
+impl Verb {
     #[must_use]
     pub fn sender(self) -> Option<&'static str> {
         match self {
@@ -523,138 +455,69 @@ impl fmt::Display for Verb {
     }
 }
 
-const COMMAND_LINE: &[Verb] = &[
-    Verb::Hello,
-    Verb::Append,
-    Verb::Status,
-    Verb::Sessions,
-    Verb::ReportShow,
-    Verb::Uptake,
-    Verb::Report,
-    Verb::LeaseStatus,
-    Verb::LeaseCheck,
-    Verb::LeaseTake,
-    Verb::LeaseRenew,
-    Verb::LeaseRelease,
-    Verb::LeaseAnchor,
-    Verb::Events,
-    Verb::Post,
-    Verb::ConversationOpen,
-    Verb::ConversationArchive,
-    Verb::Ask,
-    Verb::AnswerAsk,
-    Verb::ReadWord,
-    Verb::LogWord,
-    Verb::ListInbox,
-    Verb::AdoptInbox,
-    Verb::PostInbox,
-    Verb::OweAdd,
-    Verb::OweDone,
-    Verb::OweRenew,
-    Verb::OweList,
-    Verb::NoticeJudge,
-    Verb::NoticeList,
-    Verb::UptimeStatus,
-    Verb::UptimeRun,
-    Verb::Queue,
-    Verb::QueuePropose,
-    Verb::QueueAmend,
-    Verb::QueueReady,
-    Verb::QueueApprove,
-    Verb::QueueDrop,
-    Verb::QueueTake,
-    Verb::QueueSet,
-    Verb::QueueTidy,
-    Verb::QueueImport,
-    Verb::FindingsRecord,
-    Verb::FindingsTriage,
-    Verb::FindingsList,
-    Verb::FindingsNumbers,
-    Verb::MemoryCollect,
-    Verb::MemoryList,
-    Verb::MemoryDue,
-    Verb::MemoryApprove,
-    Verb::MemoryDrop,
-    Verb::MemoryRegroup,
-    Verb::MemoryRevise,
-    Verb::MemoryTicket,
-    Verb::ConsultRecord,
-    Verb::ConsultList,
-    Verb::ConsultCheck,
-    Verb::ZoneSet,
-    Verb::DayList,
-    Verb::DayAdd,
-    Verb::DayDone,
-    Verb::DayKeep,
-    Verb::DayDrop,
-    Verb::DayDate,
-    Verb::PreferencePropose,
-    Verb::PreferenceSettle,
-    Verb::PreferenceList,
-];
-
-const READERS: &[Verb] = &[
-    Verb::Hello,
-    Verb::Status,
-    Verb::Sessions,
-    Verb::ReportShow,
-    Verb::ListInbox,
-    Verb::OweList,
-    Verb::Queue,
-    Verb::NoticeList,
-    Verb::Uptake,
-    Verb::UptimeStatus,
-    Verb::ConsultRecord,
-    Verb::ConsultList,
-    Verb::ConsultCheck,
-    Verb::PreferenceList,
-];
-
-const WORK: &[Verb] = &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList];
-
-const DOOR: &[Verb] = &[Verb::Hello, Verb::Events, Verb::DoorResult];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Every,
+    Listed(Holder),
+    Nothing,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerbRow {
     pub rule: &'static str,
     pub principal: &'static str,
-    pub verbs: &'static [Verb],
+    holds: Holds,
+}
+
+impl VerbRow {
+    #[must_use]
+    pub fn verbs(&self) -> Vec<Verb> {
+        Verb::ALL
+            .iter()
+            .copied()
+            .filter(|verb| match self.holds {
+                Holds::Every => true,
+                Holds::Listed(holder) => verb.holders().contains(&holder),
+                Holds::Nothing => false,
+            })
+            .collect()
+    }
 }
 
 const ENGINE_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.engine",
     principal: "the engine",
-    verbs: Verb::ALL,
+    holds: Holds::Every,
 };
 
 const COMMAND_LINE_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.command-line",
     principal: "Daniel at the command line",
-    verbs: COMMAND_LINE,
+    holds: Holds::Listed(Holder::CommandLine),
 };
 
 const READERS_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.readers",
     principal: "a judgment or a conversation session",
-    verbs: READERS,
+    holds: Holds::Listed(Holder::Readers),
 };
 
 const WORK_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.work",
     principal: "a work session",
-    verbs: WORK,
+    holds: Holds::Listed(Holder::Work),
 };
 
 const DOOR_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.door",
     principal: "a door",
-    verbs: DOOR,
+    holds: Holds::Listed(Holder::Door),
 };
 
 const THROUGH_DOOR_ROW: VerbRow = VerbRow {
     rule: "authority.verbs.through-door",
     principal: "Daniel through a door",
-    verbs: &[],
+    holds: Holds::Nothing,
 };
 
 pub const VERBS: &[VerbRow] = &[
@@ -667,7 +530,7 @@ pub const VERBS: &[VerbRow] = &[
 ];
 
 #[must_use]
-pub fn verbs(principal: &Principal) -> &'static [Verb] {
+pub fn verbs(principal: &Principal) -> Vec<Verb> {
     match principal {
         Principal::Engine => ENGINE_ROW,
         Principal::DanielAtCommandLine => COMMAND_LINE_ROW,
@@ -682,7 +545,7 @@ pub fn verbs(principal: &Principal) -> &'static [Verb] {
         Principal::Door { .. } => DOOR_ROW,
         Principal::DanielThroughDoor => THROUGH_DOOR_ROW,
     }
-    .verbs
+    .verbs()
 }
 
 pub fn authorize(principal: &Principal, verb: Verb) -> Result<(), Error> {

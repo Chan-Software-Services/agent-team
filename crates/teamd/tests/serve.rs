@@ -2390,6 +2390,85 @@ fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_a
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }
 
+#[test]
+fn an_allowed_way_report_is_logged_denied_and_tells_the_coordinator_nothing() {
+    const ALLOWED_ID: &str = "20261202T213200Z-0a1b2c";
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
+    let builder = json!([
+        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": std::process::id()},
+    ]);
+    let bin = home.stub_claude(&builder);
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+    let allowed: Report = serde_json::from_value(json!({
+        "id": ALLOWED_ID,
+        "task": "T1",
+        "session": "T1-builder-01",
+        "session_id": MINE,
+        "kind": "allowed-way",
+        "fields": {"what": "Bash", "why": "command-guard refused a chained read", "way": "read each file alone"},
+        "at": "2026-12-02T21:32:00Z",
+    }))
+    .expect("a report");
+    let answered = client.report(&allowed, REPORT_WAIT).expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict")["outcome"],
+        "recorded"
+    );
+    client
+        .report(
+            &sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"),
+            REPORT_WAIT,
+        )
+        .expect("the verdict");
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+
+    let sockets = common::xdg_runtime_dir(&home.root).join("cc-socks");
+    fs::create_dir_all(&sockets).expect("the socket directory");
+    let listener = std::os::unix::net::UnixListener::bind(sockets.join("1.sock"))
+        .expect("the coordinator's socket");
+    let heard = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a send");
+        let mut line = String::new();
+        stream.read_to_string(&mut line).expect("the sent line");
+        line
+    });
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    wake_the_writer(&home.connect(&mut service));
+    wait_for_settled_notice(&home, REPORT_ID);
+    let line: Value =
+        serde_json::from_str(&heard.join().expect("the listener")).expect("a JSON line");
+    assert_eq!(
+        line["message"]["content"],
+        format!(
+            "T1 report {REPORT_ID} from T1-builder-01: failed; next: team-next T1 --report {REPORT_ID}"
+        )
+    );
+    let events: Vec<Value> = home
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert!(
+        events.iter().any(|event| event["event"] == "denied"
+            && event["report_id"] == ALLOWED_ID
+            && event["session"] == "aaaa1111"),
+        "{}",
+        home.text()
+    );
+    assert!(
+        !events.iter().any(|event| event["key"] == ALLOWED_ID),
+        "{}",
+        home.text()
+    );
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
 const UPTAKE_LEDGER: &str = concat!(
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"aaaa1111","toolkits":["codegraph"],"worktree":"/work/T1-01","ticket":"01","brief":"brief-build-01","project":"agent-team"}"#,
     "\n",
