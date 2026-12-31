@@ -213,6 +213,17 @@ assistant/research/2026-11-14-doctor.md"
   assert_equal "$(records_state)" "$before"
 }
 
+@test "a decision's Recommended: line is checked whatever its bytes, in a UTF-8 locale" {
+  local before
+  printf 'Hold T7 until Monday.\nRecommended: A caf\xe9\n' >"$body"
+  before=$(records_state)
+  LC_ALL=C.UTF-8 AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send decision \
+    --file "$body" --daniel "$DANIEL" --channel "$THREAD"
+  assert_contains "$stderr" "has no Consult: line after it"
+  assert_equal "$output" ""
+  assert_equal "$(records_state)" "$before"
+}
+
 @test "a decision whose consult is valid is written with the consult line rendered" {
   local ref
   ref=$(recorded_consult)

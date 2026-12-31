@@ -14,6 +14,7 @@ mod inbox;
 mod lease;
 mod memory;
 mod models;
+mod notes_look;
 mod notice;
 mod owe;
 mod post;
@@ -26,6 +27,7 @@ mod queue_list;
 mod queue_review;
 mod render;
 mod report;
+mod screens;
 mod sessions;
 mod status;
 mod uptake;
@@ -190,7 +192,7 @@ enum Group {
     RenderConfig(RenderCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
-        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and what runs it, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\nA script's ask recommends running it: each line of its question that starts \"recommend\", in any letter case and after marks, blanks and a list number, is a Recommended: line, read as the consult check reads one, that holds \"run it\" alone, or followed by \"since\" or \"because\" and the reason, a comma between them or not; a question with no such line may stand, and any other such line is refused with \"a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own\".\n--tickets NN,... holds only those tickets until the ask is answered.\nA question's Recommended: lines each need a Consult: line after them naming a consult's ref and what it recommends, and a plan ask (id plan, plan<digits> or plan-<word>) needs an audit consult that recommends the claim and is no older than the plan's files; the question is checked before anything is posted, every problem is refused together, each cited record file is attached once after the images, and a consult-cited line per citation is logged in the same batch as the asked line.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or teamd misses three checks in a row, or an hour passes with no answer), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits as long as the first before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a question whose consult lines the check refuses, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a script's question that recommends anything but running it, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\nA line of a task's ask that starts Pictures: or **Pictures:**, after blanks and an optional \"- \", names image files, separated by commas, each an absolute path or one under ~/, teamd's home. The text before the first **Q<n>** line and each question take one such line at most. A line inside a code fence is read neither as such a line nor as a **Q<n>** line. An ask with such a line goes as one post, each of its parts starting a message of its own: the text before the first **Q<n>** line, when there is any, then each **Q<n>** line with the lines under it, each with its own pictures, the --attach images with the first and the cited consult records on a message of their own after the last. Each such line is posted as Pictures: and the pictures' names, a name being the file's name up to its first \"-\". One question takes 10 pictures at most, and one name stands under one question alone. asked carries the first message, item-surfaced names them all and each attachment-posted the message its image stands on. An ask with no such line is one text.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and what runs it, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\nA script's ask recommends running it: each line of its question that starts \"recommend\", in any letter case and after marks, blanks and a list number, is a Recommended: line, read as the consult check reads one, that holds \"run it\" alone, or followed by \"since\" or \"because\" and the reason, a comma between them or not; a question with no such line may stand, and any other such line is refused with \"a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own\".\n--tickets NN,... holds only those tickets until the ask is answered.\nA question's Recommended: lines each need a Consult: line after them naming a consult's ref and what it recommends, and a plan ask (id plan, plan<digits> or plan-<word>) needs an audit consult that recommends the claim and is no older than the plan's files; the question is checked before anything is posted, every problem is refused together, each cited record file is attached once, after the images or, in an ask with Pictures: lines, together with the other records on a message of their own after the last question, and a consult-cited line per citation is logged in the same batch as the asked line.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or teamd misses three checks in a row, or an hour passes with no answer), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits as long as the first before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a question whose consult lines the check refuses, a Pictures: line naming no file or standing after a code fence that never closes, a second Pictures: line under one question or before the first one, more than 10 pictures under one question, one name under two questions, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a script's question that recommends anything but running it, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted whole, as when a door-discord older than asks of several parts posts the first part alone, logs only the post's failed settle, with the ids of the messages that did go, and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
     )]
     Ask {
         #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>, or team for a question of the team's own")]
@@ -399,7 +401,7 @@ enum Group {
     Queue(queue::Command),
     #[command(
         subcommand,
-        about = "Record, triage, list and count the findings reviews left as notes"
+        about = "Record, triage, list and count the findings reviews left as notes, and say when a look at them is due"
     )]
     Findings(findings::Command),
     #[command(
@@ -438,6 +440,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "<name> [<key>], --list, --find <key> <value> or --check"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Compare the pictures a project keeps of its screens at two commits, and write the text and the before and after images of a post about them",
+        after_long_help = screens::HELP
+    )]
+    Screens {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "<project> --before <commit> --after <commit> --out <directory>"
         )]
         words: Vec<OsString>,
     },
@@ -573,7 +589,7 @@ enum RenderCommand {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -593,7 +609,7 @@ enum WordCommand {
     },
     #[command(
         about = "Log a granting word of Daniel's after reading it back and verifying it",
-        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "bin/team-log's way to log a granting word: Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a plan-approved's message sent no earlier than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: a kind that is retired, by name, any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Log {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
@@ -1494,8 +1510,8 @@ fn run(
         }
         Group::Findings(command) => {
             let platform = platform(os)?;
-            let text = findings::run(platform.as_ref(), command)?;
-            write_out(out, &text)
+            let (text, code) = findings::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Consult(command) => {
             let platform = platform(os)?;
@@ -1563,6 +1579,12 @@ fn run(
         Group::Day { words } => Ok(day::run(
             || platform(os),
             &team_clock::SystemClock,
+            &words,
+            out,
+        )),
+        Group::Screens { words } => Ok(screens::run(
+            &env.project,
+            || shared_platform(os),
             &words,
             out,
         )),
@@ -1773,6 +1795,7 @@ mod tests {
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
                 &["team", "findings", "numbers"],
+                &["team", "findings", "look"],
                 &["team", "consult"],
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
@@ -1797,6 +1820,7 @@ mod tests {
                 &["team", "preference", "settle"],
                 &["team", "fetch"],
                 &["team", "project"],
+                &["team", "screens"],
                 &["team", "check"],
                 &["team", "guide"],
                 &["team", "guide", "check"],
@@ -2447,6 +2471,10 @@ mod tests {
             "team findings triage T680/2026-12-10T09:30:00Z/3",
             "team findings triage T680/2026-12-10T09:30:00Z/3 patch",
             "team findings triage T680/2026-12-10T09:30:00Z/3 drop a-slug",
+            "team findings look proj --apply dir",
+            "team findings look proj --task T1",
+            "team findings look proj --apply dir --check dir --task T1",
+            "team findings look proj --apply dir --list --task T1",
             "team consult list --task 7",
             "team consult list --json --mine yes",
             "team consult show",

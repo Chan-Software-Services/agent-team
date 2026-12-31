@@ -215,6 +215,31 @@ removed memory/agent-team/drain-at-the-claim.md"
   [[ -n $stderr ]]
 }
 
+@test "drop refuses a filed proposal whose memory records Daniel's word, and keeps the memory and the proposal" {
+  dir=$TEAM_HOME/memory/agent-team
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  run_bin -0 team memory approve "$FACT_ID"
+  filed=$dir/drain-at-the-claim.md
+  as_filed=$(<"$filed")
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+  nl=$'\n'
+
+  for key in 'word: H2' 'asked: T4'; do
+    printf '%s\n' "${as_filed/metadata:/metadata:$nl  $key}" >"$filed"
+    before=$(cd "$dir" && tail -n +1 -- *.md)
+    run_bin -1 --separate-stderr team memory drop "$FACT_ID" --reason "it was wrong"
+    assert_equal "$output" ""
+    assert_contains "$stderr" "memory/agent-team/drain-at-the-claim.md is a memory of Daniel's word, which a memory review's ask retires"
+    assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"
+    assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  done
+
+  printf '%s\n' "$as_filed" >"$filed"
+  run_bin -0 team memory drop "$FACT_ID" --reason "it was wrong"
+  assert_contains "$output" "removed memory/agent-team/drain-at-the-claim.md"
+  [ ! -e "$filed" ]
+}
+
 @test "revise files a waiting rule, makes one work and drops one, as a review's changes file says" {
   local rule rows=$BATS_TEST_TMPDIR/changes.tsv
   for rule in second third; do
@@ -320,6 +345,36 @@ two	other
   assert_contains "$stderr" "memory/agent-team/two.md has no row in the map"
   run_bin -0 --separate-stderr team memory regroup --help
   assert_contains "$output" "--print-map"
+}
+
+@test "regroup refuses a map that retires a memory recording Daniel's word, in a dry run too, and retires none of it" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  printf -- '---\nname: said\ndescription: what was said\nmetadata:\n  word: H2\n---\n\nBody.\n' >"$dir/said.md"
+  printf -- '---\nname: put\ndescription: what was put\nmetadata:\n  asked: T4\n---\n\nBody.\n' >"$dir/put.md"
+  printf -- '---\nname: plain\ndescription: a plain fact\n---\n\nBody.\n' >"$dir/plain.md"
+  printf -- '- [what was said](said.md)\n- [what was put](put.md)\n- [a plain fact](plain.md)\n' >"$dir/MEMORY.md"
+  map=$BATS_TEST_TMPDIR/map.tsv
+  printf 'said\tretire\tended\nput\tretire\tended\nplain\tretire\tended\n' >"$map"
+  before=$(cd "$dir" && tail -n +1 -- *.md)
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+
+  for dry in '' --dry-run; do
+    run_bin -1 --separate-stderr team memory regroup agent-team --map "$map" ${dry:+"$dry"}
+    assert_equal "$output" ""
+    assert_contains "$stderr" "memory/agent-team/said.md is a memory of Daniel's word, which a memory review's ask retires: give its row a topic or index"
+    assert_contains "$stderr" "memory/agent-team/put.md is a memory of Daniel's word"
+    [[ $stderr != *plain* ]]
+    assert_equal "$(cd "$dir" && tail -n +1 -- *.md)" "$before"
+    assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  done
+
+  printf 'said\tindex\nput\tindex\nplain\tretire\tended\n' >"$map"
+  run_bin -0 team memory regroup agent-team --map "$map"
+  assert_contains "$output" "retired plain: ended"
+  [ ! -e "$dir/plain.md" ]
+  [ -f "$dir/said.md" ]
+  [ -f "$dir/put.md" ]
 }
 
 @test "check reads the team home with no teamd: exit 0 on a clean index, exit 1 naming each finding, --json with the same status" {

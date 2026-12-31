@@ -12,9 +12,11 @@ use crate::role::Role;
 use crate::setting::MachineSetting;
 
 mod line;
+mod reported;
 mod required;
 
 pub use line::{NewEvent, compact};
+pub use reported::{GatePairs, ReportEvent, ReportStamp, Reported};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -1336,6 +1338,7 @@ events! {
         finding: FindingId = "finding",
         fate: FindingFate = "fate",
         proposal: Option<ProposalId> = "proposal",
+        pattern: Option<String> = "pattern",
         note: Option<String> = "note",
     },
     FindingExpired = "finding-expired" {

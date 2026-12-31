@@ -40,6 +40,7 @@ fn job(channel: DoorChannel, text: String, mentions: DoorMentions, mention_owner
         mentions,
         mention_owner,
         flags: 0,
+        followed_by: Vec::new(),
     }
 }
 

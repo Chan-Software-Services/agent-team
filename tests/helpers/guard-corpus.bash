@@ -7,6 +7,7 @@
 # It provides:
 #   guard_world               the sandbox and the sessions' world, the machine in state held
 #   guard_state <state>       the machine in one of GUARD_STATES, from held or any state but lost
+#   guard_probe_now           the lease probe stamped with this moment, before a hook runs
 #   settings_of <role>        the settings files a role's session loads its hooks from
 #   session <role>            the environment a role's session gives its hooks
 #   plan <role> [local]       each run of a hook the allowed corpus ($CORPUS) asks for
@@ -208,7 +209,8 @@ guard_texts() {
 #   no-owner-details the owner's details file, ~/.config/agent-team/owner-details.json, is missing
 # Each state then reads origin's lease into a fresh probe, as teamd's lease watch does, through team
 # lease status, since the hook reads the probe alone and the test teamd runs no watch; the fenced
-# and offline files are written after it.
+# and offline files are written after it. A state's cases can run longer than the hook trusts one
+# reading, so its runner calls guard_probe_now before each.
 guard_state() {
   local state=$HOME/.local/state/agent-team
   rm -f "$state/fenced" "$state/offline" "$state/probe.json"
@@ -248,6 +250,17 @@ guard_state() {
     fenced) echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced" ;;
     offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
   esac
+}
+
+# Stamp the state's probe, if it has one, with this moment, as the watch's next reading of an
+# unchanged lease would, in this shell alone, since it runs before each hook: guard_probe_now
+guard_probe_now() {
+  local probe=$HOME/.local/state/agent-team/probe.json text now
+  [[ -e $probe ]] || return 0
+  text=$(<"$probe")
+  TZ=UTC0 printf -v now '%(%Y-%m-%dT%H:%M:%SZ)T' -1
+  [[ $text =~ ^(.*\"checked_at\":\ ?\")[^\"]*(\".*)$ ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[1]}$now${BASH_REMATCH[2]}" >"$probe"
 }
 
 # Release the lease on origin when home-pc's record still holds it, outside every session, since

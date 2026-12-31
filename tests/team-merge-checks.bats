@@ -96,6 +96,19 @@ pr_body() {
   jq -r .body "$gh_dir/pr.json"
 }
 
+@test "a check box's command runs with the code checkout's lock let go and holds no descriptor of it" {
+  with_checks "bin/check one"
+  # The command's environment has its own HOME, so the lock's path is written into it.
+  check_does "lock=$(printf %q "$HOME/.local/state/agent-team/merge/code-follow.lock")" \
+    '[[ -e $lock ]] && flock -n -x "$lock" true || { echo "the lock is held, or missing"; exit 9; }' \
+    'for fd in /dev/fd/*; do' \
+    '  [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) != "$(stat -c %d:%i "$lock")" ]] || { echo "$fd is the lock"; exit 9; }' \
+    'done'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(runs)" one
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
 @test "a listed check runs once in a fresh checkout of the head, is logged and ticked, and the PR merges" {
   with_checks "bin/check one"
   run_bin -0 --separate-stderr team-merge T14

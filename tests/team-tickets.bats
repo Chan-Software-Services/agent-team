@@ -465,6 +465,10 @@ team-tickets: $spec:3: picked option C1 is by no ticket"
   spec_file "$spec" "**Pick:** $pick_hash; B2 by 02, C1 by 03"
   run_bin -0 --separate-stderr team-tickets T172 --check
   assert_contains "$output" "7 tickets, every Blocked by:"
+  # A name from an ask of several questions has its question's number before the letter.
+  make_pick "$task_dir" 1B 12A3
+  spec_file "$spec" "Pick: $pick_hash; 1B by 02, 12A3 by 03"
+  run_bin -0 --separate-stderr team-tickets T172 --check
   # The listing is no check of the plan: it reads on.
   spec_file "$spec" "Pick: $no_hash"
   run_bin -0 --separate-stderr team-tickets T172

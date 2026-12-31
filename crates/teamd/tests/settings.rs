@@ -65,6 +65,7 @@ impl Posts {
             messages: Vec::new(),
             attachments: Vec::new(),
             failure: None,
+            sectioned: false,
         };
         if self.down {
             self.down = false;

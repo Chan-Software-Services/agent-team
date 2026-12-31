@@ -38,8 +38,9 @@ The period is since the latest `posted` line of `assistant/digests.jsonl` in the
 | Rulings | the ledger's `ruling` events in the period, of any task | `<task> <title>: <level>: <what>; why: <why>; if wrong: <cost>` for each one not trivial, the major ones first, then the minor, each oldest first, at most 10, then "and <n> more"; then "<n> trivial, not listed" when there are trivial ones |
 | Opened and queued | the ledger's `opened` events in the period, then `team queue list --json` while the ledger holds a proposal | `<task> <title> (<path>)`, at most 15, then the ready count and the top ready item |
 | Stuck | `team-sweep --json` and the ledger | each finding standing now, at most 10, then each open task stowed, waiting to resume |
+| Refused calls | the ledger's `denied` events in the period, of any task, each a refused call, whether or not the worker got past it | one line for each guard that refused: `<guard>: <count>, in <tasks>; such as: <why>`, at most three tasks then "and <n> more", the why of the newest cut to 160 characters; the guard with most first, none left out; a refusal whose text names no guard the script knows counts as auto mode's when the hook logged it with no report, else under "no reason given"; a denial the hook logged and the worker also reported as `allowed-way` counts twice |
 | Production | `team uptime --json` | its Production line, as it words it |
-| Usage and warnings | `team-quota status --json`, `team notice list --digest --json`, the janitor's report of the day and `level.jsonl` | the week's use left and its reset, in the digest's zone, with the reading's age when it is stale; each open notice of the usage window, the GitHub API budget and `/tmp`, oldest first; each alert of this machine's Docker report of the day at now; and each resource level change of the period |
+| Usage and warnings | `team-quota status --json`, `team notice list --digest --json`, the janitor's report of the day and `level.jsonl` | the week's use left and its reset, in the digest's zone, with the reading's age when it is stale, or, when the last day's rate would reach `quota_reserve` before the reset, about when launches would stop; each open notice of the usage window, the GitHub API budget and `/tmp`, oldest first; each alert of this machine's Docker report of the day at now; and each resource level change of the period |
 | Topics | the ledger, `claude agents --json` and one `GET channels/<thread>` per open topic | `<task> <title> <#thread>`, its session live, stowed or none, and how long since the thread's last message, or "last message unknown" |
 
 A source that fails is one line in its section, "-# <section> unread: <its last line on stderr>" (a topic's session or last message reads "unknown" instead), and the rest of the digest still prints.
@@ -53,6 +54,8 @@ These used to post in `#coordinator` and now reach Daniel only through the diges
 - The Docker janitor's alerts: kept in the day's report, `~/.local/state/agent-team/janitor/<local date>.md`, and listed under "Usage and warnings" (`sops/docker.md`).
 - The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
 - The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".
+
+A worker's `allowed-way` report no longer interrupts the coordinator's session: `teamd` logs it `denied` and sends the coordinator nothing, the digest counts it under "Refused calls", and the status report's denials line still counts it for 24 hours while its task is open.
 
 What still pings in `#coordinator`: asks, plans, interviews, a worker stuck on Daniel, production down, the heartbeat's health alerts, and GitHub offline or refusing the login.
 

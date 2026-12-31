@@ -318,6 +318,13 @@ pub static TABLE: Table = Table {
             false,
         ),
         path_row(
+            "notes-look",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
             "topic",
             Phase::Planning,
             PlanRule::None,

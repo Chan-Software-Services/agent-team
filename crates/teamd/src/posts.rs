@@ -121,6 +121,7 @@ async fn release_line(shared: &Arc<Shared>, request: &PostRequest) -> Result<Pos
         mentions: DoorMentions::Users,
         mention_owner: false,
         flags: 0,
+        followed_by: Vec::new(),
     };
     let answer = run_within(shared, what, job, DEADLINE).await?;
     let references = answer.messages.clone();
@@ -204,6 +205,7 @@ async fn send(
         mentions: DoorMentions::Users,
         mention_owner: false,
         flags: 0,
+        followed_by: Vec::new(),
     };
     let deadline = StagedAttachment::deadline(&attachments);
     let answered = run_within(shared, &what, job, deadline).await;

@@ -52,7 +52,6 @@ pub struct Parts {
     pub wait_cap: Option<Duration>,
     pub notice_poll: Duration,
     pub asked: Asked,
-    pub merge_list: crate::merge_list::Spacing,
     pub clock: SharedClock,
 }
 
@@ -256,7 +255,6 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let (scheduled, schedule) = watch::channel(status);
     let (beats, beating) = watch::channel(beat);
     let runner = Runner::new(parts.asked.clone(), STOP);
-    let merge_spacing = parts.merge_list;
     let shared = Arc::new(assemble(
         parts,
         Channels {
@@ -280,9 +278,6 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         lease_watch::run(shared.lease.clone(), lease_watch::INTERVAL, until())
     });
     runner.start(Background::Inbox, || crate::inbox::keep(engine(), until()));
-    runner.start(Background::MergeList, || {
-        crate::merge_list::keep(engine(), merge_spacing, until())
-    });
     let queue_beat = Arc::new(Notify::new());
     runner.start(Background::Queue, || {
         queue::keep(engine(), Arc::clone(&queue_beat), until())

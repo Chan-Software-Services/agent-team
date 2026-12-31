@@ -390,7 +390,7 @@ fn asked(no_lease_watch: bool, no_inbox: bool) -> Asked {
         left_out.insert(Background::LeaseWatch);
     }
     if no_inbox {
-        left_out.extend([Background::Inbox, Background::MergeList]);
+        left_out.insert(Background::Inbox);
     }
     Asked::AllBut(left_out)
 }
@@ -668,17 +668,13 @@ mod tests {
     #[test]
     fn serve_asks_for_every_background_job_but_those_its_flags_leave_out() {
         let all_but = |left_out: &[Background]| Asked::AllBut(left_out.iter().copied().collect());
-        let (watch, inbox, merge) = (
-            Background::LeaseWatch,
-            Background::Inbox,
-            Background::MergeList,
-        );
+        let (watch, inbox) = (Background::LeaseWatch, Background::Inbox);
         assert_eq!(asked_by(&[]), all_but(&[]));
         assert_eq!(asked_by(&["--no-lease-watch"]), all_but(&[watch]));
-        assert_eq!(asked_by(&["--no-inbox"]), all_but(&[inbox, merge]));
+        assert_eq!(asked_by(&["--no-inbox"]), all_but(&[inbox]));
         assert_eq!(
             asked_by(&["--no-lease-watch", "--no-inbox"]),
-            all_but(&[watch, inbox, merge])
+            all_but(&[watch, inbox])
         );
         assert_eq!(asked_by(&["--no-heartbeat"]), all_but(&[]));
     }

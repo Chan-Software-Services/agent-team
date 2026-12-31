@@ -504,6 +504,10 @@ fn proposed(view: &View, wanted: impl Fn(&Item) -> bool) -> Vec<ProposalId> {
     ids
 }
 
+fn held(view: &View, item: &Item) -> bool {
+    item.kind == ProposalKind::ReviewNotes && view.looked.contains(&item.project)
+}
+
 fn untriaged(view: &View) -> Vec<Finding> {
     if view.triage {
         return Vec::new();
@@ -511,7 +515,7 @@ fn untriaged(view: &View) -> Vec<Finding> {
     [ProposalKind::ReviewNotes, ProposalKind::Redesign]
         .into_iter()
         .filter_map(|kind| {
-            let waiting = proposed(view, |item| item.kind == kind);
+            let waiting = proposed(view, |item| item.kind == kind && !held(view, item));
             if waiting.is_empty() {
                 return None;
             }

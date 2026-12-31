@@ -1,19 +1,19 @@
 #![cfg(test)]
 
-mod support;
+mod home;
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use home::{Engine, Home, now, wait_for, without_stamps};
 use serde_json::{Value, json};
-use support::{Layout, Served};
 use team_api::client::{Client, ClientError, Next};
 use team_api::door::{
     ConversationArchiveAnswer, ConversationOpenAnswer, DoorFailure, DoorFailureClass, DoorWork,
@@ -22,7 +22,6 @@ use team_api::door::{
 use team_api::wire::{
     DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
 };
-use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::door_post;
 use team_core::items::todos;
 use team_core::sessions::Listed;
@@ -30,7 +29,7 @@ use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::ids::{DoorKind, DoorRef};
 use team_platform::Platform;
-use teamd::background::{Asked, Background};
+use teamd::background::Background;
 use teamd::{day_roll, doors};
 
 const SAT: &str = "2026-12-05";
@@ -44,6 +43,7 @@ const DENTIST: &str = "Call the dentist";
 const PASSPORT: &str = "Renew the passport";
 const TICKETS: &str = "Book the tickets";
 const OVERLAP: Duration = Duration::from_millis(300);
+const SEEN_WAIT: Duration = Duration::from_secs(30);
 const DOWN: &str = "Discord is down";
 
 fn at(day: &str, time: &str) -> String {
@@ -243,6 +243,7 @@ impl Script {
                     messages,
                     attachments: Vec::new(),
                     failure: failed,
+                    sectioned: false,
                 })
             }
             DoorWork::ConversationOpen(job) => {
@@ -279,12 +280,12 @@ struct Setup {
     assistant: bool,
     holder: Option<&'static str>,
     zone: Option<&'static str>,
-    asked: Option<Asked>,
+    jobs: &'static [Background],
 }
 
 struct Town {
-    served: Served,
-    clock: Arc<FakeClock>,
+    served: Engine,
+    home: Home,
     script: Arc<Mutex<Script>>,
     runtime: tokio::runtime::Runtime,
     stop: Arc<AtomicBool>,
@@ -304,27 +305,14 @@ impl Drop for Town {
     }
 }
 
-fn hold(platform: &dyn Platform, holder: &str) {
-    let state = platform.state_dir();
-    fs::create_dir_all(&state).expect("the state directory");
+fn hold(home: &Home, holder: &str) {
     let holder = if holder == HERE {
-        platform.machine().expect("this machine's name")
+        home.platform().machine().expect("this machine's name")
     } else {
         holder.to_owned()
     };
-    let since = format!("{:.0}", SystemClock.now());
-    fs::write(
-        state.join("probe.json"),
-        json!({"checked_at": since, "reachable": true, "tip": null, "lease": null}).to_string(),
-    )
-    .expect("the lease watch's probe");
-    fs::write(
-        state.join("lease.json"),
-        json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
-            "taken_at": since, "written_at": since})
-        .to_string(),
-    )
-    .expect("the lease record");
+    home.probe(None);
+    home.record_lease(&holder, &now());
 }
 
 fn assistant() -> Listed {
@@ -347,18 +335,6 @@ fn set_zone(home: &Path, zone: &str) {
     .expect("Daniel's zone");
 }
 
-fn wait_for(what: &str, done: impl Fn() -> bool) {
-    let limit = Instant::now() + Duration::from_secs(30);
-    while !done() {
-        assert!(Instant::now() < limit, "{what} never came");
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
-fn time(text: &str) -> Timestamp {
-    text.parse().expect("a time")
-}
-
 impl Town {
     fn new(lines: &[Value], now: &str) -> Town {
         Town::set_up(lines, now, &Setup::default())
@@ -374,34 +350,21 @@ impl Town {
 
     fn set_up(lines: &[Value], now: &str, setup: &Setup) -> Town {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-        let layout = Layout::new(Some(std::process::id())).ledger(&text);
-        symlink(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
-            layout.code.join("bin/lib"),
-        )
-        .expect("the scanner");
-        let config = layout.platform.config_dir();
-        fs::create_dir_all(&config).expect("the config directory");
-        fs::write(config.join("machine"), "box-1\n").expect("the machine is named");
-        fs::write(config.join("home"), format!("{}\n", layout.home.display()))
-            .expect("the team home is named");
-        hold(layout.platform.as_ref(), setup.holder.unwrap_or(HERE));
+        let home = Home::new();
+        home.write_ledger(&text);
+        home.link_real_scanner();
+        home.name_team_home();
+        hold(&home, setup.holder.unwrap_or(HERE));
         if let Some(zone) = setup.zone {
-            set_zone(&layout.home, zone);
+            set_zone(&home.records(), zone);
         }
-        let clock = Arc::new(FakeClock::new(time(now)));
-        let mut parts = layout.parts();
-        parts.clock = Arc::clone(&clock) as _;
-        if setup.assistant {
-            parts.observe = Arc::new(|| Ok(vec![assistant()]));
-        }
-        if let Some(asked) = &setup.asked {
-            parts.asked = asked.clone();
-        }
-        let served = layout.serve(parts);
+        home.clock_at(now);
+        let served = home.serve_with(setup.jobs, |parts| {
+            if setup.assistant {
+                parts.observe = Arc::new(|| Ok(vec![assistant()]));
+            }
+        });
         let platform = Arc::clone(served.platform());
-        doors::write_token(platform.as_ref(), DoorKind::Discord, false)
-            .expect("the token is written");
         assert!(served.shared.doors.reload(platform.as_ref()).is_empty());
         let token = fs::read_to_string(doors::token_path(platform.as_ref(), DoorKind::Discord))
             .expect("the token reads");
@@ -431,7 +394,7 @@ impl Town {
                 }
             })
         };
-        wait_for("the door's stream", || {
+        wait_for("the door's stream", SEEN_WAIT, || {
             served.shared.doors.connected(DoorKind::Discord)
         });
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -440,7 +403,7 @@ impl Town {
             .expect("a runtime");
         Town {
             served,
-            clock,
+            home,
             script,
             runtime,
             stop,
@@ -487,7 +450,7 @@ impl Town {
     }
 
     fn set(&self, now: &str) {
-        self.clock.set(time(now));
+        self.home.move_clock(now);
     }
 
     fn beat(&self) {
@@ -503,18 +466,14 @@ impl Town {
     }
 
     fn events(&self) -> Vec<Value> {
-        fs::read_to_string(self.served.home().join("ledger.jsonl"))
-            .expect("the ledger")
-            .lines()
-            .map(|line| {
-                let mut event: Value = serde_json::from_str(line).expect("a ledger line");
-                let fields = event.as_object_mut().expect("an object");
-                for noise in ["ts", "v", "prev", "writer", "machine"] {
-                    fields.remove(noise);
-                }
-                event
-            })
-            .collect()
+        let ledger =
+            fs::read_to_string(self.served.home().join("ledger.jsonl")).expect("the ledger");
+        without_stamps(
+            ledger
+                .lines()
+                .map(|line| serde_json::from_str(line).expect("a ledger line"))
+                .collect(),
+        )
     }
 
     fn todos_opened(&self) -> usize {
@@ -929,7 +888,7 @@ fn two_first_adds_at_once_post_one_head() {
             })
         };
         let first = add(DENTIST);
-        wait_for("the head post", || !town.heads().is_empty());
+        wait_for("the head post", SEEN_WAIT, || !town.heads().is_empty());
         let second = add(PASSPORT);
         thread::sleep(OVERLAP);
         assert!(!second.is_finished(), "the second add waits for the first");
@@ -1117,7 +1076,7 @@ fn a_beat_and_an_add_together_after_midnight_roll_once() {
                 from: None,
             })
         });
-        wait_for("the archive", || !town.jobs().is_empty());
+        wait_for("the archive", SEEN_WAIT, || !town.jobs().is_empty());
         let beat = scope.spawn(|| town.beat());
         thread::sleep(OVERLAP);
         assert!(!beat.is_finished(), "the beat waits for the add");
@@ -1155,7 +1114,7 @@ fn a_verb_that_midnight_overtakes_acts_on_the_day_its_rule_ran_for() {
     thread::scope(|scope| {
         let client = town.client();
         let list = scope.spawn(move || client.day_list());
-        wait_for("the archive", || !town.jobs().is_empty());
+        wait_for("the archive", SEEN_WAIT, || !town.jobs().is_empty());
         town.set(&at(WED, "00:00"));
         town.release_door();
         let listed = list.join().expect("the list ran").expect("listed");
@@ -1468,11 +1427,11 @@ fn held_by_box_2(mut line: Value) -> Value {
     line
 }
 
-fn on_box_2(lines: Vec<Value>, now: &str, asked: Asked) -> Town {
+fn on_box_2(lines: Vec<Value>, now: &str, jobs: &'static [Background]) -> Town {
     let lines: Vec<Value> = lines.into_iter().map(held_by_box_2).collect();
     let setup = Setup {
         holder: Some("box-2"),
-        asked: Some(asked),
+        jobs,
         ..Setup::default()
     };
     Town::set_up(&lines, now, &setup)
@@ -1484,11 +1443,11 @@ fn a_takeover_posts_no_second_head_over_the_last_holders() {
     lines.extend(posted(TUE));
     lines.push(surfaced("a1", 1, &head_of(TUE)));
     lines.push(surfaced("b2", 2, &head_of(TUE)));
-    let town = on_box_2(lines, &at(TUE, "00:05"), support::only([]));
+    let town = on_box_2(lines, &at(TUE, "00:05"), &[]);
     town.beat();
     assert_eq!(town.jobs(), []);
 
-    hold(town.served.platform().as_ref(), HERE);
+    hold(&town.home, HERE);
     town.beat();
 
     assert_eq!(town.heads(), Vec::<String>::new());
@@ -1498,7 +1457,7 @@ fn a_takeover_posts_no_second_head_over_the_last_holders() {
 fn a_head_the_last_holder_claimed_and_left_open_is_not_posted_over_the_claim() {
     let town = Town::new(&monday_and(archived(MON)), &at(MON, "23:00"));
     town.beat();
-    hold(town.served.platform().as_ref(), "box-2");
+    hold(&town.home, "box-2");
     let mut ledger = fs::OpenOptions::new()
         .append(true)
         .open(town.served.home().join("ledger.jsonl"))
@@ -1507,7 +1466,7 @@ fn a_head_the_last_holder_claimed_and_left_open_is_not_posted_over_the_claim() {
     town.set(&at(TUE, "00:05"));
     town.beat();
 
-    hold(town.served.platform().as_ref(), HERE);
+    hold(&town.home, HERE);
     town.beat();
 
     assert_eq!(town.jobs(), []);
@@ -1517,15 +1476,11 @@ fn a_head_the_last_holder_claimed_and_left_open_is_not_posted_over_the_claim() {
 fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
     let mut lines = monday_and(archived(MON));
     lines.push(post_claim(TUE));
-    let town = on_box_2(
-        lines,
-        &at(TUE, "00:05"),
-        support::only([Background::LateNotices]),
-    );
+    let town = on_box_2(lines, &at(TUE, "00:05"), &[Background::LateNotices]);
     town.beat();
     assert_eq!(town.jobs(), []);
 
-    hold(town.served.platform().as_ref(), HERE);
+    hold(&town.home, HERE);
     town.beat();
     town.beat();
 
@@ -1537,17 +1492,21 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
             ("done".to_owned(), None)
         ]
     );
-    wait_for("the notice that the first head may have gone out", || {
-        town.events().iter().any(|line| {
-            line["event"] == "item-opened"
-                && line["key"] == format!("assistant/day-post/{TUE}")
-                && line["text"].as_str().is_some_and(|text| {
-                    text.starts_with(&format!(
-                        "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
-                    ))
-                })
-        })
-    });
+    wait_for(
+        "the notice that the first head may have gone out",
+        SEEN_WAIT,
+        || {
+            town.events().iter().any(|line| {
+                line["event"] == "item-opened"
+                    && line["key"] == format!("assistant/day-post/{TUE}")
+                    && line["text"].as_str().is_some_and(|text| {
+                        text.starts_with(&format!(
+                            "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
+                        ))
+                    })
+            })
+        },
+    );
 }
 
 #[test]

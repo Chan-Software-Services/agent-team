@@ -3,7 +3,7 @@ use std::fmt;
 
 use jiff::Timestamp;
 
-mod evidence;
+pub(super) mod evidence;
 
 pub const SHARD_ROWS: usize = 25;
 pub const SHARD_BYTES: u64 = 80_000;
@@ -263,7 +263,7 @@ struct Row<'a> {
     action: &'a str,
 }
 
-fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+pub(super) fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.lines()
         .enumerate()
         .map(|(at, line)| (at + 1, line))
@@ -328,7 +328,7 @@ pub fn verdicts(text: &str) -> Result<BTreeMap<String, Verdict>, Problem> {
     Ok(read)
 }
 
-fn cell(value: &str) -> String {
+pub(super) fn cell(value: &str) -> String {
     value.replace("\r\n", " ").replace(['\t', '\n', '\r'], " ")
 }
 
@@ -339,19 +339,18 @@ fn joined(values: &[String], by: &str) -> String {
     cell(&values.join(by))
 }
 
-fn shards(entries: &[(String, Entry)]) -> Vec<usize> {
+pub(super) fn shards(sizes: impl Iterator<Item = u64>) -> Vec<usize> {
     let mut shard = 0;
     let mut rows = 0;
     let mut bytes = 0_u64;
-    entries
-        .iter()
-        .map(|(_, entry)| {
-            bytes = bytes.saturating_add(entry.bytes);
+    sizes
+        .map(|size| {
+            bytes = bytes.saturating_add(size);
             rows += 1;
             if shard == 0 || rows > SHARD_ROWS || (rows > 1 && bytes > SHARD_BYTES) {
                 shard += 1;
                 rows = 1;
-                bytes = entry.bytes;
+                bytes = size;
             }
             shard
         })
@@ -367,7 +366,7 @@ pub fn list(at: &str, earlier: &Earlier, entries: Vec<Entry>) -> String {
     entries.sort_by(|(left_waits, left), (right_waits, right)| {
         (&left.project, left_waits, &left.item).cmp(&(&right.project, right_waits, &right.item))
     });
-    let shards = shards(&entries);
+    let shards = shards(entries.iter().map(|(_, entry)| entry.bytes));
     let none = BTreeMap::new();
     let (named, before) = match earlier {
         Earlier::None => ("none".to_owned(), &none),
