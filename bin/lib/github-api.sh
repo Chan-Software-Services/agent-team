@@ -1,9 +1,9 @@
 # The one reader of GitHub's REST answers for the scripts that poll GitHub (team-ci-wait,
-# team-ci-run): a cache every process of the machine on one GitHub login shares, revalidated with
-# ETags, so a read of an unchanged answer is a 304, which GitHub does not count against its limit;
-# the budget each answer reports; a rate-limit refusal told apart from every other failure, and
-# held until it lifts, so no process on that login asks again before then; and a log of every
-# request, by the command that sent it. Sourced after team.sh:
+# team-ci-run, team-land): a cache every process of the machine on one GitHub login shares,
+# revalidated with ETags, so a read of an unchanged answer is a 304, which GitHub does not count
+# against its limit; the budget each answer reports; a rate-limit refusal told apart from every
+# other failure, and held until it lifts, so no process on that login asks again before then; and
+# a log of every request, by the command that sent it. Sourced after team.sh:
 #
 #   # shellcheck source=bin/lib/github-api.sh
 #   source "$TEAM_LIB/github-api.sh"
