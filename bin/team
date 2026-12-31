@@ -53,8 +53,10 @@
 #   team queue review --done [--handoff H<n>]
 #   team queue audit [--list] | --check <rows file> --against <list file>
 #   team findings record T<n> <project> <review ts> <findings file or ->
-#   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
-#     [--json]
+#   team findings triage <finding> (patch [--pattern <slug>] <proposal> | design <proposal> | drop)
+#   team findings list [--pending] [--json]
+#   team findings numbers <project> --since <time> [--until <time>] [--json]
+#   team findings look <project> [--list | --check <dir> | --apply <dir> --task T<n>]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
 #   team memory approve <id> [--rule] [--topic <name> | --standalone | --replace] |
 #     drop <id> --reason <text> | ticket <id> --summary <text>

@@ -152,6 +152,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map`, `check` (`--json`) and `mark`, over `team-model`'s memory rules and the files on disk, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
+    - `src/notes_look.rs`: the notes look's due rule, `team findings look`'s line and the look's finding in `team queue list`, and `--check`'s and `--apply`'s reading of a look's files, with `--apply`'s calls to `teamd`.
     - `src/preference.rs`: `team preference`: `list`, which reads the team home's `preferences.md` with no `teamd` unless `--proposed` or `--json` asks it, and `propose` and `settle` as the API's `preference_*` verbs.
     - `src/project.rs`: `team project`, the registry read and checked.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
@@ -177,6 +178,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/audits.rs`: the queue audits: the newest whose planner reported `done` and which is closed or waits on Daniel, and each open one, with its stage and worktree.
+    - `src/queue/looks.rs`: what the queue says of a project's notes look: its last and open looks and the waiting notes that can be read.
+    - `src/queue/looks/apply.rs`: the steps that apply a look's checked files: each cause's proposal, each note's fate and the approvals, and the notes left.
+    - `src/queue/looks/check.rs`: the check of a look's rows and causes and its counts.
+    - `src/queue/looks/list.rs`: the list a notes look reads: its comment lines, its rows and their shards.
+    - `src/queue/looks/patterns.rs`: the tasks that count towards a pattern's search, and the search that ends one count.
     - `src/queue/rows.rs`: an audit's list and rows: the verdicts, the shards, the check of the rows and its counts.
     - `src/queue/rows/evidence.rs`: the references an evidence text holds, by their form: a task, a hand-off, a PR, a commit, a line of a file, a URL, a UTC time or an item.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
@@ -209,7 +215,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
-    - `src/findings.rs`: `team findings`' verbs, record, triage, list and numbers.
+    - `src/findings.rs`: `team findings`' verbs, record, triage, list, numbers and look.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, due, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.
     - `src/preferences.rs`: `team preference propose` and `settle`, Daniel's message read back, and `preferences.md` written from the ledger after each and at a start on the holder.
@@ -317,6 +323,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `briefs/guide.md`: the builder that makes an edition of the guide: what it may read, the chapters, the page reader's prompt, Fable's share and how the edition is finished.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
   - `briefs/memory-review.md`: the memory review's planner, who re-reads the due memories `team memory due --list` names and writes the changes file `team memory revise` applies.
+  - `briefs/notes-look.md`: the weekly notes look's planner, who reads every note `team findings look <PROJECT> --list` names and writes the causes, a row for each note and the report.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/queue-audit.md`: the weekly queue audit's planner, who reads every item of the queue in full and writes a row with a verdict for each, and the report.
@@ -430,7 +437,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-check.bats`: `team check` and `team guide` through `bin/team` with no team home: this checkout is clean, a citation of no rule, the refusals' exits; the other problems are `team-model/tests/`' and `team-cli/tests/check.rs`'s, the symbol forms `team-cli/src/check/tests.rs`'s.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
   - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, the forms in `bin/team`'s header, and what `roles/assistant.md` and `sops/links.md` say of a link and its frames.
-  - `tests/team-findings-numbers.bats`: `team findings numbers` against the test's own `teamd serve`: its five lines and `--json` object over fixture ledger lines, and its refusals.
+  - `tests/team-findings-look.bats`: `team findings look` and the look's finding in `team queue list` and `team-sweep` against the test's own `teamd serve` and a stub `team-quota`.
+  - `tests/team-findings-numbers.bats`: `team findings numbers` against the test's own `teamd serve`: its five lines, its line for each look and its `--json` object over fixture ledger lines, and its refusals.
   - `tests/team-inbox-teamd.bats`: `bin/lib/inbox-rules` and `team inbox` against the test's own `teamd serve`: `waiting.md`, `--lines`, `--item`, `--json` and `--adopt` of a left `waiting.json`.
   - `tests/team-memory.bats`: `team memory` against the test's own `teamd serve`: collect, approve (the scan, `--rule`, `--replace`, the `checked` stamp), drop, ticket, revise's rule rows, regroup's print, edit and apply, check's exit statuses, and a start finishing a staged filing.
   - `tests/team-merge-screens.bats`: `team-merge`'s second message through the test's own `teamd serve` and door: the before and after pictures of a real merge commit, a rebase and a landing by the queue included, and the line sent when they cannot be made or sent.

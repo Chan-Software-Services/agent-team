@@ -844,8 +844,9 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
             "finding-triaged",
             json!({"writer": "teamd",
                    "required": {"finding": "string", "fate": ["patch", "design", "drop"]},
-                   "optional": {"proposal": "string"},
-                   "field_when": {"proposal": {"fate": ["patch", "design"]}}}),
+                   "optional": {"proposal": "string", "pattern": "string"},
+                   "field_when": {"proposal": {"fate": ["patch", "design"]},
+                                  "pattern": {"fate": ["patch"]}}}),
         ),
         (
             "finding-expired",

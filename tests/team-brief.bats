@@ -463,7 +463,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket guard-review guide memory-review ops planner-feature planner-interview planner-research planner-walk queue-audit rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket guard-review guide memory-review notes-look ops planner-feature planner-interview planner-research planner-walk queue-audit rereview resume resume-crash retro reviewer topic verify"
   real_tasks
   local task template brief
   for task in T12 T14; do

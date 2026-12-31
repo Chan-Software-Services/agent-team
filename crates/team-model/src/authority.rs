@@ -337,6 +337,8 @@ verbs! {
     FindingsTriage "findings_triage" Post "/v1/findings/triage" [CommandLine];
     FindingsList "findings_list" Get "/v1/findings" [CommandLine];
     FindingsNumbers "findings_numbers" Get "/v1/findings/numbers" [CommandLine];
+    FindingsLook "findings_look" Get "/v1/findings/look" [CommandLine];
+    FindingsApply "findings_apply" Post "/v1/findings/apply" [CommandLine];
     MemoryCollect "memory_collect" Post "/v1/memory/collect" [CommandLine];
     MemoryList "memory_list" Get "/v1/memory" [CommandLine];
     MemoryDue "memory_due" Get "/v1/memory/due" [CommandLine];
@@ -389,7 +391,9 @@ impl Verb {
             | Verb::QueueSet
             | Verb::QueueTidy
             | Verb::QueueImport => Some("keeps no queue"),
-            Verb::FindingsRecord | Verb::FindingsTriage => Some("keeps no findings"),
+            Verb::FindingsRecord | Verb::FindingsTriage | Verb::FindingsApply => {
+                Some("keeps no findings")
+            }
             Verb::MemoryCollect
             | Verb::MemoryApprove
             | Verb::MemoryDrop
@@ -421,6 +425,7 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::FindingsNumbers
+            | Verb::FindingsLook
             | Verb::MemoryList
             | Verb::MemoryDue
             | Verb::ConsultRecord

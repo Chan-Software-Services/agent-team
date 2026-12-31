@@ -886,7 +886,7 @@ fn a_held_note_says_who_triages_its_projects_notes() {
 }
 
 #[test]
-fn a_notes_look_projects_held_notes_are_named_unowned_too() {
+fn a_notes_look_projects_held_notes_are_left_to_the_look_and_anothers_are_still_named() {
     let mut ledger = Ledger::new();
     if let Ok(projects) = &mut ledger.outside.projects {
         projects.insert("looked".to_owned(), Triage::Notes);
@@ -895,7 +895,24 @@ fn a_notes_look_projects_held_notes_are_named_unowned_too() {
         "a-looked",
         &json!({"kind": "review-notes", "project": "looked"}),
     );
-    assert_eq!(ledger.found(), ["triage-unowned:review-notes"]);
+    assert_eq!(ledger.found(), Vec::<String>::new());
+
+    ledger.propose("b-designed", &json!({"kind": "review-notes"}));
+    ledger.propose(
+        "c-redesign",
+        &json!({"kind": "redesign", "project": "looked"}),
+    );
+    assert_eq!(
+        ledger.found(),
+        [
+            "triage-unowned:review-notes",
+            "triage-unowned:redesign",
+            "approvals-waiting"
+        ]
+    );
+    let text = ledger.text_of("triage-unowned:review-notes");
+    assert!(text.contains("b-designed"), "{text}");
+    assert!(!text.contains("a-looked"), "{text}");
 }
 
 #[test]
@@ -2148,4 +2165,99 @@ fn a_task_closed_with_a_phase_left_breaks_the_waits_on_it_whatever_its_note_says
             "{note}"
         );
     }
+}
+
+fn waiting(ledger: &Ledger, project: &str) -> (usize, Option<String>) {
+    let look = queue::look(&ledger.replay, project);
+    (
+        look.waiting,
+        look.oldest.map(|review| review.as_str().to_owned()),
+    )
+}
+
+#[test]
+fn a_held_note_waits_for_the_look_once_its_task_has_merged_after_its_review_or_closed() {
+    let of = |notes: usize, oldest: &str| (notes, Some(oldest.to_owned()));
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7", "T8"]);
+    ledger.propose("notes", &json!({"kind": "review-notes"}));
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 1, "notes");
+    recorded(&mut ledger, "T8", "2026-11-03T10:00:00Z", 1, "notes");
+    assert_eq!(waiting(&ledger, "proj"), (0, None));
+
+    ledger.merged("T7", "2026-11-05T09:00:00Z", &Value::Null);
+    assert_eq!(waiting(&ledger, "proj"), (0, None));
+
+    ledger.merged("T7", "2026-11-06T09:00:00Z", &Value::Null);
+    assert_eq!(waiting(&ledger, "proj"), of(1, "2026-11-05T10:00:00Z"));
+
+    ledger.closed("T8", "2026-11-07T09:00:00Z");
+    assert_eq!(waiting(&ledger, "proj"), of(2, "2026-11-03T10:00:00Z"));
+    assert_eq!(waiting(&ledger, "other"), (0, None));
+}
+
+#[test]
+fn a_note_triaged_or_in_an_approved_or_another_projects_proposal_does_not_wait_for_the_look() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7"]);
+    ledger.propose("notes", &json!({"kind": "review-notes"}));
+    ledger.queued("user-notes", &json!({"kind": "review-notes"}));
+    ledger.propose(
+        "elsewhere",
+        &json!({"kind": "review-notes", "project": "other"}),
+    );
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 1, "notes");
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 2, "user-notes");
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 3, "elsewhere");
+    ledger.closed("T7", "2026-11-07T09:00:00Z");
+    assert_eq!(waiting(&ledger, "proj").0, 1);
+    assert_eq!(waiting(&ledger, "other").0, 1);
+
+    ledger.event(
+        "T7",
+        "finding-triaged",
+        "2026-11-11T00:00:00Z",
+        &json!({"finding": "T7/2026-11-05T10:00:00Z/1", "fate": "drop"}),
+    );
+    assert_eq!(waiting(&ledger, "proj"), (0, None));
+}
+
+fn looks(ledger: &Ledger, project: &str) -> Vec<(String, Stage, bool)> {
+    queue::look(&ledger.replay, project)
+        .looks
+        .into_iter()
+        .map(|look| (look.task.to_string(), look.stage, look.done))
+        .collect()
+}
+
+fn look_of(ledger: &mut Ledger, task: &str, project: &str, ts: &str) {
+    ledger.event(
+        task,
+        "opened",
+        ts,
+        &json!({
+            "project": project, "path": "notes-look", "type": "research", "title": "X",
+            "branch": format!("research/{task}-x"), "base": "dev", "base_sha": "0".repeat(40),
+            "worktree": format!("/w/{task}"),
+        }),
+    );
+}
+
+#[test]
+fn a_projects_looks_are_folded_as_the_audits_are_and_apart_from_anothers() {
+    let of = |task: &str, stage: Stage, done: bool| (task.to_owned(), stage, done);
+    let mut ledger = Ledger::new();
+    audit(&mut ledger, "T1", "2026-01-01T00:00:00Z");
+    look_of(&mut ledger, "T2", "proj", "2026-01-02T00:00:00Z");
+    planner_done(&mut ledger, "T2");
+    ledger.closed("T2", "2026-01-03T00:00:00Z");
+    look_of(&mut ledger, "T3", "other", "2026-01-09T00:00:00Z");
+    planner_done(&mut ledger, "T3");
+    ledger.closed("T3", "2026-01-10T00:00:00Z");
+    look_of(&mut ledger, "T4", "proj", "2026-01-16T00:00:00Z");
+    ledger.closed("T4", "2026-01-17T00:00:00Z");
+
+    assert_eq!(looks(&ledger, "proj"), [of("T2", Stage::Closed, true)]);
+    assert_eq!(looks(&ledger, "other"), [of("T3", Stage::Closed, true)]);
+    assert_eq!(audits(&ledger), [of("T1", Stage::Open, false)]);
 }

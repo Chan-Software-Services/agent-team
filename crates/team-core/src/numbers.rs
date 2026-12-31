@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use team_model::event::FindingFate;
+use team_model::event::{FindingFate, ProposalKind};
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
 
 use crate::findings::Listed;
+use crate::queue::on_look_path;
 use crate::replay::Replay;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,16 @@ pub struct Numbers {
     pub own_left: usize,
     pub merged: usize,
     pub reviews: usize,
+    pub looks: Vec<LookNumbers>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookNumbers {
+    pub task: TaskId,
+    pub opened: Ts,
+    pub causes: usize,
+    pub tasks: usize,
+    pub left: usize,
 }
 
 type Held<'a> = BTreeMap<&'a TaskId, BTreeMap<&'a FindingId, &'a Listed>>;
@@ -104,6 +115,13 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
         .filter(|note| held.contains_key(&note.task) && opened.contains(&note.task))
         .count();
 
+    let mut looks: Vec<LookNumbers> = opened
+        .iter()
+        .filter(|task| on_look_path(replay, task))
+        .filter_map(|task| Some(look(replay, &notes, task, openings.get(task)?.1, until)))
+        .collect();
+    looks.sort_by(|one, other| (&one.opened, &one.task).cmp(&(&other.opened, &other.task)));
+
     Numbers {
         opened: opened.len(),
         fixing: fixes,
@@ -122,6 +140,33 @@ pub fn numbers(replay: &Replay, project: &str, since: &Ts, until: &Ts) -> Number
         own_left,
         merged,
         reviews,
+        looks,
+    }
+}
+
+fn look(replay: &Replay, notes: &[Listed], task: &TaskId, opened: &Ts, until: &Ts) -> LookNumbers {
+    let proposals = replay.queue.proposals().proposals();
+    let causes: Vec<&ProposalId> = proposals
+        .iter()
+        .filter(|proposal| proposal.kind == ProposalKind::Work)
+        .map(|proposal| &proposal.id)
+        .filter(|id| replay.queue.from(id).contains(task))
+        .filter(|id| replay.queue.proposed_at(id).is_some_and(|at| at <= until))
+        .collect();
+    let tasks: HashSet<&TaskId> = causes
+        .iter()
+        .filter(|id| replay.queue.opened_at(id).is_some_and(|at| at <= until))
+        .filter_map(|id| replay.queue.opened_by(id))
+        .collect();
+    LookNumbers {
+        task: task.clone(),
+        opened: opened.clone(),
+        causes: causes.len(),
+        tasks: tasks.len(),
+        left: notes
+            .iter()
+            .filter(|note| tasks.contains(&note.task))
+            .count(),
     }
 }
 

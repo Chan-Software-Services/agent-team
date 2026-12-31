@@ -297,6 +297,17 @@ A memory file, `topic-<name>.md`, that lists the memories of one area, one line 
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
 
+**Notes look**:
+The weekly task that reads a project's held review notes, sorts them by cause, drops those not worth fixing within Daniel's limits, and ends in one proposal for each cause.
+It runs for a project that sets `notes_look`.
+
+**Cause**:
+What several notes of a notes look share, which one proposal fixes.
+
+**Pattern**:
+A kind of code problem that notes of several tasks show, named by a slug.
+One seen in the notes of three tasks within 28 days starts a search of the whole code.
+
 **Memory review**:
 The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.
 _Avoid_: notes review

@@ -14,6 +14,7 @@ mod inbox;
 mod lease;
 mod memory;
 mod models;
+mod notes_look;
 mod notice;
 mod owe;
 mod post;
@@ -397,7 +398,7 @@ enum Group {
     Queue(queue::Command),
     #[command(
         subcommand,
-        about = "Record, triage, list and count the findings reviews left as notes"
+        about = "Record, triage, list and count the findings reviews left as notes, and say when a look at them is due"
     )]
     Findings(findings::Command),
     #[command(
@@ -1487,8 +1488,8 @@ fn run(
         }
         Group::Findings(command) => {
             let platform = platform(os)?;
-            let text = findings::run(platform.as_ref(), command)?;
-            write_out(out, &text)
+            let (text, code) = findings::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Consult(command) => {
             let platform = platform(os)?;
@@ -1771,6 +1772,7 @@ mod tests {
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
                 &["team", "findings", "numbers"],
+                &["team", "findings", "look"],
                 &["team", "consult"],
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
@@ -2446,6 +2448,10 @@ mod tests {
             "team findings triage T680/2026-12-10T09:30:00Z/3",
             "team findings triage T680/2026-12-10T09:30:00Z/3 patch",
             "team findings triage T680/2026-12-10T09:30:00Z/3 drop a-slug",
+            "team findings look proj --apply dir",
+            "team findings look proj --task T1",
+            "team findings look proj --apply dir --check dir --task T1",
+            "team findings look proj --apply dir --list --task T1",
             "team consult list --task 7",
             "team consult list --json --mine yes",
             "team consult show",
