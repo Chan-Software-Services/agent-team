@@ -1316,7 +1316,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own refusal of a launch (cause room, or limit for one refused for the week, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
+            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own refusal of a launch (cause room, or limit for one refused for the week, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact; work_left: on a worker's answer to its STOW (cause stow), false when nothing of its work was left; absent, or on a line below version 7, the worker had work left",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
@@ -1337,12 +1337,18 @@ const KINDS: &[KindSpec] = &[
             ("session", FieldType::String),
             ("brief", FieldType::String),
             ("since", FieldType::String),
+            ("work_left", FieldType::Boolean),
             REPORT_ID_FIELD,
             REPORT_KIND_FIELD,
             REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_WRITERS,
-        field_when: &[],
+        field_writers: &[
+            ("work_left", "teamd"),
+            (REPORT_ID_FIELD.0, "teamd"),
+            (REPORT_KIND_FIELD.0, "teamd"),
+            (REPORT_SESSION_FIELD.0, "teamd"),
+        ],
+        field_when: &[("work_left", &[("cause", &["stow"])])],
         one_of: &[],
     },
     KindSpec {
@@ -1925,7 +1931,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a stow of the task under way on machine, logged by team-stow --begin before the coordinator sends its workers STOW (the level and handoff skills), or by a team-stow run that finds none standing, after its branches check and before it stops any session, neither logging one for a task stowed from that machine already with no unfinished work since (a builder a review brought back is some), for which a run logs one only before a stowed with changed worktrees: cause level or handoff, as the run's; roles the task's unfinished work then (ledger.jq's unfinished_roles), then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since (bin/lib/stow.sh's STOW_ROLES), which a stow-failed keeps for the resume; it stands until the task's stowed or stow-failed, or a launch, and team-sweep names one standing 30 minutes",
+            "a stow of the task under way on machine, logged by team-stow --begin before the coordinator sends its workers STOW (the level and handoff skills), or by a team-stow run that finds none standing, after its branches check and before it stops any session, neither logging one for a task stowed from that machine already with no unfinished work since (a builder a review brought back is some, and so is a worker that answered its STOW with work left after its launch ended), for which a run logs one only before a stowed with changed worktrees: cause level or handoff, as the run's; roles the task's unfinished work then, a worker that answered its STOW with work left after its launch ended included (ledger.jq's unfinished_roles), then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since (bin/lib/stow.sh's STOW_ROLES), which a stow-failed keeps for the resume; it stands until the task's stowed or stow-failed, or a launch, and team-sweep names one standing 30 minutes",
         ),
         required: &[
             ("machine", FieldType::String),
@@ -1944,7 +1950,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "one per task team-stow stows, every open task at a handoff (team-handoff runs team-stow --all --cause handoff), which wrote it itself before 2026-11-02: worktrees as {project, branch, head}, with uncommitted: true for one whose changes the checkpoint kept as wip/<project>/T<n> on the team home's origin, and ticket, the two-digit number of a ticket worktree's ticket; roles the task's unfinished work, each role launched since its last stowed that nothing ended and the builder a standing round brought back after its launch ended, with no stowed since (ledger.jq's unfinished_roles), then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since (bin/lib/stow.sh's STOW_ROLES), which the other machine or the resume relaunches; sessions the roles whose sessions the stow stopped, for the record (before 2026-10-25, roles held those); cause level for a stow to free the machine for the team's resource level, handoff (or absent, as in every line before team-stow) for a handoff",
+            "one per task team-stow stows, every open task at a handoff (team-handoff runs team-stow --all --cause handoff), which wrote it itself before 2026-11-02: worktrees as {project, branch, head}, with uncommitted: true for one whose changes the checkpoint kept as wip/<project>/T<n> on the team home's origin, and ticket, the two-digit number of a ticket worktree's ticket; roles the task's unfinished work, each role launched since its last stowed that nothing ended, the builder a standing round brought back after its launch ended and a worker that answered its STOW with work left after its launch ended, with no stowed since (ledger.jq's unfinished_roles), then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since (bin/lib/stow.sh's STOW_ROLES), which the other machine or the resume relaunches; sessions the roles whose sessions the stow stopped, for the record (before 2026-10-25, roles held those); cause level for a stow to free the machine for the team's resource level, handoff (or absent, as in every line before team-stow) for a handoff",
         ),
         required: &[
             ("machine", FieldType::String),

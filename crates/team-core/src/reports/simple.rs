@@ -59,11 +59,16 @@ pub fn need_toolkit(sender: &Sender, need: &NeedToolkit) -> Events {
 pub fn paused(sender: &Sender, paused: &Paused) -> Events {
     let mut check = Check::new("paused");
     let why = check.line("why", &paused.why);
+    let cause = paused_cause(why);
+    if paused.work_left.is_some() && cause != PausedCause::Stow {
+        check.refuse("the paused report's work_left is taken only with a why of stowed".to_owned());
+    }
     check.done()?;
     let mut parked = event::Paused::new(why.to_owned());
-    parked.cause = Some(paused_cause(why));
+    parked.cause = Some(cause);
     parked.role = Some(sender.role.word().to_owned());
     parked.session = Some(sender.session.clone());
+    parked.work_left = paused.work_left;
     Ok(vec![parked.into()])
 }
 

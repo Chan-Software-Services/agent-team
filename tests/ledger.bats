@@ -980,6 +980,10 @@ EVENTS
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1236"}'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent")" '["builder"]'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$pr")" '[]'
+  # A pr that team-next logs after a review's pass is no report of the builder's.
+  local marked=${pr/\}/, \"on_pass\": true\}}
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$marked")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$marked")" '["builder"]'
   # A merge of the base is a round too, and the done that ends it leaves the builder to the next.
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge")" '["builder"]'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged")" '[]'
@@ -1000,6 +1004,9 @@ EVENTS
     <<<"$delivered"$'\n'"$sent"$'\n''{"event": "launch", "role": "builder", "session": "b2"}'$'\n'"$sent")" '[["builder","b2"]]'
 }
 
+# The unfinished roles of a task whose events are the arguments.
+roles_after() { printf '%s\n' "$@" | unfinished_roles; }
+
 @test "a round is over, its builder no longer unfinished, once a merge leaves no open PR or a planner is launched to redesign" {
   local launch='{"event": "launch", "role": "builder", "session": "b1"}'
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
@@ -1008,7 +1015,6 @@ EVENTS
   local merged='{"event": "merged", "url": "https://github.com/o/r/pull/3"}'
   local merged_other='{"event": "merged", "url": "https://github.com/o/s/pull/4"}'
   local planner='{"event": "launch", "role": "planner", "session": "p1"}'
-  roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   assert_equal "$(roles_after "$launch" "$pr" "$sent" "$merged")" '[]'
   assert_equal "$(roles_after "$launch" "$pr" "$sent" "${merged%\}}, \"phases_left\": [2]}")" '[]'
   # Another repository's PR still open keeps the round, until it merges too.
@@ -1022,6 +1028,139 @@ EVENTS
   assert_equal "$(roles_after "$launch" "$pr" "$sent" '{"event": "plan-approval-withdrawn"}' "$planner")" '["planner"]'
   assert_equal "$(roles_after "$launch" "$planner")" '["builder","planner"]'
   assert_equal "$(roles_after "$launch" "$pr" "$sent" "$planner" "$sent")" '["planner","builder"]'
+}
+
+@test "a worker whose launch ended is unfinished again once it answers its STOW, once, until an event ends it" {
+  local builder='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
+  local role
+  for role in planner reviewer; do
+    local launch="{\"event\": \"launch\", \"role\": \"$role\", \"session\": \"w1\"}"
+    local done="{\"event\": \"done\", \"role\": \"$role\", \"session\": \"w1\"}"
+    local answered="{\"event\": \"paused\", \"cause\": \"stow\", \"role\": \"$role\", \"session\": \"w1\"}"
+    assert_equal "$(roles_after "$launch" "$done" "$answered" "$answered")" "[\"$role\"]"
+    assert_equal "$(roles_after "$launch" "$done" "$answered" "$done")" '[]'
+  done
+  assert_equal "$(roles_after "$builder" "$pr" "$answer" "$answer")" '["builder"]'
+  # The answer of a launch still running changes nothing.
+  assert_equal "$(roles_after "$builder" "$answer")" '["builder"]'
+  # Nor does a pr that team-next logs after a review's pass.
+  assert_equal "$(roles_after "$builder" "$pr" "$answer" "${pr/\}/, \"on_pass\": true\}}")" '["builder"]'
+  # What ends a round ends it: the builder's next report, the last open PR's merge, a redesign.
+  local end
+  for end in "$pr" '{"event": "done", "role": "builder", "session": "b1"}' \
+    '{"event": "ticket-done", "ticket": "01", "commits": []}' \
+    '{"event": "merged", "url": "https://github.com/o/r/pull/3"}'; do
+    assert_equal "$end $(roles_after "$builder" "$pr" "$answer" "$end")" "$end []"
+  done
+  assert_equal "$(roles_after "$builder" "$pr" "$answer" '{"event": "launch", "role": "planner", "session": "p1"}')" '["planner"]'
+  # An ops session's answer, one with no role and a builder's where none was launched add nobody.
+  assert_equal "$(roles_after "$builder" "$pr" "${answer/builder/ops}")" '[]'
+  assert_equal "$(roles_after "$builder" "$pr" "${answer/\"role\": \"builder\", /}")" '[]'
+  assert_equal "$(roles_after "$answer")" '[]'
+  # An answer whose session is no name has no ticket, and fails nothing.
+  assert_equal "$(roles_after "$builder" "$pr" "${answer/\"b1\"/7}")" '["builder"]'
+}
+
+@test "of two ticket builders whose tickets are done, only the one that answers its STOW is unfinished, until its own ticket-done" {
+  local both='{"event": "launch", "role": "builder", "session": "b3", "worktree": "/w/1--03", "ticket": "03"}
+{"event": "launch", "role": "builder", "session": "b4", "worktree": "/w/1--04", "ticket": "04"}
+{"event": "ticket-done", "ticket": "03", "commits": ["abc1234"]}
+{"event": "ticket-done", "ticket": "04", "commits": ["abc1235"]}
+{"event": "paused", "cause": "stow", "role": "builder", "session": "b3", "reason": "stow: half done"}'
+  assert_equal "$(unfinished_roles <<<"$both")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "04", "commits": ["abc1236"]}')" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "03", "commits": ["abc1236"]}')" '[]'
+}
+
+@test "an answer to a STOW whose work_left is false ends its worker's launch or earlier answer, until findings or work left" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  local role
+  for role in builder planner reviewer; do
+    # A launch put it there, then an answer with work left.
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${nothing/builder/$role}")" "$role []"
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${nothing/builder/$role}" "${answer/builder/$role}")" "$role [\"$role\"]"
+    assert_equal "$role $(roles_after "${launch/builder/$role}" "${answer/builder/$role}" "${nothing/builder/$role}")" "$role []"
+  done
+  # Findings sent back after the answer bring the builder back.
+  assert_equal "$(roles_after "$launch" "$pr" "$answer" "$nothing" "$sent")" '["builder"]'
+  assert_equal "$(roles_after "$launch" "$nothing" "$sent")" '["builder"]'
+  # An answer whose work_left is true reads as one without it, and another cause's says nothing.
+  assert_equal "$(roles_after "$launch" "$pr" "${nothing/false/true}")" '["builder"]'
+  assert_equal "$(roles_after "$launch" "${nothing/stow/limit}")" '["builder"]'
+}
+
+@test "a round handed to the builder stays its unfinished work when its answer to a STOW says nothing is left, until the round is over" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
+  local base='{"event": "resumed", "brief": "brief-merge"}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stow: half done"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  local round end
+  for round in "$sent" "$base"; do
+    # The round finds its builder ended, still in its launch, or answered with work left.
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "$nothing" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$round" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$pr" "$answer" "$round" "$nothing")" "$round [\"builder\"]"
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "$answer" "$nothing")" "$round [\"builder\"]"
+    # A pr that team-next logs after a review's pass leaves the round handed to the builder.
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "${pr/\}/, \"on_pass\": true\}}" "$nothing")" "$round [\"builder\"]"
+    # Once a report, a launch, a merge or a redesign ended the round, the answer ends what is left.
+    for end in "$pr" "$launch" '{"event": "merged", "url": "https://github.com/o/r/pull/3"}' \
+      '{"event": "launch", "role": "planner", "session": "p1"}'; do
+      assert_equal "$round $end $(roles_after "$launch" "$pr" "$round" "$end" "$answer" "$nothing" | jq -c '. - ["planner"]')" "$round $end []"
+      assert_equal "$round $end $(roles_after "$pr" "$launch" "$round" "$end" "$nothing" | jq -c '. - ["planner"]')" "$round $end []"
+    done
+  done
+}
+
+# The roles of a task's stow after its events, one JSON object each, and whether it waits to
+# resume: stow_after <event>...
+stow_after() {
+  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+    map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | lifecycle_fold | [.stow.roles, lifecycle_stowed_awaiting_resume]'
+}
+
+@test "an answer to a STOW whose work_left is false ends no launch of another session" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local stowing='{"event": "stowing", "machine": "m", "cause": "handoff", "roles": ["builder"]}'
+  local nothing='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stowed", "work_left": false}'
+  local -a pair=("$launch" "$pr" "${launch/b1/b2}" "$stowing" "$nothing")
+  assert_equal "$(roles_after "${pair[@]}")" '["builder"]'
+  assert_equal "$(stow_after "${pair[@]}")" '[["builder"],false]'
+  assert_equal "$(roles_after "${pair[@]}" "${nothing/b1/b2}")" '[]'
+  assert_equal "$(stow_after "${pair[@]}" "${nothing/b1/b2}")" '[[],false]'
+}
+
+@test "an answer with work left after a stowed that named nobody has the task wait to resume its role, until a launch" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local stowed='{"event": "stowed", "machine": "m", "worktrees": [], "roles": []}'
+  local named='{"event": "stowed", "machine": "m", "worktrees": [], "roles": ["builder"]}'
+  local answer='{"event": "paused", "cause": "stow", "role": "builder", "session": "b1", "reason": "stowed"}'
+  local nothing=${answer/\}/, \"work_left\": false\}}
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed")" '[[],false]'
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$answer" "$answer")" '[["builder"],true]'
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$answer" "$launch")" '[null,false]'
+  # One that says nothing is left changes nothing in a stowed.
+  assert_equal "$(stow_after "$launch" "$pr" "$stowed" "$nothing")" '[[],false]'
+  assert_equal "$(stow_after "$launch" "$named" "$nothing")" '[["builder"],true]'
+}
+
+@test "of two ticket builders, one that answers its STOW with nothing left leaves the role to the other" {
+  local both='{"event": "launch", "role": "builder", "session": "b3", "worktree": "/w/1--03", "ticket": "03"}
+{"event": "launch", "role": "builder", "session": "b4", "worktree": "/w/1--04", "ticket": "04"}
+{"event": "paused", "cause": "stow", "role": "builder", "session": "b3", "reason": "stow: nothing left", "work_left": false}'
+  assert_equal "$(unfinished_roles <<<"$both")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "ticket-done", "ticket": "04", "commits": ["abc1236"]}')" '[]'
+  assert_equal "$(unfinished_roles <<<"$both"$'\n''{"event": "paused", "cause": "stow", "role": "builder", "session": "b4", "work_left": false}')" '[]'
 }
 
 # The library's handed_on_launches over a task's events, given one JSON event per line, each as

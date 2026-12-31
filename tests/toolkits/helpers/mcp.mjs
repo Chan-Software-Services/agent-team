@@ -39,11 +39,19 @@ const tempRoot = mkdtempSync(join(tmpdir(), "toolkit-test-"));
 const removeTempRoot = () => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 });
 process.on("exit", removeTempRoot);
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
-  process.once(signal, () => {
+  // Not once(), which drops the handler before it runs, so a second signal would end node mid-removal.
+  const end = () => {
     removeTempRoot();
+    process.off(signal, end);
     process.kill(process.pid, signal);
-  });
+  };
+  process.on(signal, end);
 }
+// A stopped runner may go first, and node:test ends a file that cannot report to it with no exit event.
+process.stdout.on("error", (error) => {
+  removeTempRoot();
+  throw error;
+});
 export const tempDir = (prefix) => mkdtempSync(join(tempRoot, `${prefix}-`));
 const emptySystemRoot = tempDir("system");
 

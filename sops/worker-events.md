@@ -33,6 +33,11 @@ For the planner and the reviewer, who have nothing to commit:
 
 - On `T<n> STOW`, write `.scratch/task/handoff.md` (done, next, anything odd) and report `paused` with `why` `stowed`.
 
+For the builder, the planner and the reviewer, in that same report:
+
+- Add `work_left` `false` when nothing of yours is left: every report your brief asks for is made, by you or a session before you, and no message since asks you for more; waiting for a review, the checks or a merge is nothing left, and waiting for the answer to a question of yours is work left.
+- Leave it out in every other case, and when in doubt: a worker that leaves it out is brought back, and one that wrongly says `false` is forgotten.
+
 For the topic:
 
 - On `T<n> STOW`, write `.scratch/task/handoff.md` (where the conversation stands, the last message id you read, what you were about to post) and reply `T<n> PAUSED stowed`.

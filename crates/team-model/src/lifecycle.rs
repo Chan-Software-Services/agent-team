@@ -901,12 +901,33 @@ impl Table {
                 }
             }
         }
+        let nothing_left = nothing_left(event).map(|role| {
+            (
+                role,
+                state
+                    .session_ticket(get(event, "session"))
+                    .map_or(Value::Null, Value::from),
+                or_null(get(event, "session")),
+            )
+        });
         let (ended, running) = std::mem::take(&mut state.running)
             .into_iter()
-            .partition(|launch| ends_launch(event, launch));
+            .partition(|launch| {
+                ends_launch(event, launch)
+                    || nothing_left
+                        .as_ref()
+                        .is_some_and(|(role, ticket, session)| {
+                            !launch.handed
+                                && launch.is_worker(role, ticket)
+                                && same(&launch.session, session)
+                        })
+            });
         state.running = running;
         if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
             state.ended_builder = Some(builder.ended());
+        }
+        if let Some(role) = stow_answer(event) {
+            state.stow_role(role, nothing_left.is_none());
         }
     }
 
@@ -966,6 +987,7 @@ impl Table {
                 builds: launch_ticket(get(event, "ticket"), get(event, "brief")),
                 stowed: false,
                 round: false,
+                handed: false,
             };
             if launch.own_builder() {
                 state.ended_builder = None;
@@ -1100,6 +1122,9 @@ impl Table {
             passed: false,
             origin: ParkOrigin::Event { builds },
         });
+        if let Some(role) = stow_answer(event).filter(|_| nothing_left(event).is_none()) {
+            state.answered_stow(role, &or_null(get(event, "session")));
+        }
     }
 
     fn rules(&self, park: &Park) -> Option<&CauseRow> {
@@ -1564,6 +1589,7 @@ pub struct Running {
     pub builds: Option<String>,
     pub stowed: bool,
     pub round: bool,
+    pub handed: bool,
 }
 
 impl Running {
@@ -1571,12 +1597,17 @@ impl Running {
         Running {
             stowed: false,
             round: false,
+            handed: false,
             ..self
         }
     }
 
     fn own_builder(&self) -> bool {
         is(&self.role, "builder") && self.ticket.is_null()
+    }
+
+    fn is_worker(&self, role: &str, ticket: &Value) -> bool {
+        is(&self.role, role) && same(&self.ticket, ticket)
     }
 }
 
@@ -1690,7 +1721,7 @@ impl LifecycleState {
         }
     }
 
-    fn round(&mut self) {
+    fn builder_returns(&mut self) {
         self.running
             .extend(self.ended_builder.take().map(|builder| Running {
                 round: true,
@@ -1698,15 +1729,86 @@ impl LifecycleState {
             }));
     }
 
+    fn round(&mut self) {
+        self.builder_returns();
+        for launch in &mut self.running {
+            if launch.own_builder() {
+                launch.handed = true;
+            }
+        }
+    }
+
     fn round_over(&mut self) {
         let (returned, running): (Vec<Running>, Vec<Running>) = std::mem::take(&mut self.running)
             .into_iter()
             .partition(|launch| launch.round);
         self.running = running;
+        for launch in &mut self.running {
+            launch.handed = false;
+        }
         if let Some(builder) = Vec::into_iter(returned).next() {
             self.ended_builder = Some(builder.ended());
         }
     }
+
+    fn session_ticket(&self, session: &Value) -> Option<String> {
+        match session {
+            Value::String(session) => self.tickets.get(session).cloned(),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => None,
+        }
+    }
+
+    fn answered_stow(&mut self, role: &str, session: &Value) {
+        let ticket = self.session_ticket(session);
+        let worker = Running {
+            role: Value::from(role),
+            ticket: ticket.clone().map_or(Value::Null, Value::from),
+            session: session.clone(),
+            builds: ticket,
+            stowed: false,
+            round: false,
+            handed: false,
+        };
+        let runs = self
+            .running
+            .iter()
+            .any(|launch| launch.is_worker(role, &worker.ticket));
+        if runs {
+            return;
+        }
+        if worker.own_builder() {
+            self.builder_returns();
+        } else {
+            self.running.push(worker);
+        }
+    }
+
+    fn stow_role(&mut self, role: &str, left: bool) {
+        let runs = self.running.iter().any(|launch| is(&launch.role, role));
+        let Some(Stow {
+            state,
+            roles: Value::Array(roles),
+            ..
+        }) = &mut self.stow
+        else {
+            return;
+        };
+        let (adds, drops) = match state {
+            StowState::Stowing => (runs, !runs),
+            StowState::Stowed => (runs && left, false),
+            StowState::Failed => (false, false),
+        };
+        if drops {
+            roles.retain(|named| !is(named, role));
+        } else if adds && !roles.iter().any(|named| is(named, role)) {
+            roles.push(Value::from(role));
+        }
+    }
+
     fn waits_in_planning(&self) -> bool {
         self.phase == Phase::Planning
             && self.approval != Some(Approval::Approved)
@@ -1930,6 +2032,24 @@ pub fn park_cause(event: &Value) -> ParkCause {
     }
 }
 
+fn stow_answer(event: &Value) -> Option<&str> {
+    match get(event, "role") {
+        Value::String(role)
+            if role != "ops"
+                && is(get(event, "event"), Paused::KIND)
+                && park_cause(event).is(Cause::Stow) =>
+        {
+            Some(role)
+        }
+        Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_) => None,
+    }
+}
+
 fn park_role(event: &Value, cause: &ParkCause) -> Value {
     let role = get(event, "role");
     if truthy(role) {
@@ -1981,6 +2101,10 @@ pub fn launch_ticket(ticket: &Value, brief: &Value) -> Option<String> {
             brief_ticket(brief)
         }
     }
+}
+
+fn nothing_left(event: &Value) -> Option<&str> {
+    stow_answer(event).filter(|_| get(event, "work_left") == &Value::Bool(false))
 }
 
 fn ends_launch(event: &Value, launch: &Running) -> bool {

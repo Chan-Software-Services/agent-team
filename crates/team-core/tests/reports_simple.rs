@@ -154,6 +154,31 @@ fn a_paused_takes_its_cause_from_its_first_word() {
 }
 
 #[test]
+fn a_stowed_paused_carries_the_work_left_it_was_given_and_no_other_does() {
+    for left in [false, true] {
+        assert_eq!(
+            logged(
+                &builder(),
+                "paused",
+                json!({"why": "stowed, nothing left", "work_left": left})
+            ),
+            [
+                json!({"task": "T7", "event": "paused", "reason": "stowed, nothing left", "cause": "stow", "role": "builder", "session": "5eb003da", "work_left": left})
+            ]
+        );
+    }
+    for why in ["waiting on CI", "held", "offline"] {
+        for left in [false, true] {
+            assert_eq!(
+                refused(&builder(), "paused", json!({"why": why, "work_left": left})),
+                ["the paused report's work_left is taken only with a why of stowed"],
+                "{why}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_failed_logs_its_reason_alone() {
     let events = logged(&builder(), "failed", json!({"why": "the base is gone"}));
     assert_eq!(

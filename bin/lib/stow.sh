@@ -2,10 +2,11 @@
 #
 #   source "$TEAM_LIB/stow.sh"
 #
-# The caller sets machine (machine_name), err (a file each sibling's stderr goes to), NET_ERR and
-# NET_TIMEOUT (origin_git's), and defines team <script> <arguments...> (a sibling of this
-# checkout run with TEAM_HOME) and first_error (the first line of $err without its "<script>: "
-# prefix). It provides:
+# team-resume sources it for STOW_ROLES alone, the rule for a stow's roles, and calls none of the
+# functions. For them, the caller sets machine (machine_name), err (a file each sibling's stderr
+# goes to), NET_ERR and NET_TIMEOUT (origin_git's), and defines team <script> <arguments...> (a
+# sibling of this checkout run with TEAM_HOME) and first_error (the first line of $err without its
+# "<script>: " prefix). It provides:
 #   stow_open [T<n>...]          STOW_OPEN, one {task, worktrees: [{project, branch, worktree,
 #                                ticket}]} per open task in task number order: the named ones, or
 #                                all; ticket is a ticket worktree's NN, else null.
@@ -32,10 +33,11 @@
 #   stow_step_failed <task> <step> <reason> [<project>]
 #                                logs the task's stow-step-failed.
 #   stow_said <file>             the last lines a step said on stderr, the <reason> of it.
-# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, then,
-# while no launch but an ops one has followed its latest stowed, each role of that stowed that
-# nothing has ended since. So a stow of a task that is stowed already, from this machine or another,
-# with no such launch since, keeps the names of the workers that wait.
+# A stowing's and a stowed's roles are one rule's (STOW_ROLES): the task's unfinished work, a worker
+# that answered its STOW with work left after its launch ended included, then, while no launch but
+# an ops one has followed its latest stowed, each role of that stowed that nothing has ended since.
+# So a stow of a task that is stowed already, from this machine or another, with no such launch
+# since, keeps the names of the workers that wait.
 # A failure of one task is kept as STOW_REFUSED[<task>]=<reason>, a refusal of that task alone.
 # STOW_STOWING[<task>]=<since> holds each stowing standing that the run must end: stow_begin sets
 # it, and stow_record and stow_fail unset it once they log the stowed or the stow-failed.
@@ -407,8 +409,9 @@ stow_stowing() {
 }
 
 # Whether <task> is stowed from this machine already: it has no unfinished work (unfinished_roles),
-# which a round handed to its builder since the stow gives it with no launch, and its latest machine
-# event is a stowed of this machine, with the worktrees <worktrees> when they are given:
+# which a round handed to its builder since the stow, or an answer to STOW with work left from a
+# worker whose launch had ended, gives it with no launch, and its latest machine event is a stowed
+# of this machine, with the worktrees <worktrees> when they are given:
 # stowed_here <task> [<worktrees>]
 stowed_here() {
   task_events "$1" | ledger_jq 'unfinished_roles == []

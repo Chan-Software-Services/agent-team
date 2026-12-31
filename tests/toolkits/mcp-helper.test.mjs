@@ -4,7 +4,7 @@
 // KILL a directory whose name the janitor's list holds (bin/lib/tmp-leftovers).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -69,3 +69,45 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     assert.deepEqual(await left(tmp), []);
   });
 }
+
+// node --test stopped by TERM sends its file processes a TERM of its own beside the group's.
+test("a second SIGTERM while the directory is being removed leaves none of it", async (t) => {
+  const { tmp, ready, run } = fixtureRun(t, "stopped");
+  await held(ready);
+  const root = join(tmp, roots(tmp)[0]);
+  for (let file = 0; file < 5000; file += 1) writeFileSync(join(root, `file-${file}`), "");
+  const files = () => {
+    try {
+      return readdirSync(root).length;
+    } catch {
+      return 0;
+    }
+  };
+  const full = files();
+  process.kill(-run.pid, "SIGTERM");
+  for (const deadline = Date.now() + 30_000; files() === full && Date.now() < deadline;);
+  try {
+    process.kill(-run.pid, "SIGTERM");
+  } catch (error) {
+    // The whole group has ended already.
+    if (error.code !== "ESRCH") throw error;
+  }
+  assert.deepEqual(await left(tmp), []);
+});
+
+// A stopped node --test can end before its file processes see the signal, so a file's next report fails.
+test("a file whose runner has gone leaves no test directory", async (t) => {
+  const tmp = tempDir("temp-root");
+  const ready = join(tempDir("temp-root-ready"), "ready");
+  const run = owned(t, spawn(process.execPath, [join(repoRoot, "tests", "toolkits", "fixtures", "temp-root.mjs")], {
+    env: { ...process.env, NODE_TEST_CONTEXT: "child-v8", TMPDIR: tmp, TEMP_ROOT_ENDS: "stopped", TEMP_ROOT_READY: ready },
+    stdio: ["ignore", "pipe", "ignore"],
+    detached: true,
+  }));
+  const closed = new Promise((resolve) => run.on("close", resolve));
+  run.stdout.destroy();
+  const ended = await Promise.race([closed.then(() => true), sleep(60_000, false, { ref: false })]);
+  assert.ok(ended, "the file still runs with nothing reading its report");
+  assert.ok(existsSync(ready), "the fixture never held its directory");
+  assert.deepEqual(roots(tmp), []);
+});

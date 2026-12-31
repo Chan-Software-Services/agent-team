@@ -98,6 +98,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
+    as_before_work_left(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
     as_before_replaces(&mut generated, &origin);
     as_before_on_pass(&mut generated);
@@ -559,12 +560,15 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
 }
 
 fn as_before_rounds(generated: &mut Value, origin: &Value) {
+    let answered = "a worker that answered its STOW with work left after its launch ended";
     let waiting = "then, while no launch but an ops one has followed its latest stowed, each role of that stowed that nothing has ended since";
     for (kind, now) in [
         (
             "stowed",
-            "and the builder a standing round brought back after its launch ended",
+            "the builder a standing round brought back after its launch ended",
         ),
+        ("stowed", answered),
+        ("stowing", answered),
         ("stowed", waiting),
         ("stowing", waiting),
     ] {
@@ -576,6 +580,33 @@ fn as_before_rounds(generated: &mut Value, origin: &Value) {
     }
     for kind in ["stowed", "stowing"] {
         generated["kinds"][kind]["about"] = origin["kinds"][kind]["about"].clone();
+    }
+}
+
+fn as_before_work_left(generated: &mut Value, origin: &Value) {
+    let paused = &mut generated["kinds"]["paused"];
+    let now = "work_left: on a worker's answer to its STOW (cause stow), false when nothing of its work was left; absent, or on a line below version 7, the worker had work left";
+    assert!(
+        paused["about"]
+            .as_str()
+            .is_some_and(|text| text.contains(now)),
+        "{}",
+        paused["about"]
+    );
+    paused["about"] = origin["kinds"]["paused"]["about"].clone();
+    for table in ["optional", "field_writers", "field_when"] {
+        let Some(Value::Object(fields)) = paused.get_mut(table) else {
+            unreachable!("paused has {table}");
+        };
+        assert!(
+            fields.shift_remove("work_left").is_some(),
+            "paused's {table} names work_left"
+        );
+        if fields.is_empty()
+            && let Some(object) = paused.as_object_mut()
+        {
+            object.shift_remove(table);
+        }
     }
 }
 
@@ -1588,6 +1619,31 @@ fn one_of_more_than_two_takes_only_one() {
     assert_eq!(
         THREE_WAY.kind_problems(&line, false),
         ["an estimate needs hours or days or weeks"]
+    );
+}
+
+#[test]
+fn only_teamd_writes_work_left_and_only_on_a_pause_with_cause_stow() {
+    let paused = |cause: &str, left: Value| json!({"ts": "2026-12-29T01:00:00Z", "task": "T1", "event": "paused", "reason": "stowed", "cause": cause, "role": "builder", "session": "a1a1a1a1", "work_left": left});
+    for left in [true, false] {
+        assert_eq!(
+            CONTRACT.append_problems(&paused("stow", json!(left)), "teamd"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            CONTRACT.append_problems(&paused("stow", json!(left)), "team-log"),
+            ["a paused's work_left is written by teamd, not team-log"]
+        );
+        assert_eq!(
+            CONTRACT.append_problems(&paused("worker", json!(left)), "teamd"),
+            ["a paused's work_left is only for cause stow, not \"worker\""]
+        );
+    }
+    assert_eq!(
+        CONTRACT
+            .append_problems(&paused("stow", json!("false")), "teamd")
+            .len(),
+        1
     );
 }
 

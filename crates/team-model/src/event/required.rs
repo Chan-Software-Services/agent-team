@@ -226,6 +226,7 @@ impl Paused {
             session: None,
             brief: None,
             since: None,
+            work_left: None,
             report_id: None,
             report_kind: None,
             report_session: None,

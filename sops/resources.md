@@ -666,8 +666,8 @@ It runs on the lease holder, once each task's live workers have answered the coo
 `team-stow T<n>... [--down] [--cause level|handoff] [--json]`, or `--all` for every open task, takes these steps, one line per step and task, each safe to run again:
 
 1. branches: each task's branches checked against origin's before any of its sessions stops; a diverged branch refuses its task, naming it, and its workers keep running; a ticket worktree's branch is never read on origin nor pushed, and step 5 checks it;
-   then stowing: a `stowing` logged for each task left, `{machine, cause, roles}`, unless one stands already (`team-stow --begin`'s) or the task is stowed from this machine already (a second stow): it has no unfinished work, and its latest machine event (`stowed`, `launch`, `worktree-moved`) is a `stowed` from this machine;
-   its `roles`, and the `stowed`'s, are the task's unfinished work, then, while no launch but an ops one has followed its latest `stowed`, each role of that `stowed` that nothing has ended since, so a second stow with no such launch before it keeps the names of the workers that wait;
+   then stowing: a `stowing` logged for each task left, `{machine, cause, roles}`, unless one stands already (`team-stow --begin`'s) or the task is stowed from this machine already (a second stow): it has no unfinished work (a builder a review brought back since, or a worker that answered `STOW` with work left after its launch ended, is some), and its latest machine event (`stowed`, `launch`, `worktree-moved`) is a `stowed` from this machine;
+   its `roles`, and the `stowed`'s, are the task's unfinished work, a worker that answered `STOW` with work left after its launch ended included, then, while no launch but an ops one has followed its latest `stowed`, each role of that `stowed` that nothing has ended since, so a second stow with no such launch before it keeps the names of the workers that wait;
 2. sessions: `claude stop` then `claude rm` for each `T<n>-<role>` session in any state but stopped (`claude agents --json --all`, which also lists one whose turn is done), a ticket builder's `T<n>-builder-NN` among them; an ops session is ended with `team-ops-end`, never carried; one that will not stop refuses its task;
 3. stacks: `team-stack stop --worktree <path>` for each worktree whose project has a stack block, its data kept (`team-stack down`, saving the logs, with `--down`); one that fails is said, and the task still stows;
    one that fails with Docker off, its daemon not to be connected to, is no failure: the step says there is nothing to stop;
@@ -694,7 +694,7 @@ The level and handoff skills run it in the background after they send STOW, in p
 `team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends every live run of the task in the run table, heavy or test, waiting or running, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
 A worker blocked in a foreground test or gate then returns and reads the STOW already sent; a manual drop runs it right after the STOWs, and an automatic one does not, so a running test or gate finishes.
 
-The steps live in `bin/lib/stow.sh`, which `team-stow` alone sources.
+The steps live in `bin/lib/stow.sh`, which `team-stow` alone runs; `team-resume` takes only its rule for a stow's roles.
 
 ## Shrinking and growing back
 

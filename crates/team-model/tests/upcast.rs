@@ -57,8 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_6_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 6);
+fn the_current_version_is_7_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 7);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -273,6 +273,31 @@ fn a_version_3_line_names_its_writer_and_one_without_a_writer_is_refused() {
         assert_eq!(
             refusal(3, &wrong).1,
             format!("line 3 does not read as an event: writer is {held}, not a string")
+        );
+    }
+}
+
+#[test]
+fn a_version_7_line_carries_a_stow_answers_work_left_and_a_version_6_line_reads_unchanged() {
+    let line = |version: u64| {
+        json!({"ts": "2026-12-29T01:00:00Z", "task": "T1", "event": "paused",
+            "reason": "stowed", "cause": "stow", "role": "builder", "session": "a1a1a1a1",
+            "v": version, "writer": "teamd", "prev": "00"})
+    };
+    for (version, left) in [(6, None), (7, None), (7, Some(false)), (7, Some(true))] {
+        let mut line = line(version);
+        let mut want =
+            json!({"reason": "stowed", "cause": "stow", "role": "builder", "session": "a1a1a1a1"});
+        if let Some(left) = left {
+            line["work_left"] = json!(left);
+            want["work_left"] = json!(left);
+        }
+        let event = upcast(1, &line).expect("the line upcasts");
+        assert_eq!(event.writer, Recorded::Known("teamd".to_owned()));
+        assert_eq!(
+            event.kind.fields().expect("the fields serialize"),
+            want,
+            "version {version}"
         );
     }
 }
