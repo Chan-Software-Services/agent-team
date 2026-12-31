@@ -93,8 +93,10 @@
 #          ~/.local/state/agent-team/level/allowance.json, {schema: "allowance/1", at, left,
 #          shrink, limited, episode, figure, burst, counters}, left in core-hours and counters in
 #          CPU seconds, which nothing else writes; apply, a change and the statuses read that file.
-#          When the slice's quota cannot be set, burst keeps the limit the slice still holds, for
-#          them to read, until a later tick sets it.
+#          When the slice's quota cannot be set and the record before held the base, burst keeps
+#          that limit for them to read, until a later tick sets it; else it says what this tick
+#          worked out, and a run that fails then may be told it was slowed when the slice never
+#          took the limit.
 #          The machine's host limits it when the kernel's steal time says so (bin/lib/capacity.jq's
 #          host_limit): limited is since when, null when it does not, and shrink the share of
 #          allowance_core_hours (figure) in force, a quarter less after each such episode, never
@@ -479,7 +481,7 @@ tick() {
   # line the heartbeat logs.
   apply_limits 1 0 "$record" 2>"$work/apply.err" || failed=1
   # Kept after the quota is set, so no run is admitted by the new limit before the slice has it. A
-  # quota that cannot be set does not hold the record back: it keeps the limit the slice holds.
+  # quota that cannot be set does not hold the record back: it keeps a base the record before held.
   if ((quota_unset)) && [[ -s $work/allowance.json ]]; then
     jq -c -L "$TEAM_LIB" --rawfile was <(cat "$ALLOWANCE" 2>/dev/null || true) \
       'include "capacity"; include "stack"; unset_quota($was)' "$work/allowance.json" >"$work/unset.json" ||

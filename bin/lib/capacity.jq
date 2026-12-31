@@ -1682,11 +1682,13 @@ def stored_burst:
     | . + (.held // {})) catch null) // null;
 
 # The record <.> (capacity_allowance's) of a look that could not set the quota, after the record
-# before, that file's text <$was>: the slice holds what that one said, so its burst keeps those
-# times and means, and held, that one's {on, limited}, until a look sets the quota.
+# before, that file's text <$was>. When that one held the base (burst off, or the host's limit), the
+# burst keeps its times and means, and held, its {on, limited}, until a look sets the quota. Else
+# <.> stands, so new work waits on what this look worked out, and a run that fails then may be told
+# it was slowed when the slice never took the limit.
 def unset_quota($was):
   ($was | stored_burst) as $then
-  | if $then == null then .
+  | if $then == null or ($then.on != false and $then.limited == null) then .
     else .burst += ($then | {off_since, base_since, base_seconds, containers, side}
                    + {held: {on: (.on != false), limited: .limited}})
     end;

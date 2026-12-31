@@ -1002,6 +1002,16 @@ SH
   assert_equal "$(jq '.burst.base_since' "$record")" null
 }
 
+@test "tick holds new work to the base it works out though the quota cannot be set after the ceiling" {
+  burst_machine
+  # An allowance the look finds spent, after a record at the ceiling, and a user manager down.
+  hour_old_record -0.1 '.at = (now | floor | todate) | .burst = {on: true}'
+  touch "$HOME/.fake-systemd/down"
+  run_bin -1 --separate-stderr team-level tick
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -r .why <<<"$output")" allowance
+}
+
 @test "tick keeps the base after the host's limit lifts until the quota is set" {
   local record=$HOME/.local/state/agent-team/level/allowance.json since
   local readings=$HOME/.local/state/agent-team/capacity/readings.jsonl
