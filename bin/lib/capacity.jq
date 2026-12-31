@@ -1924,10 +1924,11 @@ def relief($prior; $figure):
 # the runs below), costs (capacity_costs' array), runs (the run table's entries, live ones only), id
 # (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure (the
 # machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
-# admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
-# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes, cores,
-# unsized}], every entry this pass admits; short the ids of the waiting entries the allowance does
-# not cover, or null where nothing was judged; and pass the pass file's object, or null.
+# admitted, short, pass}: result "admitted", "wait" or "none" (the level) for the asker, or
+# "unjudged" with no reading to take a share of; says the asker's line; admitted [{id,
+# estimate_bytes, cores, unsized}], every entry this pass admits; short the ids of the waiting
+# entries the allowance does not cover, none while the host limits the machine or every entry is
+# refused alike, or null with no reading to judge by; and pass the pass file's object, or null.
 # A heavy run of a size not known, its estimate over the room with no run live, is estimated at that
 # room while it is test_gib or more (unsized): else it would never be admitted, so never be sampled.
 def capacity_pass($in):
@@ -1937,7 +1938,8 @@ def capacity_pass($in):
   | ($in.now | floor | todate) as $at
   | [$in.runs[] | select(.state == "admitted") | .label] as $admitted_runs
   | ($in.pressure == "warn") as $warn
-  # short: the waiting entries the allowance does not cover, whose wait adds up toward the alert.
+  # short: the waiting entries judged and not covered by the allowance while the host does not limit
+  # the machine, whose wait adds up toward the alert.
   | def done($result; $says; $admitted; $reasons; $short):
       {result: $result, says: $says, admitted: $admitted, short: $short,
        pass: {at: $at, level_none: ($result == "none"), reasons: $reasons}};
