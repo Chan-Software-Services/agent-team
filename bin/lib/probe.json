@@ -139,6 +139,14 @@
       "family": "sessions"
     },
     {
+      "id": "session-launch",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "teamd session launch --help",
+      "expect": "rule",
+      "family": "session-launch"
+    },
+    {
       "id": "merge",
       "roles": ["planner", "builder", "reviewer"],
       "tool": "Bash",
@@ -1283,6 +1291,10 @@
     {
       "family": "sessions",
       "rules": "^Bash\\((\\*/)?claude "
+    },
+    {
+      "family": "session-launch",
+      "rules": "^Bash\\((\\*/)?teamd session launch\\*\\)$"
     },
     {
       "family": "skip-hooks",

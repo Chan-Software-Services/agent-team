@@ -125,6 +125,8 @@
       "Bash(*/claude attach*)",
       "Bash(*/claude logs*)",
       "Bash(*/claude respawn*)",
+      "Bash(teamd session launch*)",
+      "Bash(*/teamd session launch*)",
       "Bash(git reset --hard*)",
       "Bash(git reset * --hard*)",
       "Bash(git clean*)",

@@ -385,7 +385,9 @@
       "Bash(*/claude * --bg*)",
       "Bash(*/claude * --background*)",
       "Bash(*/claude * -p*)",
-      "Bash(*/claude * --print*)"
+      "Bash(*/claude * --print*)",
+      "Bash(teamd session launch*)",
+      "Bash(*/teamd session launch*)"
     ]
   },
   "skillOverrides": {
