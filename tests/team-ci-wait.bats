@@ -2296,6 +2296,27 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   if grep -F "actions/jobs/97002" "$GH_DIR/calls"; then return 1; fi
 }
 
+# A cancelled run's roll-up still runs, and fails: on a commit the queue gave up, it is no failure.
+@test "--merge-group leaves out a roll-up that failed only since its shards were cancelled, with the queue's commit given up" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  entry 0 OPEN
+  check_runs 0 "$(check_run data completed failure 7001 97002)" "$(check_run test completed failure 7001 97001)" \
+    "$(check_run "test-shards (1)" completed cancelled 7001 97003)" "$(check_run shard-plan completed success 7001 97004)"
+  head_runs 0
+  statuses 0
+  job 0 97002 runner-1 "Set up job=success" "Run actions/checkout@v4=failure"
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class])]' <<<"$output")" \
+    '["failed",["data","infrastructure"]]'
+  # Alone, it is no reason the commit was given up.
+  echo 0 >"$GH_DIR/look"
+  entry 0 OPEN 6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -r .outcome <<<"$output")" other-head
+}
+
 # A trial commit where a check failed and a check the base's rules require never reported: both are
 # named, the missing one the rules', once the reading has stood for the settle, since GitHub may
 # list a check's run late; and once the queue gave the commit up, a cancelled or pending required

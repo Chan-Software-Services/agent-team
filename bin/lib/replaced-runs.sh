@@ -16,11 +16,12 @@
 #                      least 30 s before, found replaced too is cancelled, once for each attempt.
 #                      A list or a queue not read whole cancels nothing and starts the two looks
 #                      again.
-#                      Prints a line for each cancel and each cancel GitHub refused, and one for a
+#                      Prints a line for each cancel and each cancel GitHub refused, but for its
+#                      rate limit, which a later look tries again with nothing said, and one for a
 #                      read that failed, not again while it goes on failing the same way. The caller
 #                      appends "|| true": a look is no part of what it waits for.
 #   replaced_runs_pending <state file>
-#                      whether the last look left a run replaced and not yet cancelled.
+#                      whether the last look left a replaced run whose cancel is not yet tried.
 #
 # The state file is the looks' shared memory, {seen: {<run id>-<attempt>: the epoch seconds a look
 # first found it replaced}, tried: [those a cancel was sent for], said: the failed read last said}.

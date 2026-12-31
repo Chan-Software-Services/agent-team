@@ -22,8 +22,9 @@
 #   --cancel-replaced <state file>
 #           with --merge-group and without --look: before each look, cancel the trial runs the
 #           queue of the project's base replaced (bin/lib/replaced-runs.sh), its memory between
-#           looks in <state file>, and say on stderr each run cancelled and each refusal or failed
-#           read; nothing it meets changes how the wait ends
+#           looks in <state file>, and say on stderr each run cancelled, each cancel refused but
+#           for the rate limit, and a failed read, once while it goes on failing the same way; no
+#           refusal or failed read of it changes how the wait ends
 #   --run <run url>
 #           wait on that one workflow run in place of a PR's checks (below, "With --run"):
 #           https://github.com/<owner>/<name>/actions/runs/<id>, in a registered project's repo;
@@ -287,11 +288,12 @@
 # onto another trial commit, landed it or dropped it), the wait ends at that look: on a merged or
 # closed PR as on a head, but that a merged PR's closed end lists in failures each check of the
 # trial commit that has failed at that look, with no wait on the rest; when a check of the trial
-# commit failed, as a failure, exit 1, the cancelled and pending checks of that look left out, since
-# the queue cancels the rest of a commit it gives up, and each required check no check of the look
-# lists (a cancelled or pending one counts as listed) named in its class (infrastructure while a
-# workflow run of that look is still open, else the rules'), that reading first held for 2 minutes
-# of looks as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
+# commit failed, as a failure, exit 1, left out of that look the cancelled and pending checks, since
+# the rest of a commit the queue gives up are cancelled, and a failed roll-up none of whose shards
+# failed, which then failed only for that, and each required check no check of the whole look lists
+# (a cancelled or pending one counts as listed) named in its class (infrastructure while a workflow
+# run of that look is still open, else the rules'), that reading first held for 2 minutes of looks
+# as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
 # refused with it. With --look it takes one readable look at the trial commit, as for a PR, with no
 # grace, for team-land to say whether a trial commit it cannot mark is green on its other checks: a
 # required check no check of the look lists is named pending, "<name> (not reported)", and an entry
@@ -644,13 +646,14 @@ tick() {
 # change touches neither .github/ nor a path the step names and its paths could be read in full
 # (change_touches_ci), $advisory the same for the jobs whose step's log shows cargo-deny could not
 # fetch the advisory database (advisory_fetch_failed), $repo, and the mode's $whose and $again.
-# unpassed is each check that did not pass, failed, cancelled, stuck or queued, with its run_id and
-# job_id from its Actions job link (else null) and shards, the names of the checks of its run,
-# failed, cancelled, stuck or queued, that make a failed or cancelled check a roll-up of them: those
-# whose names begin with its name and "-shard" or " shard", and those rollup_needs names, alone or
-# with " (" and a matrix value after, the checks a roll-up needs beside its shards. classed is each
-# of them as {name, class, kind, state, link, run, job, step, rerun, line}, line its text.
-CLASSES='
+# unpassed, which the reading of a given-up trial commit takes too, is each check that did not pass,
+# failed, cancelled, stuck or queued, with its run_id and job_id from its Actions job link (else
+# null) and shards, the names of the checks of its run, failed, cancelled, stuck or queued, that
+# make a failed or cancelled check a roll-up of them: those whose names begin with its name and
+# "-shard" or " shard", and those rollup_needs names, alone or with " (" and a matrix value after,
+# the checks a roll-up needs beside its shards. classed is each of them as {name, class, kind,
+# state, link, run, job, step, rerun, line}, line its text.
+UNPASSED='
   def ids: (.link | capture("/actions/runs/(?<run>[0-9]+)/job/(?<job>[0-9]+)")
     | {run_id: (.run | tonumber), job_id: (.job | tonumber)}) // {run_id: null, job_id: null};
   def rollup_needs: {"test": ["shard-plan", "future-clock"]};
@@ -662,6 +665,8 @@ CLASSES='
           and (.name | startswith($r.name + "-shard") or startswith($r.name + " shard")
             or (. as $n | any(rollup_needs[$r.name][]?; . as $need | $n == $need or ($n | startswith($need + " (")))))) | .name]
       else [] end)};
+'
+CLASSES="$UNPASSED"'
   def setup_step: IN("Set up job", "Set up runner", "Initialize containers", "Complete job")
     or startswith("Run actions/") or startswith("Post Run actions/");
   def classed:
@@ -1134,15 +1139,22 @@ while :; do
     if [[ -n $group ]]; then
       entry=$(jq -r .entry "$dir/look")
       if [[ $entry != "$group" ]]; then
-        # The queue gave this commit up: a failed check is why, and the rest it cancelled or left,
-        # which count as reported. A required check none lists is held for the settle first.
-        if jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look" >/dev/null; then
+        # The queue gave this commit up: a failed check is why, and the rest were cancelled or
+        # left, which count as reported. So does a roll-up none of whose shards failed, which
+        # failed only since they were cancelled. A required check none lists is held for the settle.
+        jq --argjson stuck '[]' --argjson queued '[]' "$UNPASSED"'
+          [unpassed | select(.bucket == "fail")] as $failed
+          | [$failed[] | .run_id as $run
+             | select(.shards != [] and (any(.shards[]; [$run, .] | IN($failed[] | [.run_id, .name])) | not))
+             | .link] as $rolled
+          | .checks |= map(select(.bucket != "cancel" and .bucket != "pending" and (.link | IN($rolled[]) | not)))' \
+          "$dir/look" >"$dir/look.left"
+        if jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look.left" >/dev/null; then
           unseen=$(unreported)
           if [[ $unseen != '[]' ]] && ! $look && ! stood; then
             next_look
             continue
           fi
-          jq '.checks |= map(select(.bucket != "cancel" and .bucket != "pending"))' "$dir/look" >"$dir/look.left"
           mv "$dir/look.left" "$dir/look"
           stuck_json='[]' queued_json='[]'
           report "$unseen"
