@@ -45,6 +45,7 @@ gate_rules_drift() {
     '/proc/'
     # A role's rules: sessions a worker starts, merges, the team's own scripts and threads.
     '^Bash\((\*/)?claude '
+    '^Bash\((\*/)?teamd session launch'
     '^Bash\(gh(-axi)? (pr merge|api)'
     '^Bash\(team( |-thread |-run-approved )'
     'team-clean-messages'
