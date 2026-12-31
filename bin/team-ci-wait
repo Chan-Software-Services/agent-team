@@ -87,7 +87,7 @@
 # logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's
 # (pulls/<n>/files, every page), or with --run the branch's from the project's base
 # (compare/<base>...<head>). At the end of a trial commit the queue gave up (below), it reads the
-# annotations of each cancelled shard of a roll-up none of whose shards failed
+# annotations of each cancelled shard of a failed roll-up none of whose shards failed
 # (check-runs/<job id>/annotations?per_page=100).
 # A workflow run of the head that is not completed holds the wait whatever the checks show, since in
 # a re-run's or a push's first seconds the head's checks may list only another workflow's, and an
