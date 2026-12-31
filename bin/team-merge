@@ -341,12 +341,13 @@ why=$(worker_refusal "" "merges no PR") && die "$why"
 
 # The code checkout's lock, held shared by every run while it copies the checkout's bin/ and, but
 # for its checks and its landing (without_code_hold), from there to the follow, so no follow moves
-# the code it copies or restarts teamd as it reads or logs (TEAM_MERGE_CODE_FD, closed by
-# without_merge_lock). Taken, a run from the checkout copies its bin/ (code_snapshot) and starts
-# again from the copy, which keeps the descriptor and goes on (TEAM_MERGE_CODE_PID, the pid exec
-# keeps, owning the copy), so the run and every script it starts read the copy, however the checkout
-# moves meanwhile. A run already in a copy (a --holds run under team-land) takes its own hold and
-# copies nothing; the --holds run team-merge makes itself before gh pr merge shares that run's.
+# the code it copies or, unless its wait to take the hold back after those ran out, restarts teamd
+# as it reads or logs (TEAM_MERGE_CODE_FD, closed by without_merge_lock). Taken, a run from the
+# checkout copies its bin/ (code_snapshot) and starts again from the copy, which keeps the
+# descriptor and goes on (TEAM_MERGE_CODE_PID, the pid exec keeps, owning the copy), so the run and
+# every script it starts read the copy, however the checkout moves meanwhile. A run already in a
+# copy (a --holds run under team-land) takes its own hold and copies nothing; the --holds run
+# team-merge makes itself before gh pr merge shares that run's.
 # Test seam: TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
 # shellcheck source=bin/lib/code-follow.sh
 source "$TEAM_LIB/code-follow.sh"
