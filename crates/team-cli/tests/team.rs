@@ -1335,48 +1335,48 @@ fn numbers_answer(percent: Option<usize>, chain: usize, task: Option<&str>) -> V
     serde_json::json!({
         "schema": "team-findings-numbers/1", "project": "proj",
         "since": "2026-12-01T00:00:00Z", "until": "2026-12-12T18:00:00Z",
-        "tasks_opened": 89, "fix_notes": 44, "fix_notes_percent": percent,
-        "fix_notes_per_hundred_notes": percent.map(|_| 11), "fix_notes_after_another": 25,
-        "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 394,
-        "notes_user": 3, "notes_dropped": 4, "notes_expired": 5, "notes_taken": 261,
-        "notes_taken_left": 90, "notes_taken_left_percent": percent.map(|_| 34),
-        "notes_left_by_their_reviews": 102, "tasks_merged": 43, "reviews": 105, "looks": [],
+        "tasks_opened": 40, "fix_notes": 10, "fix_notes_percent": percent,
+        "fix_notes_per_hundred_notes": percent.map(|_| 5), "fix_notes_after_another": 6,
+        "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 200,
+        "notes_user": 7, "notes_dropped": 12, "notes_expired": 9, "notes_taken": 80,
+        "notes_taken_left": 16, "notes_taken_left_percent": percent.map(|_| 20),
+        "notes_left_by_their_reviews": 35, "tasks_merged": 8, "reviews": 21, "looks": [],
     })
 }
 
 #[test]
 fn findings_numbers_prints_its_lines_with_a_dash_for_nothing_to_divide_by() {
-    let mut looked = numbers_answer(Some(49), 7, Some("T944"));
+    let mut looked = numbers_answer(Some(25), 4, Some("T31"));
     looked["looks"] = serde_json::json!([
         {"task": "T9", "opened": "2026-12-02T00:00:00Z", "causes": 4, "tasks_opened": 3, "notes_left": 2},
         {"task": "T12", "opened": "2026-12-09T00:00:00Z", "causes": 0, "tasks_opened": 0, "notes_left": 0},
     ]);
     for (answer, printed) in [
         (
-            numbers_answer(Some(49), 7, Some("T944")),
+            numbers_answer(Some(25), 4, Some("T31")),
             "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
-             tasks opened: 89; fix review notes: 44 (49%, 11 for each 100 notes recorded); of those, fix notes another such task left: 25\n\
-             deepest chain: 7 tasks, ending in T944\n\
-             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
-             those tasks: 43 merged, 105 reviews\n",
+             tasks opened: 40; fix review notes: 10 (25%, 5 for each 100 notes recorded); of those, fix notes another such task left: 6\n\
+             deepest chain: 4 tasks, ending in T31\n\
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (20%); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n",
         ),
         (
             looked,
             "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
-             tasks opened: 89; fix review notes: 44 (49%, 11 for each 100 notes recorded); of those, fix notes another such task left: 25\n\
-             deepest chain: 7 tasks, ending in T944\n\
-             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
-             those tasks: 43 merged, 105 reviews\n\
+             tasks opened: 40; fix review notes: 10 (25%, 5 for each 100 notes recorded); of those, fix notes another such task left: 6\n\
+             deepest chain: 4 tasks, ending in T31\n\
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (20%); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n\
              look T9, opened 2026-12-02T00:00:00Z: 4 causes, 3 opened as tasks, whose reviews left 2 notes\n\
              look T12, opened 2026-12-09T00:00:00Z: 0 causes, 0 opened as tasks, whose reviews left 0 notes\n",
         ),
         (
             numbers_answer(None, 0, None),
             "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
-             tasks opened: 89; fix review notes: 44 (-, - for each 100 notes recorded); of those, fix notes another such task left: 25\n\
+             tasks opened: 40; fix review notes: 10 (-, - for each 100 notes recorded); of those, fix notes another such task left: 6\n\
              deepest chain: 0 tasks\n\
-             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (-); left by their reviews: 102\n\
-             those tasks: 43 merged, 105 reviews\n",
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (-); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n",
         ),
     ] {
         let fixture = fixture();
@@ -1406,7 +1406,7 @@ fn findings_numbers_sends_its_window_and_refuses_a_backwards_one_and_a_name_no_p
     let log = Arc::clone(&seen);
     serving(&fixture, move |call| {
         log.lock().expect("lock").push(call.query.clone());
-        Reply::json(200, numbers_answer(Some(49), 7, Some("T944")).to_string())
+        Reply::json(200, numbers_answer(Some(25), 4, Some("T31")).to_string())
     });
     let asked = |project: &str, since: &str, until: &str| {
         team(
