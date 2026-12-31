@@ -243,8 +243,9 @@
 #          process of the coordinator's and assistant's process trees that none of those groups or
 #          the team's slice holds, and on macOS of teamd's tree and of each team or gate process
 #          outside runs}), in_runs ({name: CPU seconds, of each process inside a run, on macOS}),
-#          cores (the containers' cores busy on macOS, else 0; Docker not answering keeps the
-#          last)}, and counted.tsv, the cgroups' cpu.stat files.
+#          workers (the names in procs of the team or gate processes, which are no part of the
+#          coordinator's side), cores (the containers' cores busy on macOS, else 0; Docker not
+#          answering keeps the last)}, and counted.tsv, the cgroups' cpu.stat files.
 # load     The 5-minute load average over the machine's cores, and whether the cores are full: at
 #          load_per_core or more per core, judged unrounded. It reads the settings and the load now,
 #          with the cores full the stored readings too, takes no reading and no lock, and exits 0
@@ -292,30 +293,34 @@
 #          when over it); both null with no reading}, cores (below), quota (team-quota status
 #          --json's object, or null when it could not be read), quota_error (why, or null),
 #          allowance (below)}. The cores runs may use and hold are {limit, base, budget, stacks,
-#          workers, overbook, held, free}, the text line's figures too: budget is the CPU budget:
-#          with base_cores set that
-#          figure (at minor the lower of it and minor_share of the cores), else the lower of the
-#          level's share of the machine's cores and what the other programs of the newest reading
-#          with CPU leave less reserve_cores (with none, the share); stacks the stacks' cores
-#          (cpu.stacks, 0 for a reading without it), the mean over the last 15 minutes; workers
-#          budget less stacks, min_cores at least; base, on Linux (the newest reading's os),
-#          workers, and on macOS what workers would be with no reserve_cores; overbook
-#          cores_overbook; limit overbook times base; held the sum of the admitted entries'
-#          cores, an entry with none counting its kind's (costs', else its seed, 0 for a kind with
-#          none); free limit less held, 0 at least. Each but overbook to the hundredth. A test
-#          or heavy run waits for cores as for memory (admit --entry). The CPU allowance,
-#          {left, of, unread, record}, is null with no base_cores, or with no reading that has
-#          said what to count (sample's): left is the core-hours the team has left above its
-#          base, the figure of now, worked out from ~/.local/state/agent-team/level/allowance.json
-#          (team-level tick's, which alone writes it) and the counters since, which status reads
-#          and never writes; of the allowance in force, which left is never over, while it may go
-#          below 0, down to minus the larger of a tenth of allowance_core_hours and (ceiling_cores
-#          less base_cores) / 12; it fills at base_cores, at minor at
-#          the lower of it and minor_share of the cores; unread the names of the counters that
-#          could not be read; record what tick keeps of it. The text line is "allowance: 1.2 of 2
-#          core-hours left above a base of 2 cores", then "; could not read the counters of <names>"
-#          with any unread. With no record, or one that cannot be read
-#          (said on stderr), it starts at half. What is reserved, by part
+#          workers, overbook, held, free}, the text line's figures too: budget is the CPU budget,
+#          the lower of the level's share of the machine's cores and what the other programs of the
+#          newest reading with CPU leave less reserve_cores (with none, the share); stacks the
+#          stacks' cores (cpu.stacks, 0 for a reading without it), the mean over the last 15
+#          minutes; workers budget less stacks, min_cores at least; base, on Linux (the newest
+#          reading's os), workers, and on macOS what workers would be with no reserve_cores. With
+#          base_cores set, on either OS, budget is the team's CPU limit, ceiling_cores while there
+#          is allowance and base_cores once it is spent, as the allowance's record says (with none,
+#          the ceiling), at minor the lower of that figure and minor_share of the cores; stacks the
+#          containers' mean use between the record's two looks; workers and base budget less stacks
+#          and side, min_cores at least; and two keys more, side, the coordinator's side's mean use,
+#          and ceiling, true while the limit is the ceiling. overbook is cores_overbook; limit
+#          overbook times base; held the sum of the admitted entries' cores, an entry with none
+#          counting its kind's (costs', else its seed, 0 for a kind with none); free limit less
+#          held, 0 at least. Each but overbook to the hundredth. A test or heavy run waits for cores
+#          as for memory (admit --entry). The CPU allowance, {left, of, unread, record}, is null
+#          with no base_cores, or with no reading that has said what to count (sample's): left is
+#          the core-hours the team has left above its base, the figure of now, worked out from
+#          ~/.local/state/agent-team/level/allowance.json (team-level tick's, which alone writes it)
+#          and the counters since, which status reads and never writes; of the allowance in force,
+#          which left is never over, while it may go below 0, down to minus the larger of a tenth of
+#          allowance_core_hours and (ceiling_cores less base_cores) / 12; it fills at base_cores, at
+#          minor at the lower of it and minor_share of the cores; unread the names of the counters
+#          that could not be read; record what tick keeps of it. The text line is "allowance: 1.2 of
+#          2 core-hours left above a base of 2 cores", then "; could not read the counters of
+#          <names>" with any unread. With no record, or one that cannot be read (said on stderr), it
+#          starts at half.
+#          What is reserved, by part
 #          (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading, at its use (its scope's
 #                             working set plus swap), its kind's estimate as estimate_bytes;
@@ -628,21 +633,25 @@
 # jobs     How many processes a test suite runs at once (tests/run, and team-checks' commands
 #          through TEAM_JOBS): the floor of the level's CPU budget, at least 1, as team-level
 #          status --stored reads it, from the stored readings only (it takes none) and the
-#          recorded level; nproc (or TEAM_READING_CPUS) with no team home, no reading, or a
-#          capacity.json or level.jsonl line that is malformed. Prints the number alone and exits
-#          0; with --verbose it says on stderr where the number came from: "team-capacity: 3 at
-#          once, the floor of manual, minor (30%)'s 3.6 cores", or "12 at once, nproc's: no team
+#          recorded level; with base_cores set, the floor of the workers' figure (below, at
+#          status) instead, by the allowance's record as stored; nproc (or TEAM_READING_CPUS)
+#          with no team home, no reading, or a capacity.json or level.jsonl line that is
+#          malformed. Prints the number alone and exits 0; with --verbose it says on stderr where
+#          the number came from: "team-capacity: 3 at once, the floor of manual, minor (30%)'s
+#          3.6 cores", "7 at once, the floor of the workers' 7.5 cores, manual, full, with the CPU
+#          allowance" (or "..., the CPU allowance spent"), or "12 at once, nproc's: no team
 #          home". It needs no team home.
 #
 # The machine's settings, ~/.config/agent-team/capacity.json, beside stack.json: one JSON object
 # whose keys are all optional:
 #   full_share       above 0 and at most 1, default 0.9: full's share of memory and CPU
 #   minor_share      above 0 and at most 1, default 0.3: minor's share
-#   base_cores       above 0, no default: the CPU budget, in cores; with none the CPU rules are
-#                    full_share's and reserve_cores'
-#   ceiling_cores    above 0, default 0.75 of the machine's cores: the most cores the team may
-#                    use; the allowance's floor is from it (status's), and it is not yet applied
-#                    to the CPU quota
+#   base_cores       above 0, no default: the team's CPU base, in cores, its CPU limit once the
+#                    allowance is spent and what the allowance fills at; with none the CPU rules
+#                    are full_share's and reserve_cores'
+#   ceiling_cores    above 0, default 0.75 of the machine's cores: with base_cores set, the team's
+#                    CPU limit while there is allowance; the allowance's floor is from it too
+#                    (status's)
 #   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
 #                    (status's allowance); nothing waits for it yet
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
@@ -660,7 +669,7 @@
 #   heavy_gib        above 0, default 5: a heavy run's seed cost, until learned
 #   test_gib         above 0, default 1.5: a test run's seed cost, until learned
 #   gate_gib         above 0, default 2.2: a gate run's seed cost, until learned
-#   min_cores        above 0, default 1: the CPU quota's floor
+#   min_cores        above 0, default 1: the floor of the CPU quota and of each container's limit
 #   min_gib          above 0, default 2: the slice's MemoryHigh floor
 #   load_per_core    above 0, default 1.5: the load per core at which the cores are full
 #   quota_reserve    above 0 and at most 100, default 95: the week's usage, in percent, at or
@@ -1656,6 +1665,7 @@ status_program() {
     --slurpfile live <(cat "$STATE/live.json" 2>/dev/null || echo null) \
     --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile runs "$work/runs.json" --slurpfile admitted "$work/admitted.json" \
+    --rawfile allowance_record <(cat "$ALLOWANCE" 2>/dev/null || true) \
     --arg freed "${freed[*]}" --argjson cpus "$cpus" "$@" "
     include \"capacity\"; include \"stack\";
     capacity_costs_object({given: \$given, roles: \$ARGS.positional, registry: \$registry, limits: (\$live[0].limits // {}),
@@ -1663,8 +1673,9 @@ status_program() {
     | capacity_status_object({given: \$given, machine: \$machine, level: \$level[0], costs: \$costs.costs, runs: \$runs[0],
                               admitted: \$admitted[0], readings: (\$readings | split(\"\\n\")), now: now,
                               freed: (\$freed | split(\" \") | map(select(. != \"\"))), cpus: \$cpus,
+                              record: \$allowance_record,
                               allowance: (\$ARGS.named | if has(\"counters\") then
-                                            {record: .record, counted: .counted[0], counters: .counters,
+                                            {counted: .counted[0], counters: .counters,
                                              costs_lines: \$costs_lines, boot: .boot}
                                           else null end)}) as \$status
     | $tail" --args ${roles[@]+"${roles[@]}"}
@@ -1737,7 +1748,7 @@ status() {
     ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end), cpu_load: $cpu}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
     -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR" --argjson cpu "$cpu" \
-    --rawfile record <(cat "$ALLOWANCE" 2>/dev/null || true) --rawfile counters "$work/counters" \
+    --rawfile counters "$work/counters" \
     --slurpfile counted <(cat "$COUNTED" 2>/dev/null || echo null) --argjson boot "$boot"
 }
 
@@ -1863,12 +1874,14 @@ admission_inputs() {
 # so that waiting for the lock drops none made after a fresh reading. Its output is on stdout. A
 # level.jsonl with a line that is no level record is refused, as read_level refuses it.
 decide() {
-  local tail=$1 record=$RECORD admitted=$ADMITTED
+  local tail=$1 record=$RECORD admitted=$ADMITTED allowance=$ALLOWANCE
   shift
   [[ -f $record && -r $record ]] || record=/dev/null
+  [[ -f $allowance && -r $allowance ]] || allowance=/dev/null
   [[ -f $admitted && -r $admitted ]] || admitted=/dev/null
   in_bound jq -n -L "$TEAM_LIB" --argjson given "$GIVEN" --arg machine "$machine" --arg me "${0##*/}" \
     --arg path "$RECORD" --rawfile record "$record" --rawfile admitted_text "$admitted" \
+    --rawfile allowance_record "$allowance" \
     --slurpfile samples "$work/samples.json" --slurpfile costs_file "$work/costs.json" \
     --slurpfile launches "$work/launches.json" --slurpfile sessions "$work/sessions.json" \
     --argjson read_at "$list_read_at" --slurpfile runs "$work/runs.json" --arg freed "${freed[*]}" \
@@ -1882,7 +1895,7 @@ decide() {
     | $released.admitted as $admitted
     | capacity_status_object({given: $given, machine: $machine, level: ($level | level_current), costs: $costs.costs,
                               runs: $runs[0], admitted: $admitted, samples: $samples[0], now: now,
-                              kept_at: $kept_at,
+                              kept_at: $kept_at, record: $allowance_record,
                               freed: (($freed | split(" ") | map(select(. != ""))) + $released.freed), cpus: $cpus}) as $status
     | '"$tail" || {
     # jq's 1 is the level refused, which it has said.
@@ -2166,13 +2179,21 @@ jobs_count() {
   elif ! GIVEN=$( (read_settings && printf '%s' "$GIVEN") 2>"$work/err") || ! (read_level) 2>>"$work/err"; then
     why=$(sed 's/^team-capacity: //' "$work/err" | grep -m1 . || echo "the settings or the level record cannot be read")
   elif ! out=$({ cat "$READINGS" 2>/dev/null || true; } | jq -Rnr -L "$TEAM_LIB" --argjson given "$GIVEN" \
-    --slurpfile level "$work/level.json" --argjson cpus "$cpus" '
+    --slurpfile level "$work/level.json" --argjson cpus "$cpus" \
+    --rawfile allowance "$([[ -f $ALLOWANCE && -r $ALLOWANCE ]] && echo "$ALLOWANCE" || echo /dev/null)" '
     include "capacity"; include "stack";
     [inputs] | stored_readings | .readings
     | select(. != [])
     | (map(select(.cpu != null)) | .[-1] // null) as $c
-    | capacity_budget($given | capacity_settings; $level[0].level; .[-1]; $c; $cpus)
-    | "\([(.cores | floor), 1] | max)\t\($level[0].mode), \($level[0].level)\(.share | percent_note)\u0027s \(.cores) cores"'); then
+    | ($given | capacity_settings) as $s
+    | if $s.base_cores != null then
+        burst_cores($s; $level[0].level; $allowance | stored_burst; $c.cpu.cpus // $cpus)
+        | "\([(.workers | floor), 1] | max)\tthe workers\u0027 \(.workers | hundredths) cores, \($level[0].mode), \($level[0].level), "
+          + if .on then "with the CPU allowance" else "the CPU allowance spent" end
+      else
+        capacity_budget($s; $level[0].level; .[-1]; $c; $cpus)
+        | "\([(.cores | floor), 1] | max)\t\($level[0].mode), \($level[0].level)\(.share | percent_note)\u0027s \(.cores) cores"
+      end'); then
     why="could not read $(tilde "$READINGS")"
   elif [[ -z $out ]]; then
     why="no reading of the machine's load"

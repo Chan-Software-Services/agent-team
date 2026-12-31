@@ -549,6 +549,55 @@ SH
   assert_contains "$stderr" "team-heavy: could not write the cost sample to ~/.local/state/agent-team/capacity/costs.jsonl"
 }
 
+# A run's command, run with the allowance record's path and an exit status: the allowance empties as
+# it starts, the record written as the level step leaves it then, and it ends 2 seconds later with
+# that status.
+# shellcheck disable=SC2016 # expanded by the run's bash
+EMPTIES='mkdir -p "${0%/*}"
+  jq -cn "{burst: {on: false, base_since: (now | floor | todate), base_seconds: 0}}" >"$0"; sleep 2; exit "$1"'
+
+@test "on Linux a run that fails after the limit was the CPU base ends with how long it was slowed, which its cost line holds too" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" 7
+  assert_equal "$stderr" "team-heavy: this run was slowed for 1 of its 1 minute, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
+  jq -e '.slowed >= 1 and .slowed <= .seconds' "$COSTS"
+}
+
+@test "on Linux a slowed run that passed, or ended with 75, has no slowed line, and its cost line holds the seconds" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json status
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  for status in 0 75; do
+    rm -f "$record"
+    run_bin "-$status" --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" "$status"
+    assert_equal "$stderr" ""
+  done
+  jq -se 'length == 2 and all(.slowed >= 1)' "$COSTS"
+}
+
+@test "on Linux a run that fails with the limit at the CPU ceiling for its whole length says nothing of it, nor does one with no base_cores" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  mkdir -p "${record%/*}"
+  settings '{"base_cores": 4}'
+  # Time the limit was the base before the run is not the run's.
+  echo '{"burst": {"on": true, "base_since": null, "base_seconds": 500}}' >"$record"
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- sh -c 'sleep 1; exit 7'
+  assert_equal "$stderr" ""
+  settings '{}'
+  rm "$record"
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" 7
+  assert_equal "$stderr" ""
+  jq -se 'length == 2 and all(has("slowed") | not)' "$COSTS"
+}
+
+@test "the slowed line gives the slowed and the whole minutes of the run" {
+  run jq -rn -L "$REPO_ROOT/bin/lib" 'include "capacity"; include "stack"; slowed_line(840; 1200)'
+  assert_equal "$output" "this run was slowed for 14 of its 20 minutes, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
+}
+
 # Start a run for task <task> in the background whose command starts a sleep child, then holds
 # until stopped, or until teardown's release after a failure, and return once it runs: its pid and
 # its child's are in $BATS_TEST_TMPDIR/cmd and child, its stderr in run.err and its exit status,

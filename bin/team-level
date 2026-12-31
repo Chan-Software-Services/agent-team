@@ -62,7 +62,8 @@
 #          a reset slice, saying on stdout what it set on the slice and on the containers; exit 1
 #          when a limit could not be set, or there is no reading to size them by.
 #          On Linux: systemctl --user set-property --runtime agent-team.slice
-#          CPUQuota=<max(cores, min_cores) * 100>% MemoryHigh=<high> MemoryMax=<max>, high being
+#          CPUQuota=<max(cores, min_cores) * 100>% (with base_cores set, the workers' figure of
+#          the budget's CPU rule below, times 100) MemoryHigh=<high> MemoryMax=<max>, high being
 #          the largest of min_gib, the memory budget less the reservations of the team's stacks
 #          (which run outside the slice) and, while the slice uses more, the lower of its use and
 #          its MemoryHigh before (the budget here leaves the slice's own files in /tmp out of the
@@ -73,8 +74,9 @@
 #          is its working set, its cgroup's memory.current less its reclaimable page cache
 #          (bin/lib/working-set.awk), which the kernel drops first. A slice that is not installed is
 #          said with its fix, team-capacity install (Daniel's yes), and the
-#          rest still applies. On Linux and macOS: docker update --cpus <max(cores, min_cores)> on
-#          every running container labelled
+#          rest still applies. On Linux and macOS: docker update --cpus <max(cores, min_cores)>
+#          (with base_cores set, max(min_cores, L) of the CPU rule) on every running container
+#          labelled
 #          io.github.chanjdaniel.team.owner=agent-team (team-stack up gives a stack it starts the
 #          same); Docker not answering, or not within TEAM_DOCKER_SECONDS (30) for each docker
 #          call, is said on stderr, and a docker update that does not answer fails apply as one
@@ -82,10 +84,11 @@
 #          ~/.local/state/agent-team/level/applied.json: {at, mode, level, cpu_quota_percent,
 #          cpus, memory_high, memory_max}.
 # tick     The heartbeat's level step, after its capacity step, from the stored readings (it
-#          takes none). It first keeps the CPU allowance, when capacity.json sets base_cores:
+#          takes none). With base_cores set, it sets the limits by the CPU allowance as
+#          team-capacity status worked it out just now, and then keeps it in
 #          ~/.local/state/agent-team/level/allowance.json, {schema: "allowance/1", at, left,
-#          shrink, limited, burst, counters}, left in core-hours and counters in CPU seconds as
-#          team-capacity status worked them out just now, which nothing else writes.
+#          shrink, limited, burst, counters}, left in core-hours and counters in CPU seconds,
+#          which nothing else writes; apply, a change and the statuses read that file.
 #          In automatic mode at level L: when the newest reading picks below L, it records the drop
 #          to that pick at once; when the last change is at least rise_minutes
 #          old, and a reading at least rise_minutes old and every reading after it pick above L,
@@ -118,9 +121,13 @@
 #   cores   base_cores at full, the lower of it and minor_share * C at minor, whatever the other
 #           programs use; with base_cores unset, max(0, min(s * C, C - O_c - reserve_cores)),
 #           from the newest reading with CPU, s * C (the machine's cores) when none has
-#
-# so none's budget is 0, and without the figures a level's never more than what Daniel's programs
+# None's budget is 0, and without the figures a level's never more than what Daniel's programs
 # leave.
+# The CPU rule of a machine with base_cores set, which bin/lib/capacity.jq's burst_cores states:
+# the limit L is ceiling_cores while there is allowance and base_cores once it is spent (at minor
+# the lower of it and minor_share * C), and the slice, the workers', is held to max(min_cores, L
+# less the containers' and the coordinator's side's mean use between the last two looks of tick).
+# Each container is held to max(min_cores, L) on its own. A quota slows work and never stops it.
 # Every subcommand but status refuses on a machine that does not hold the lease. A level.jsonl
 # line that is not a level record is refused, naming its number.
 # Refused, exit 1, before it reads or changes anything: every subcommand but status in a worker
@@ -238,11 +245,13 @@ slice_bytes() {
   if [[ $value =~ ^[0-9]+$ ]]; then echo "$value"; else echo null; fi
 }
 
-# Apply the level's limits, as the header's apply says; each limit set is a line on stdout,
-# unless <quiet> is 1, and each one not set a line on stderr, but with <standing> 0 (tick's, every
-# 5 minutes) not the machine's standing state, macOS or a slice not installed; returns 1 when one
-# could not be set: apply_limits <quiet> [<standing>, default 1]
+# Apply the level's limits, as the header's apply says, by the allowance's record in <record file>;
+# each limit set is a line on stdout, unless <quiet> is 1, and each one not set a line on stderr,
+# but with <standing> 0 (tick's, every 5 minutes) not the machine's standing state, macOS or a slice
+# not installed; returns 1 when one could not be set:
+# apply_limits <quiet> [<standing>, default 1] [<record file>, default the kept one]
 apply_limits() {
+  local allowance=${3:-$ALLOWANCE}
   local quiet=$1 standing=${2:-1} failed=0 current=null previous=null out quota high max cpus high_words max_words kept rc silence
   local -a ids=()
   say() { ((quiet)) || printf '%s\n' "$*"; }
@@ -255,9 +264,10 @@ apply_limits() {
     previous=$(slice_bytes MemoryHigh)
   fi
   # The limits, as one line of the values and their words, then what is kept of them.
-  jq -r -L "$TEAM_LIB" --argjson current "$current" --argjson previous "$previous" '
+  [[ -f $allowance && -r $allowance ]] || allowance=/dev/null
+  jq -r -L "$TEAM_LIB" --argjson current "$current" --argjson previous "$previous" --rawfile allowance "$allowance" '
     include "capacity"; include "stack";
-    level_limits(.; $current; $previous) + {at: (now | floor | todate), mode, level}
+    level_limits(.; $current; $previous; $allowance | stored_burst) + {at: (now | floor | todate), mode, level}
     | ([.cpu_quota_percent, .memory_high, .memory_max, .cpus, (.memory_high | gib), (.memory_max | gib)] | map(tostring) | join("\t")),
       ({at, mode, level, cpu_quota_percent, cpus, memory_high, memory_max} | tojson)' "$work/state.json" >"$work/limits" ||
     die "could not size the limits"
@@ -407,23 +417,25 @@ stop_finished() {
   return "$failed"
 }
 
-# The CPU allowance's record as the state just gathered leaves it (bin/lib/capacity.jq's
-# capacity_allowance), written by a temporary file moved into place. Only tick writes it.
+# Keep the CPU allowance's record <file> (bin/lib/capacity.jq's capacity_allowance), by a temporary
+# file moved into place; an empty <file>, a machine with no allowance, is kept as nothing. Only tick
+# calls it: keep_allowance <file>
 keep_allowance() {
-  local record
-  record=$(jq -c '.allowance.record // empty' "$work/capacity.json") || die "could not read the allowance's record"
-  [[ -n $record ]] || return 0
+  [[ -s $1 ]] || return 0
   mkdir -p "${ALLOWANCE%/*}"
-  printf '%s\n' "$record" >"$ALLOWANCE.$$"
+  cp "$1" "$ALLOWANCE.$$"
   mv -f "$ALLOWANCE.$$" "$ALLOWANCE"
 }
 
 # The heartbeat's level step, as the header's tick says.
 tick() {
-  local failed=0 ts='' content planned=1 auto stale change level extra
+  local failed=0 ts='' content planned=1 auto stale change level extra record=$ALLOWANCE
   lease_gate "the heartbeat's level step"
   gather
-  keep_allowance
+  # The record of this look, taken before the auto step's second gather.
+  jq -c '.allowance.record // empty' "$work/capacity.json" >"$work/allowance.json" ||
+    die "could not read the allowance's record"
+  [[ ! -s $work/allowance.json ]] || record=$work/allowance.json
   if [[ $(state .mode) == auto ]]; then
     # The pick, then its staleness, its change, its level and the record's extra fields.
     { cat "$READINGS" 2>/dev/null || true; } | jq -Rnr -L "$TEAM_LIB" --slurpfile state "$work/state.json" '
@@ -451,7 +463,9 @@ tick() {
   fi
   # The stops' lines on stderr come before the limits', so a failed stop's own reason is the first
   # line the heartbeat logs.
-  apply_limits 1 0 2>"$work/apply.err" || failed=1
+  apply_limits 1 0 "$record" 2>"$work/apply.err" || failed=1
+  # Kept once the quota is set, so no run is admitted by a limit the slice does not yet have.
+  keep_allowance "$work/allowance.json"
   if ((planned)); then stop_finished || failed=1; fi
   cat "$work/apply.err" >&2
   return "$failed"

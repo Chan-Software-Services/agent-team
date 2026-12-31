@@ -63,8 +63,8 @@
 #         systemd's user manager does not answer or systemd-run cannot start the scope, it says so
 #         once on stderr and runs in the process group alone.
 #         At its end it appends one cost line {at, kind: "heavy:<kind>", peak_bytes, cpu_seconds,
-#         seconds, measure: "footprint", run: <the entry's id, where the run has one>} to
-#         ~/.local/state/agent-team/capacity/costs.jsonl,
+#         seconds, measure: "footprint", run: <the entry's id, where the run has one>, slowed:
+#         <seconds, where above 0>} to ~/.local/state/agent-team/capacity/costs.jsonl,
 #         which team-capacity costs learns from: the kind is --kind (tests/run gives tests-run,
 #         or tests-run-<part> for one part, team-checks checks:<project>), else the label's first
 #         word, its file name when it is a
@@ -81,6 +81,12 @@
 #         stopped (one stopped for memory pressure apart, below), or whose memory no look read,
 #         leaves no sample, said on stderr, and a sample that cannot be written is a line on stderr:
 #         neither changes the exit status.
+#         slowed is how long of the run the limit was the CPU base, on Linux with base_cores set
+#         in capacity.json, read from the level's allowance record as the run starts and as it
+#         ends. A run slowed so that then fails, but was not stopped and did not exit 75, says as
+#         its last line on stderr: "team-heavy: this run was slowed for <n> of its <m> minutes,
+#         since the allowance was empty: a time limit in it may be what failed, so run it again
+#         before you read it as a broken test".
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
@@ -186,6 +192,8 @@ LOCK=$HOME/.local/state/agent-team/heavy.lock
 # The lock the run table is read and changed under, team-capacity's admission lock.
 TABLE_LOCK=$HOME/.local/state/agent-team/capacity.lock
 COSTS=$HOME/.local/state/agent-team/capacity/costs.jsonl
+SETTINGS=$HOME/.config/agent-team/capacity.json
+ALLOWANCE=$HOME/.local/state/agent-team/level/allowance.json
 KILL_SECONDS=${TEAM_HEAVY_KILL_SECONDS:-10}
 RECHECK_SECONDS=${TEAM_HEAVY_RECHECK_SECONDS:-5}
 ASK_SECONDS=${TEAM_HEAVY_ASK_SECONDS:-30}
@@ -482,12 +490,13 @@ entry() {
 # whole_file when the run was given that reason and run, its entry's id, when it has one; a failure
 # is a line on stderr.
 write_cost() {
-  local kind=$1 peak=$2 cpu=$3 seconds=$4 err
+  local kind=$1 peak=$2 cpu=$3 seconds=$4 slowed=$5 err
   if ! err=$({ mkdir -p "${COSTS%/*}" &&
     jq -cn --arg at "$(date -u +%FT%TZ)" --arg kind "$kind" --argjson peak "$peak" --argjson cpu "$cpu" \
-      --argjson seconds "$seconds" --arg whole "$WHOLE_FILE" --arg run "$RUNS_ID" '{at: $at, kind: $kind, peak_bytes: $peak,
+      --argjson seconds "$seconds" --arg whole "$WHOLE_FILE" --arg run "$RUNS_ID" --argjson slowed "$slowed" '{at: $at, kind: $kind, peak_bytes: $peak,
         cpu_seconds: ($cpu * 100 | round / 100), seconds: $seconds, measure: "footprint"}
-        + if $whole == "" then {} else {whole_file: $whole} end + if $run == "" then {} else {run: $run} end' >>"$COSTS"; } 2>&1); then
+        + if $whole == "" then {} else {whole_file: $whole} end + if $run == "" then {} else {run: $run} end
+        + if $slowed == 0 then {} else {slowed: $slowed} end' >>"$COSTS"; } 2>&1); then
     echo "${0##*/}: could not write the cost sample to ${COSTS/#"$HOME"\//\~/}: ${err:-unknown error}" >&2
   fi
 }
@@ -832,6 +841,17 @@ wait_for_admission() {
   [[ -z $said ]] || say_started "$since"
 }
 
+# The seconds the limit has been the CPU base up to now, by the allowance's record: 0 with no
+# base_cores set or no record, and on macOS, which has no quota.
+base_seconds() {
+  local at=0
+  if [[ -f $SETTINGS && -f $ALLOWANCE && $(uname -s) == Linux ]]; then
+    at=$(jq -n -L "$TEAM_LIB" --slurpfile settings "$SETTINGS" --rawfile record "$ALLOWANCE" 'include "capacity"; include "stack";
+      if $settings[0].base_cores == null then 0 else $record | stored_burst | base_time(now) end' 2>/dev/null) || at=0
+  fi
+  echo "${at:-0}"
+}
+
 # execute <cost kind>: run the command in a process group of its own, on Linux in its scope, sample
 # its memory, append its cost line and end with its status. With no kind, for a run inside a test
 # run, only the process group, which a stop or a KILL of team-heavy ends: the command stays in the
@@ -839,7 +859,7 @@ wait_for_admission() {
 execute() {
   local kind=$1 rc=0 why='' started start peak cpu status sampler='' tmp
   local -a measure=()
-  local termed=0
+  local termed=0 base0=0 seconds slowed=0
   export TEAM_RUN_ENTRY=${TEAM_RUN_ENTRY:-${RUNS_ID:--}}
 
   tmp=$(team_mktemp -d)
@@ -858,6 +878,7 @@ execute() {
   fi
   # A background group reading a terminal would stop.
   if [[ -t 0 ]]; then exec </dev/null; fi
+  [[ -z $kind ]] || base0=$(base_seconds)
   start=$EPOCHSECONDS
   times >"$tmp/cpu0"
   # Job control gives the command a process group of its own, its pid.
@@ -931,22 +952,32 @@ execute() {
     times >"$tmp/cpu1"
     cpu=$(awk -v a="$(cpu_of "$tmp/cpu0")" -v b="$(cpu_of "$tmp/cpu1")" 'BEGIN { printf "%.2f\n", b - a }')
   fi
+  # How long of the run the limit was the base.
+  seconds=$((EPOCHSECONDS - start))
+  slowed=$(($(base_seconds) - base0))
+  slowed=$((slowed < 0 ? 0 : slowed > seconds ? seconds : slowed))
   if ((termed)) && [[ -s $tmp/relieved ]]; then
     say_relieved "$tmp/relieved"
     rc=75
     # Cut short, so its peak says something only when it is above what was estimated.
     if [[ -n $peak ]] && jq -e --argjson peak "$peak" '.estimate_bytes != null and $peak > .estimate_bytes' \
       "$RUNS_DIR/$RUNS_ID/entry.json" >/dev/null; then
-      write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+      write_cost "$kind" "$peak" "$cpu" "$seconds" "$slowed"
     fi
   elif ((stopping)); then
     echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
   elif [[ -n $peak ]] && ((peak > 0)); then
-    write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+    write_cost "$kind" "$peak" "$cpu" "$seconds" "$slowed"
   elif [[ -n $unit ]]; then
     echo "${0##*/}: the run's scope was never read, so it leaves no cost sample" >&2
   else
     echo "${0##*/}: the run ended before its memory was sampled, so it leaves no cost sample" >&2
+  fi
+  # The last line, so a failure a slow run may have caused is not read as a broken test. Not after
+  # 75, whose own last line says what to do.
+  if ((rc != 0 && rc != 75 && slowed > 0 && !stopping)); then
+    echo "${0##*/}: $(jq -nr -L "$TEAM_LIB" --argjson slowed "$slowed" --argjson seconds "$seconds" \
+      'include "capacity"; include "stack"; slowed_line($slowed; $seconds)')" >&2
   fi
   exit "$rc"
 }

@@ -5212,6 +5212,21 @@ cpu_reading() {
   assert_contains "$output" "unexpected argument '--json'"
 }
 
+@test "jobs: with base_cores set, the floor of what the workers are held to by the stored allowance record" {
+  # Spec decision 4's example on 12 cores: base 4, ceiling 9, containers 1, the coordinator's side
+  # 0.5, so the workers have 7.5 cores with allowance and 2.5 without.
+  echo '{"base_cores": 4, "ceiling_cores": 9}' >"$(mkdir -p "$HOME/.config/agent-team" && echo "$_")/capacity.json"
+  cpu_reading 2
+  allowance_record 3 0 '{}' '.burst = {on: true, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$output" 7
+  assert_equal "$stderr" "team-capacity: 7 at once, the floor of the workers' 7.5 cores, manual, full, with the CPU allowance"
+  allowance_record 0 0 '{}' '.burst = {on: false, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$output" 2
+  assert_equal "$stderr" "team-capacity: 2 at once, the floor of the workers' 2.5 cores, manual, full, the CPU allowance spent"
+}
+
 # pressure <system>: what memory_pressure prints on a machine whose uname says <system>, which is
 # replaced once the library is sourced.
 pressure() {
@@ -5830,4 +5845,47 @@ run_cost() {
   rm -r "${TEAM_CGROUP_ROOT:?}/sys/fs/cgroup/system.slice/docker-0123456789abcdef0123456789abcdef.scope"
   run_bin -0 --separate-stderr team-capacity status
   assert_contains "$output" "; could not read the counters of container docker-0123456789ab.scope"
+}
+
+@test "status: the limit goes to the base at no allowance left, and to the ceiling again only from a twentieth of it" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 0
+  # A record from ahead of the clock counts as no time, so left stays as written. A twentieth of the
+  # 5 core-hours is 0.25.
+  local left was want
+  while read -r left was want; do
+    allowance_record "$left" -600 '{"workers": 0}' ".burst = $was"
+    run_bin -0 --separate-stderr team-capacity status --json
+    assert_equal "left $left, was $was: $(jq '.allowance.record.burst.on' <<<"$output")" "left $left, was $was: $want"
+  done <<'DEFCASES'
+0     {"on":true}  false
+-0.1  null         false
+0.24  {"on":false} false
+0.24  {"on":true}  true
+0.25  {"on":false} true
+0.24  null         true
+DEFCASES
+  # The seconds at the base add up over the spells: when it turns off the spell's start is kept, and
+  # when it turns on again its length is added.
+  allowance_record 0 -600 '{"workers": 0}' '.burst = {on: true, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.base_since == .at and .burst.base_seconds == 40' <<<"$output" >/dev/null
+  allowance_record 1 -600 '{"workers": 0}' '.burst = {on: false, base_since: (now - 100 | floor | todate), base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record.burst | .base_since == null and .base_seconds >= 140 and .base_seconds < 200' <<<"$output" >/dev/null
+}
+
+@test "status: with base_cores set, runs are admitted to the cores of the ceiling with allowance and of the base once it is spent" {
+  allowance_machine
+  # As the level step left it: containers at 1 core and the coordinator's side at half of one.
+  allowance_record 5 -600 '{}' '.burst = {on: true, containers: 1, side: 0.5}'
+  run -0 --separate-stderr status_cores
+  assert_equal "$output" '{"limit":13,"base":6.5,"budget":8,"stacks":1,"workers":6.5,"overbook":2,"held":0,"free":13,"side":0.5,"ceiling":true}'
+  run_bin -0 team-capacity status
+  assert_contains "$output" "cores: runs hold 0 of 13, 13 free; the limit is 2 times a base of 6.5; the workers have 6.5, from a limit of 8 (the ceiling) less containers at 1 and the coordinator's side at 0.5"
+  allowance_record 0 -600 '{}' '.burst = {on: false, containers: 1, side: 0.5}'
+  run -0 --separate-stderr status_cores
+  assert_equal "$output" '{"limit":5,"base":2.5,"budget":4,"stacks":1,"workers":2.5,"overbook":2,"held":0,"free":5,"side":0.5,"ceiling":false}'
+  run_bin -0 team-capacity status
+  assert_contains "$output" "from a limit of 4 (the base, since the allowance is spent) less containers at 1 and the coordinator's side at 0.5"
 }

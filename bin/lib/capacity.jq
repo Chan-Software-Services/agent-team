@@ -382,10 +382,11 @@ def capacity_reading($in):
   # that none of those counters or the team's slice holds (on macOS, which has no counters, of
   # teamd's tree and of every team or gate process outside runs too); in_runs, those of each process
   # inside a macOS run, which the run is charged for, so that one that outlives it counts from
-  # there; and cores, the containers' CPU as Docker gives it, which macOS counts for the time since
-  # the last look. What Docker or systemd did not answer for is kept from the reading before, and
-  # with no session list, or no pid of teamd's, each process counted before is counted on while it
-  # lives, so that nothing counts whole twice.
+  # there; workers, procs' keys of the team or gate processes, which are no part of the
+  # coordinator's side; and cores, the containers' CPU as Docker gives it, which macOS counts for
+  # the time since the last look. What Docker or systemd did not answer for is kept from the reading
+  # before, and with no session list, or no pid of teamd's, each process counted before is counted
+  # on while it lives, so that nothing counts whole twice.
   | ($in.os == "linux") as $linux
   | ($in.prior_counted // {}) as $before
   | def kept($prefix): ($before.cgroups // {}) | with_entries(select(.key | startswith($prefix)));
@@ -430,6 +431,7 @@ def capacity_reading($in):
        counted: {os: $in.os, cgroups: ($teamd_group + $containers + (if $lead_path == null then {} else {lead: $lead_path} end)),
                  procs: ($side_seconds + $worker_seconds),
                  in_runs: $run_seconds,
+                 workers: (($worker_seconds | keys) - ($side_seconds | keys)),
                  cores: (if $linux then 0 elif $in.stacks == null then $before.cores // 0
                          else reading_stacks_cpu($in) end)},
        tasks: $tasks,
@@ -691,7 +693,11 @@ def capacity_status_text:
      | "memory: \(.reserved.bytes | gib) reserved of a budget of \(.room.budget_bytes | gib)"),
     (.cores
      | "cores: runs hold \(.held) of \(.limit), \(.free) free; the limit is \(.overbook) times a base of \(.base); "
-       + "the workers have \(.workers), from a budget of \(.budget) and stacks at \(.stacks)"),
+       + "the workers have \(.workers), from "
+       + if has("ceiling") then
+           "a limit of \(.budget) (\(if .ceiling then "the ceiling" else "the base, since the allowance is spent" end))"
+           + " less containers at \(.stacks) and the coordinator's side at \(.side)"
+         else "a budget of \(.budget) and stacks at \(.stacks)" end),
     (.settings.base_cores as $base | .allowance // empty
      | "allowance: \(.left * 10 | round / 10) of \(.of * 10 | round / 10) core-hours left above a base of \($base | cores_text)"
        + (if .unread == [] then ""
@@ -1093,10 +1099,31 @@ def capacity_room($s; $current; $r; $reserved):
 def runs_cores($costs; $s):
   [.[] | select(.state == "admitted") | .cores // kind_cores($costs; $s; .kind)] | add // 0;
 
-# The cores runs may use and hold at the level <level>, from the settings <s>, the stored readings'
-# samples <samples> (capacity_samples'), capacity_costs' array <costs>, the run table's entries
-# <runs> and the machine's cores <cpus>: {limit, base, budget, stacks, workers, overbook, held,
-# free}.
+# The team's CPU on a machine whose settings <s> set base_cores (spec decision 4 of the base and
+# burst), at the level <level>, of a machine of <cpus> cores, by <burst>, what the level step last
+# wrote to the allowance's record (capacity_allowance's; null with none): {on, limit, containers,
+# side, workers, each}.
+#   on          whether there is allowance, so the limit is the ceiling: true with no record
+#   limit       while on, ceiling_cores (0.75 of <cpus> with none given), else base_cores, as the
+#               level's budget of that figure (figure_budget's)
+#   containers  the containers' mean use between the last two looks, 0 with no record
+#   side        the coordinator's side's, likewise
+#   workers     max(min_cores, limit - containers - side): the team slice's CPU quota, and the base
+#               that the cores of runs and team-capacity jobs are counted from
+#   each        max(min_cores, limit): each container's own limit
+def burst_cores($s; $level; $burst; $cpus):
+  ($burst.on != false) as $on
+  | ($level | figure_budget($s; if $on then $s.ceiling_cores // ceiling_default($cpus) else $s.base_cores end; $cpus).amount) as $limit
+  | ($burst.containers // 0) as $containers
+  | ($burst.side // 0) as $side
+  | {on: $on, limit: $limit, containers: $containers, side: $side,
+     workers: ([$s.min_cores, $limit - $containers - $side] | max), each: ([$s.min_cores, $limit] | max)};
+
+# The cores runs may use and hold at the level <level>, from the settings <s>, the burst <burst> (as
+# burst_cores takes it), the stored readings' samples <samples> (capacity_samples'),
+# capacity_costs' array <costs>, the run table's entries <runs> and the machine's cores <cpus>:
+# {limit, base, budget, stacks, workers, overbook, held, free}, and with base_cores set also side
+# and ceiling.
 #   budget   the CPU budget (capacity_budget's) by the newest reading with CPU
 #   stacks   the mean of the stacks' cores over the readings of the 15 minutes before <now>, one
 #            without the figure counting as 0
@@ -1106,26 +1133,38 @@ def runs_cores($costs; $s):
 #   limit    cores_overbook (overbook) * base
 #   held     the admitted entries' cores (runs_cores')
 #   free     max(0, limit - held)
-def capacity_cores($s; $level; $samples; $costs; $runs; $cpus; $now):
+# With base_cores set, on either OS, budget is burst_cores' limit, stacks its containers, side its
+# side, workers and base its workers, and ceiling its on.
+def capacity_cores($s; $level; $burst; $samples; $costs; $runs; $cpus; $now):
   $samples.cpu as $c
-  | ([$samples.stack_cores[] | select(.at >= $now - 900) | .cores]
-     | if . == [] then 0 else add / length end) as $stacks
-  | def budget($by): capacity_budget($by; $level; null; $c; $cpus).cores;
-    def less_stacks: [$s.min_cores, . - $stacks] | max;
-  budget($s) as $budget
-  | ($budget | less_stacks) as $workers
-  | (if $samples.reading.os == "macos" then budget($s + {reserve_cores: 0}) | less_stacks else $workers end) as $base
-  | ($s.cores_overbook * $base) as $limit
+  | (if $s.base_cores != null then
+       burst_cores($s; $level; $burst; $c.cpu.cpus // $cpus)
+       | {base: .workers, budget: .limit, stacks: .containers, workers, more: {side: (.side | hundredths), ceiling: .on}}
+     else
+       ([$samples.stack_cores[] | select(.at >= $now - 900) | .cores]
+        | if . == [] then 0 else add / length end) as $stacks
+       | def budget($by): capacity_budget($by; $level; null; $c; $cpus).cores;
+         def less_stacks: [$s.min_cores, . - $stacks] | max;
+       budget($s) as $budget
+       | ($budget | less_stacks) as $workers
+       | {base: (if $samples.reading.os == "macos" then budget($s + {reserve_cores: 0}) | less_stacks else $workers end),
+          budget: $budget, stacks: $stacks, workers: $workers, more: {}}
+     end) as $by
+  | ($s.cores_overbook * $by.base) as $limit
   | ($runs | runs_cores($costs; $s)) as $held
-  | {limit: ($limit | hundredths), base: ($base | hundredths), budget: $budget, stacks: ($stacks | hundredths),
-     workers: ($workers | hundredths), overbook: $s.cores_overbook, held: ($held | hundredths),
-     free: ([0, $limit - $held] | max | hundredths)};
+  | {limit: ($limit | hundredths), base: ($by.base | hundredths), budget: ($by.budget | hundredths),
+     stacks: ($by.stacks | hundredths), workers: ($by.workers | hundredths), overbook: $s.cores_overbook,
+     held: ($held | hundredths), free: ([0, $limit - $held] | max | hundredths)}
+    + $by.more;
 
 # The team slice's limits and the containers' CPU for the level's state <state> (level_state's, its
 # budget's memory not null), from the slice's current use <current> and MemoryHigh <previous>
-# (bytes, null when unknown or infinity), with s its settings:
-#   cpu_quota_percent  max(cores, min_cores) * 100, rounded
-#   cpus               max(cores, min_cores), for docker update --cpus
+# (bytes, null when unknown or infinity) and the burst <burst> (as burst_cores takes it), with s its
+# settings:
+#   cpu_quota_percent  max(cores, min_cores) * 100, rounded; with base_cores set, burst_cores'
+#                      workers instead
+#   cpus               max(cores, min_cores), for docker update --cpus; with base_cores set,
+#                      burst_cores' each instead
 #   memory_high        max(min_gib, the memory budget with the slice's own files in /tmp
 #                      (reading.team_tmpfs) out of the other programs' memory, less the stacks'
 #                      reservations (they run outside the slice), min(current, previous)). The
@@ -1135,15 +1174,17 @@ def capacity_cores($s; $level; $samples; $costs; $runs; $cpus; $now):
 #                      never below the lower of that use and its MemoryHigh before, so a drop
 #                      reclaims through stops and stows, and lowered as the use falls
 #   memory_max         max(memory_high, current) + 1 GiB, so a drop never kills a worker
-def level_limits($state; $current; $previous):
+def level_limits($state; $current; $previous; $burst):
   $state.settings as $s | $state.budget as $budget | $state.reading as $r
   | ([$state.reserved[] | select(.kind | startswith("stack:")) | .bytes] | add // 0) as $stacks
   | {memory: {total: $r.total, others: ([$r.others_memory - $r.team_tmpfs, 0] | max)}} as $without_tmpfs
   | ([capacity_budget($s; $state.level; $without_tmpfs; null; 0).memory_bytes - $stacks, 0] | max) as $part
   | ([$current // 0, $previous // ($current // 0)] | min) as $held
   | ([$s.min_gib * 1073741824, $part, $held] | max | floor) as $high
-  | ([$budget.cores, $s.min_cores] | max) as $cores
-  | {cpu_quota_percent: ($cores * 100 | round), cpus: ($cores | hundredths), memory_high: $high,
+  | (if $s.base_cores != null then burst_cores($s; $state.level; $burst; $r.cpus // $state.cpus)
+     else ([$budget.cores, $s.min_cores] | max) as $cores | {workers: $cores, each: $cores}
+     end) as $cpu
+  | {cpu_quota_percent: ($cpu.workers * 100 | round), cpus: ($cpu.each | hundredths), memory_high: $high,
      memory_max: (([$high, $current // 0] | max) + 1073741824 | floor)};
 
 # <share> as a percentage: 0.3 is "30%".
@@ -1317,6 +1358,18 @@ def runs_charge($record; $in):
 # minor at the lower of it and minor_share of the cores.
 # A counter lower than the record's counts whole, as a new one does, and a clock put back is no
 # time.
+# The record's burst is what the quota is worked out from (burst_cores), {on, base_since,
+# base_seconds, containers, side}:
+#   on            false from the look that finds left at 0 or less to the one that finds it at a
+#                 twentieth of the allowance in force or more
+#   base_since    when the look turned on off, null while it is on
+#   base_seconds  the seconds on was off before base_since, so that the time it has been off up to
+#                 <t> is base_seconds, plus <t> less base_since while it is off
+#   containers    the containers' mean use in cores between the record before and this one
+#   side          the coordinator's side's, likewise: teamd's service, the lead slice and the
+#                 processes counted by pid that are neither team's nor the gate's
+# With no record before, containers and side are 0; at one within a second of the record before,
+# they are that record's.
 def capacity_allowance($s; $in):
   def shown: . * 10000 | round / 10000;
   if $s.base_cores == null or $in.counted == null then null
@@ -1338,31 +1391,67 @@ def capacity_allowance($s; $in):
     # The floor is from the machine's figures, not the shrunk allowance: an interval's overrun is
     # never forgiven.
     | (- ([$s.allowance_core_hours / 10, (($s.ceiling_cores // ceiling_default($in.cpus)) - $s.base_cores) / 12] | max)) as $floor
-    | (if $record == null then $of / 2
+    | (($record.burst | objects) // {}) as $was
+    | (if $record == null then null else [0, $in.now - ($record.at | fromdateiso8601)] | max end) as $since
+    | [$now | to_entries[] | .key as $key | ($record.counters[$key] // 0) as $then
+       | {key: $key, value: (.value | if . >= $then then . - $then else . end)}] as $deltas
+    | def mean_cores(of_side): ([$deltas[] | select(.key | of_side) | .value] | add // 0) / $since;
+    (if $record == null then $of / 2
        else ([0, $in.now - ($record.at | fromdateiso8601)] | max / 3600) as $hours
          | (if $in.level == "minor" and $in.cpus > 0
             then $in.level | figure_budget($s; $s.base_cores; $in.cpus).amount
             else $s.base_cores end) as $base
-         | ([$now | to_entries[] | .key as $key | ($record.counters[$key] // 0) as $then
-             | .value | if . >= $then then . - $then else . end] | add // 0) as $counted
+         | ([$deltas[].value] | add // 0) as $counted
          # Docker gives macOS the containers' CPU now and no counter, so it stands for the time
          # since the record that the machine was on, 10 minutes at most: two of tick's looks.
          | ($counted + $runs.used
             + $in.counted.cores * ([0, ([600, $in.now - ([($record.at | fromdateiso8601), $in.boot] | max)] | min)] | max)) as $used
          | [$floor, ([$of, $record.left + $base * $hours - $used / 3600] | min)] | max
        end | shown) as $left
+    | (if $left <= 0 then false elif $left >= $of / 20 then true else $was.on != false end) as $on
+    | (try ($was.base_since | fromdateiso8601) catch null) as $off
+    | (if $record == null then {containers: 0, side: 0}
+       elif $since < 1 then {containers: ($was.containers // 0), side: ($was.side // 0)}
+       else {containers: (if $in.counted.os == "macos" then $in.counted.cores
+                          else mean_cores(startswith("container:")) end | shown),
+             side: (mean_cores(. == "teamd" or . == "lead"
+                      or (startswith("proc:") and (IN($in.counted.workers // [] | .[]) | not))) | shown)}
+       end) as $means
+    | {on: $on,
+       base_since: (if $on then null elif $off != null then $was.base_since else $in.now | floor | todate end),
+       base_seconds: ((($was.base_seconds | numbers) // 0)
+                      + if $on and $off != null then [0, ($in.now | floor) - $off] | max else 0 end)} as $state
     | {left: $left, of: ($of | shown), unread: $unread,
        record: {schema: "allowance/1", at: ($in.now | floor | todate), left: $left, shrink: $shrink,
-                limited: $record.limited, burst: $record.burst,
+                limited: $record.limited, burst: ($state + $means),
                 counters: ((($record.counters // {}) | with_entries(select(.key | IN($unread[]))))
                            + ($in.counted.in_runs // {}) + $now + $runs.counters)}}
   end;
+
+# The burst of the allowance's record from that file's text <.> (capacity_allowance's), or null
+# with none that can be read.
+def stored_burst: (try (fromjson | .burst | objects) catch null) // null;
+
+# The seconds the burst <.> (stored_burst's) says the limit has been the base up to <$now>, 0 for
+# none.
+def base_time($now):
+  if . == null then 0
+  else ((.base_seconds | numbers | floor) // 0)
+    + (if .on == false then [0, ($now | floor) - (try (.base_since | fromdateiso8601) catch ($now | floor))] | max else 0 end)
+  end;
+
+# The last line of a run that failed after the limit was the base for <$slowed> of its <$seconds>,
+# each as its nearest whole minute, at least 1.
+def slowed_line($slowed; $seconds):
+  def minutes: [1, (. / 60 | round)] | max;
+  "this run was slowed for \($slowed | minutes) of its \($seconds | minutes) minute\(if ($seconds | minutes) == 1 then "" else "s" end), since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test";
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
 # admitted (the admissions kept), readings (readings.jsonl's lines, an array of strings) or samples
 # (capacity_samples' of those), now, kept_at (as capacity_reservations takes it), freed (session
-# ids), cpus (the machine's cores, 0 when they cannot be counted)}.
+# ids), cpus (the machine's cores, 0 when they cannot be counted), record (the allowance's record's
+# text, "" with none), allowance (null, or capacity_allowance's $in but for what is named above)}.
 def capacity_status_object($in):
   ($in.samples // capacity_samples($in.readings)) as $samples
   | $samples.reading as $r
@@ -1374,11 +1463,12 @@ def capacity_status_object($in):
   | {schema: "team-capacity/1", machine: ($in.machine | select(. != "") // null), settings: $s,
      stale: ($r == null or ($r.at | fromdateiso8601) < $in.now - 900), reading: $r,
      reserved: ($split + {items: $items}), room: capacity_room($s; $in.level; $r; $split.bytes),
-     cores: capacity_cores($s; $in.level.level; $samples; $in.costs; $in.runs; $in.cpus; $in.now),
+     cores: capacity_cores($s; $in.level.level; $in.record // "" | stored_burst; $samples; $in.costs; $in.runs;
+                           $in.cpus; $in.now),
      allowance: (if $in.allowance == null then null
                  else capacity_allowance($s; $in.allowance
-                                             + {level: $in.level.level, now: $in.now, cpus: ($r.cpu.cpus // $in.cpus),
-                                                runs: $in.runs}) end)};
+                                             + {record: ($in.record // ""), level: $in.level.level, now: $in.now,
+                                                cpus: ($r.cpu.cpus // $in.cpus), runs: $in.runs}) end)};
 
 # The estimate a waiter's run is admitted at ($costs as kind_estimate takes it): its kind's, and
 # while that kind has fewer than 5 samples no more than its seed_kind's.

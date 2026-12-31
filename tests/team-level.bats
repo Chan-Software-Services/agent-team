@@ -289,7 +289,8 @@ high_and_budget() {
   assert_contains "$output" "  cores: 7.2, this machine's base_cores, of 12; other programs use 11"
   slice_use 1
   run_bin -0 team-level apply
-  assert_equal "$(slice_calls)" "CPUQuota=720% MemoryHigh=$((16 * GIB)) MemoryMax=$((17 * GIB))"
+  # With no allowance record the CPU limit is the ceiling, here its default, 0.75 of the 12 cores.
+  assert_equal "$(slice_calls)" "CPUQuota=900% MemoryHigh=$((16 * GIB)) MemoryMax=$((17 * GIB))"
 
   # Minor takes the lower of each figure and minor_share of the machine.
   run_bin -0 team-level minor
@@ -826,4 +827,173 @@ team-level: could not stop conventioner-9 of T9 (team-stack: docker compose stop
   run_bin -0 --separate-stderr team-level tick
   jq -e '.schema == "allowance/1" and .left == 2.5 and .shrink == 1 and (.at | fromdateiso8601) > now - 600' \
     "$record" >/dev/null
+}
+
+# A counter's cgroup <path> under the sandbox's cgroup root, at <cpu seconds>: cpu_counter <path>
+# <seconds>
+cpu_counter() {
+  mkdir -p "$TEAM_CGROUP_ROOT$1"
+  printf 'usage_usec %s\nuser_usec 0\n' "$(($2 * 1000000))" >"$TEAM_CGROUP_ROOT$1/cpu.stat"
+}
+
+# The workers' slice's CPU, the team container's and teamd's unit's, each in CPU seconds:
+# counted_cpu <workers> <container> <teamd>
+counted_cpu() {
+  local teamd
+  teamd=$(user_cgroup agent-team-teamd.service)
+  cpu_counter "/sys/fs/cgroup$(user_cgroup agent-team.slice)" "$1"
+  cpu_counter /sys/fs/cgroup/system.slice/docker-aaa.scope "$2"
+  cpu_counter "/sys/fs/cgroup$teamd" "$3"
+  echo "$teamd" >"$HOME/.fake-systemd/agent-team-teamd.service.ControlGroup"
+}
+
+# Decision 4's machine: a base of 4 cores, a ceiling of 9 and an allowance of 5 core-hours, a team
+# container in a control group of its own and teamd's unit, every counter at 0, and the reading
+# that says what to count.
+burst_machine() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 4, "ceiling_cores": 9, "allowance_core_hours": 5}' >"$HOME/.config/agent-team/capacity.json"
+  docker_state containers 'map(if .Name == "/conventioner-2-backend-1" then .State.Pid = 501 else . end)'
+  printf '501\t1\t1024\t0\t\t/system.slice/docker-aaa.scope\n' >>"$TEAM_READING_PROCS"
+  counted_cpu 0 0 0
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
+# The quota the last tick set, and applied.json's, is <percent> and up to 5 more: an hour-old record
+# is a few seconds older by the time tick reads it, so the mean use it works out is a little lower:
+# assert_quota <percent>
+assert_quota() {
+  local set
+  set=$(slice_calls | grep -o 'CPUQuota=[0-9]*%' | tr -dc 0-9)
+  if ((set < $1 || set > $1 + 5)); then
+    echo "CPUQuota=$set%, expected $1% to $(($1 + 5))%"
+    return 1
+  fi
+  assert_equal "$(jq '.cpu_quota_percent' "$HOME/.local/state/agent-team/level/applied.json")" "$set"
+}
+
+# The allowance's record of an hour ago, with <left> core-hours and every counter at 0:
+# hour_old_record <left> [<filter>]
+hour_old_record() {
+  mkdir -p "$HOME/.local/state/agent-team/level"
+  jq -cn --argjson left "$1" '{schema: "allowance/1", at: (now - 3600 | floor | todate), left: $left, shrink: 1,
+    limited: null, burst: null,
+    counters: {workers: 0, teamd: 0, "container:/system.slice/docker-aaa.scope": 0}} | '"${2:-.}" \
+    >"$HOME/.local/state/agent-team/level/allowance.json"
+}
+
+@test "tick holds the workers to the ceiling with allowance and to the base without, less the containers and the coordinator's side" {
+  burst_machine
+  # An hour of one core of containers' and half of one of teamd's since the record.
+  hour_old_record 1
+  counted_cpu 0 3600 1800
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 750
+  assert_contains "$(update_calls)" "update --cpus 9 "
+  assert_equal "$(jq '.cpus' "$HOME/.local/state/agent-team/level/applied.json")" 9
+  # The same hour with six more core-hours of the workers', which empties it.
+  hour_old_record 0.2
+  counted_cpu 21600 3600 1800
+  : >"$STUB_CALLS/systemctl.log"
+  : >"$STUB_CALLS/docker.log"
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 250
+  assert_contains "$(update_calls)" "update --cpus 4 "
+  assert_equal "$(jq '.cpus' "$HOME/.local/state/agent-team/level/applied.json")" 4
+}
+
+@test "tick leaves the workers min_cores when containers use the whole limit, and holds no container under it" {
+  burst_machine
+  jq '.min_cores = 5' "$HOME/.config/agent-team/capacity.json" >"$BATS_TEST_TMPDIR/capacity.json"
+  cp "$BATS_TEST_TMPDIR/capacity.json" "$HOME/.config/agent-team/capacity.json"
+  # An hour in which containers that wake up use nine cores, of a ceiling of nine.
+  hour_old_record 4
+  counted_cpu 0 32400 0
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 --separate-stderr team-level tick
+  # The allowance paid for it, so the limit is the base, under min_cores: 5 for each.
+  assert_equal "$(slice_calls | grep -o 'CPUQuota=[0-9]*%')" "CPUQuota=500%"
+  assert_contains "$(update_calls)" "update --cpus 5 "
+  assert_equal "$(jq -c '[.cpu_quota_percent, .cpus]' "$HOME/.local/state/agent-team/level/applied.json")" '[500,5]'
+}
+
+@test "tick takes containers that woke since the last look off the workers' quota and charges them to the allowance" {
+  burst_machine
+  hour_old_record 2
+  counted_cpu 0 0 0
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 900
+  # The containers wake up, at six cores for the hour up to the next look.
+  local record=$HOME/.local/state/agent-team/level/allowance.json before
+  jq '.at = (now - 3600 | floor | todate)' "$record" >"$record.new" && mv "$record.new" "$record"
+  before=$(jq '.left' "$record")
+  counted_cpu 0 21600 0
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 300
+  # Six core-hours used and the base's four filled in.
+  assert_equal "$(jq --argjson before "$before" '$before - .left | . * 10 | round / 10' "$record")" 2
+}
+
+@test "check passes the quota tick set with allowance and without, and warns on one it did not set" {
+  burst_machine
+  local quota="agent-team.slice's CPU quota"
+  hour_old_record 1
+  run_bin -0 --separate-stderr team-level tick
+  run_bin team-capacity check
+  [[ $output != *"$quota"* ]]
+  hour_old_record 0.2
+  counted_cpu 21600 3600 1800
+  run_bin -0 --separate-stderr team-level tick
+  run_bin team-capacity check
+  [[ $output != *"$quota"* ]]
+  systemctl --user set-property --runtime agent-team.slice CPUQuota=50%
+  run_bin team-capacity check
+  assert_contains "$output" "$quota is 50%, not the level's "
+}
+
+@test "tick says a quota it cannot set and still writes the allowance's record" {
+  burst_machine
+  hour_old_record 1
+  local record=$HOME/.local/state/agent-team/level/allowance.json before
+  before=$(jq -r .at "$record")
+  touch "$HOME/.fake-systemd/down"
+  run_bin -1 --separate-stderr team-level tick
+  assert_contains "$stderr" "team-level: could not set agent-team.slice's limits (systemctl --user set-property: Failed to connect to user scope bus"
+  [[ $(jq -r .at "$record") != "$before" ]]
+}
+
+# Whether the run's command holds: run_holds <dir>
+run_holds() { [[ -e $1/held ]]; }
+
+@test "a run live as the allowance empties runs on under the base tick sets, and ends with its own status, signalled by nobody" {
+  local dir=$BATS_TEST_TMPDIR
+  burst_machine
+  hour_old_record 1
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 900
+  # The run's command marks that it holds and any signal it gets, and ends with 7 once released.
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  "$REPO_ROOT/bin/team-heavy" run --wait 0 -- bash -c 'trap "echo >>\"$0/signalled\"" INT TERM HUP
+    touch "$0/held"
+    for _ in {1..600}; do [[ ! -e $0/release ]] || exit 7; sleep 0.1; done
+    exit 9' "$dir" 2>"$dir/run.err" 3>&- &
+  local run=$! status=0
+  wait_for_condition --alive "$run" 30 "the run's command to start" run_holds "$dir"
+  # The hour that empties it.
+  hour_old_record 0.2
+  counted_cpu 21600 3600 1800
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 250
+  [[ $(slice_calls) != *kill* && $(cat "$STUB_CALLS/systemctl.log") != *" stop "* ]]
+  # Long enough under the base for a whole second of it.
+  sleep 1.1
+  touch "$dir/release"
+  wait "$run" || status=$?
+  assert_equal "$status" 7
+  [[ ! -e $dir/signalled ]]
+  assert_equal "$(tail -n 1 "$dir/run.err")" "team-heavy: this run was slowed for 1 of its 1 minute, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
 }
