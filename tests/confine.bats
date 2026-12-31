@@ -1463,7 +1463,6 @@ planner,reviewer env PWTEST_CACHE_DIR @SESSION_CACHE@/playwright-transform
 planner,reviewer env PUPPETEER_TMP_DIR @SESSION_CACHE@
 planner,reviewer,lead env RUSTC_WRAPPER
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
-planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup
@@ -1504,7 +1503,7 @@ lead env GH_TOKEN not-a-token'
     npm_config_cache: "\($c)/npm", npm_config_store_dir: "\($c)/pnpm-store", GOMODCACHE: "\($c)/go-mod",
     CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv",
     NODE_COMPILE_CACHE: "\($c)/node-compile-cache", PWTEST_CACHE_DIR: "\($c)/playwright-transform", PUPPETEER_TMP_DIR: $c, RUSTC_WRAPPER: "",
-    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
@@ -1545,7 +1544,7 @@ $SFILE"
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock" \
     dir "$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}")]"
-  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 16
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 15
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
   session_dir

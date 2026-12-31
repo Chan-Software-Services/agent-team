@@ -333,7 +333,6 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["status"],
     &["sessions"],
     &["report", "show", "T1", "20261204T101500Z-0a1b2c"],
-    &["uptake", "codegraph"],
     &["lease", "check"],
     &["lease", "take"],
     &["lease", "renew"],

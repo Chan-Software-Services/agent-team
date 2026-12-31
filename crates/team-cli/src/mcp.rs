@@ -62,7 +62,7 @@ impl Server<'_> {
         let id = request.id?;
         let params = request.params;
         let result = match request.method.as_deref() {
-            Some("initialize") => stdio_mcp::initialize(&params, "team", None),
+            Some("initialize") => stdio_mcp::initialize(&params, "team"),
             Some("ping") => json!({}),
             Some("tools/list") => stdio_mcp::tools_list(json!({
                 "name": TOOL,

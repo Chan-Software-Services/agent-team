@@ -31,8 +31,7 @@ use team_api::wire::{
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
     LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NamedSession,
     OweDoneRequest, PostRequest, PostTo, PushDue, ReadWordAnswer, ReadWordRequest, ReplayStatus,
-    StreamFrame, Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home,
-    socket_path,
+    StreamFrame, Unextended, WordMessage, canonical_home, socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
@@ -2465,118 +2464,6 @@ fn an_allowed_way_report_is_logged_denied_and_tells_the_coordinator_nothing() {
         "{}",
         home.text()
     );
-    let output = terminate(&mut service);
-    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
-}
-
-const UPTAKE_LEDGER: &str = concat!(
-    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"aaaa1111","toolkits":["codegraph"],"worktree":"/work/T1-01","ticket":"01","brief":"brief-build-01","project":"agent-team"}"#,
-    "\n",
-    r#"{"ts":"2026-12-01T00:01:00Z","task":"T1","event":"launch","role":"reviewer","session":"cccc3333","toolkits":[],"worktree":"/work/T1","project":"agent-team"}"#,
-    "\n",
-    r#"{"ts":"2026-12-01T00:02:00Z","task":"T1","event":"launch","role":"coordinator","session":"eeee5555","toolkits":[],"worktree":"/work/T1"}"#,
-    "\n",
-);
-
-fn tool_use(name: &str, input: &Value) -> String {
-    json!({
-        "type": "assistant",
-        "message": {
-            "content": [{"type": "tool_use", "name": name, "input": input}],
-            "usage": {"input_tokens": 10, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200},
-        },
-    })
-    .to_string()
-}
-
-#[test]
-fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
-    let home = Home::new();
-    fs::write(home.ledger(), UPTAKE_LEDGER).expect("the ledger");
-    let project = home.root.join(".claude/projects/-work-T1-01");
-    fs::create_dir_all(&project).expect("the transcript directory");
-    let transcript = [
-        tool_use("Bash", &json!({"command": "grep -rn foo src"})),
-        tool_use(
-            "mcp__codegraph__codegraph_explore",
-            &json!({"query": "foo"}),
-        ),
-    ]
-    .join("\n");
-    fs::write(project.join("aaaa1111-0000.jsonl"), transcript).expect("the transcript");
-    let mut service = home.serve(SAFETY_IDLE);
-    let client = home.connect(&mut service);
-
-    let answer = client
-        .uptake(&UptakeQuery {
-            tool: UptakeTool::Codegraph,
-            project: Some("agent-team".to_owned()),
-            since: None,
-            until: Some("2026-12-02T00:00:00Z".to_owned()),
-            split: None,
-        })
-        .expect("the uptake");
-    let rows: Vec<String> = answer
-        .groups
-        .iter()
-        .map(|group| {
-            format!(
-                "{} {:?} {:?} {} {} {} {} {} {:?} {} {:?}",
-                group.role,
-                group.period,
-                group.arm,
-                group.sessions,
-                group.read,
-                group.missing,
-                group.using,
-                group.calls,
-                group.first,
-                group.after_search,
-                group.end_context,
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            "builder All Codegraph 1 1 0 1 1 Some(UptakeSpread { median: 2, min: 2, max: 2 }) 1 Some(1210)",
-            "reviewer All Without 1 0 1 0 0 None 0 None",
-        ]
-    );
-    assert_eq!(
-        answer.stop_rule,
-        UptakeStopRule {
-            read: 1,
-            using: 1,
-            share: Some("100.0".to_owned()),
-            under_a_third: false,
-        }
-    );
-
-    let outside = client
-        .uptake(&UptakeQuery {
-            tool: UptakeTool::Codegraph,
-            project: None,
-            since: None,
-            until: Some("2026-12-02T00:00:00Z".to_owned()),
-            split: Some("2026-12-03T00:00:00Z".to_owned()),
-        })
-        .expect_err("a split after until is refused");
-    assert_eq!(outside.class(), Class::Refused);
-    assert_eq!(outside.reason_id(), "split_outside_window");
-    for since in ["yesterday", "2026-13-99T99:99:99Z"] {
-        let unreadable = client
-            .uptake(&UptakeQuery {
-                tool: UptakeTool::Codegraph,
-                project: None,
-                since: Some(since.to_owned()),
-                until: None,
-                split: None,
-            })
-            .expect_err("a time that is no timestamp is refused");
-        assert_eq!(unreadable.class(), Class::Refused, "{since}");
-    }
-
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }

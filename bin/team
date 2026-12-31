@@ -2,7 +2,7 @@
 # The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and
 # conversations through the door, Daniel's words, the inbox, owes, notices and production checks,
 # the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook
-# that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
+# that records a consult, a launch's rendered config and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -74,11 +74,9 @@
 #   team preference settle --ask <task>/<id> --message <id>
 #   team guard fence [--coordinator | --assistant]
 #   team guard lead --dir <directory> [--prompt <file>]
-#   team hook codegraph-reminder | consult-record
+#   team hook consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --launcher <path>
 #     [--project <name> --worktree <path>]
-#   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>]
-#     [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]
 #   team fetch --capabilities [--json] | --install | --stats [--json]
 #   team <command> --help[=brief|full] [--json]
@@ -98,11 +96,11 @@
 # (team_cli_path 5), since a hook never runs a build: while another process holds the build lock (a
 # build, or a follow moving the code checkout) it waits at most 5 seconds for it, and a team still
 # missing or stale is refused.
-# team hook is a hook's too (the workers' PreToolUse reminder) that only informs and never blocks:
-# it runs with no team home named and is never built (team_cli_path 5), as team guard is, but a
-# missing or stale team, or any failure of the launcher's or of team's, exits 0 with nothing on
-# stdout or stderr (team's stdout is passed on only when it exits 0), so the tool call goes on as
-# if the hook were not there.
+# team hook is a hook's too (team hook consult-record, which records a consultant's verdict when the
+# consultant stops) and never blocks: it runs with no team home named and is never built
+# (team_cli_path 5), as team guard is, but a missing or stale team, or any failure of the launcher's
+# or of team's, exits 0 with nothing on stdout or stderr (team's stdout is passed on only when it
+# exits 0), so the session goes on as if the hook were not there.
 # team fetch --changes lists the times at which a reel's or a video's picture changes, measured on
 # a small copy of it, so small text that appears over moving footage may not be listed.
 # Exits as team does: 0 done, 1 refused, 2 a malformed line, 70 a bug, 75 unavailable (no teamd
@@ -117,8 +115,8 @@ set -euo pipefail
 team_words=("$@")
 team_home_report=1
 set --
-# The hook that only informs exits 0, silent, however it ends, the library's refusals included,
-# which an EXIT trap set before the library takes as the script's exit action.
+# team hook exits 0 however it ends, with nothing on stderr, the library's refusals included, which
+# an EXIT trap set before the library takes as the script's exit action.
 if [[ ${team_words[0]:-} == hook ]]; then
   exec 2>/dev/null
   trap 'exit 0' EXIT

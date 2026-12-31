@@ -330,7 +330,7 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, a builder's alone told its project and worktree, and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session, a builder's alone told its project and worktree, none but ops another server, and is allowed its report tool" {
   open_task T7
   ops_stub
   local role t=$TEAM_HOME/tasks/T7 stem place
@@ -347,28 +347,13 @@ run_fake() {
     assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --argjson place "$place" \
       '{command: "\($code)/bin/team", args: (["mcp", "--task", "T7", "--session", "T7-\($role)"] + $place)}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
+    [[ $role == ops ]] || assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$stem.json")" "$role: [\"team\"]"
   done
   # A ticket's builder reports as its own session, from its own worktree.
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
   assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" \
     "$(jq -cn --arg wt "$(realpath "$twt")" '["mcp", "--task", "T7", "--session", "T7-builder-03", "--project", "proj", "--worktree", $wt]')"
-}
-
-@test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
-  open_task T7
-  stub_command codegraph
-  stub_script codegraph <<<'jq -cn --arg dir "${!#}" "{initialized: true, projectPath: \$dir}"'
-  mkdir "$wt1/.codegraph"
-  : >"$wt1/.codegraph/codegraph.db"
-  local role t=$TEAM_HOME/tasks/T7
-  for role in planner builder reviewer; do
-    run_bin -0 --separate-stderr team-worker T7 "$role" "$wt1" -- go
-    assert_equal "$role: $(grep -i 'codegraph' <<<"$stderr" || true)" "$role: "
-    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"team\"]"
-    run -1 grep -iF 'codegraph' "$(prompt_file)"
-  done
-  assert_equal "$(stub_calls codegraph)" ""
 }
 
 @test "a toolkit's server named team is replaced by the launch's built-in one" {
@@ -2341,7 +2326,7 @@ write_confined() {
     CARGO_HOME: "\($cache)/cargo", PIP_CACHE_DIR: "\($cache)/pip", UV_CACHE_DIR: "\($cache)/uv",
     NODE_COMPILE_CACHE: "\($cache)/node-compile-cache", PWTEST_CACHE_DIR: "\($cache)/playwright-transform",
     PUPPETEER_TMP_DIR: $cache, RUSTC_WRAPPER: "",
-    SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
     --argjson env "$env" '[$role, $writes, $env]')"
@@ -3674,7 +3659,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local s=$TEAM_HOME/tasks/T7/settings.ops.json rule
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The write hook holds the session to that one file, and blocks when it fails.
   assert_equal "$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | endswith("/scratch-only-edits"))
     | [.command, .args, .onFailure, .timeout]]' "$s")" \
@@ -3754,7 +3739,7 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
 
   local s=$t/settings.ops.json
   assert_prod_write_gated "$s"
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The ops log's hooks cover both toolkits' tools, and block a write whose line is lost.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log"))
     | "\(.matcher) \(.hooks[0].onFailure)"' "$s")" '^mcp__.*(prod-(read|write|mongo)|vercel-read).*__ block'
@@ -3801,7 +3786,7 @@ matcher_matches() {
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|vcp_|VERCEL|op://|token|mongodb(\+srv)?://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     matcher_matches "$s" mcp__vercel-read__list-deployments mcp__plugin_vercel-read_vercel-read__runtime-logs \
       mcp__prod-read__find mcp__plugin_prod-write_prod-write__delete-many
@@ -3839,7 +3824,7 @@ matcher_matches() {
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     assert_equal "$(jq -c '[.permissions.deny[] | select(contains("conventioner-backups") and (startswith("Bash(") | not))]' "$s")" \
       '["Read(~/conventioner-backups/**)","Edit(~/conventioner-backups/**)"]'

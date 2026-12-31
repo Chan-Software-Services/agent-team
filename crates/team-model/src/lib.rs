@@ -5,7 +5,6 @@ pub mod builtin_servers;
 pub mod canonical;
 pub mod chain;
 pub mod check;
-pub mod codegraph;
 pub mod consult;
 pub mod contract;
 pub mod effect;

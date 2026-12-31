@@ -4,12 +4,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BashCall {
-    pub command: String,
-    pub cwd: PathBuf,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentStop {
     pub session: Option<String>,
     pub agent_id: Option<String>,
@@ -84,18 +78,6 @@ struct Stop {
     last_assistant_message: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Event {
-    tool_name: String,
-    tool_input: Input,
-    cwd: String,
-}
-
-#[derive(Deserialize)]
-struct Input {
-    command: String,
-}
-
 fn given(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.is_empty())
 }
@@ -158,15 +140,6 @@ fn tool_use(tool: &str, input: Value) -> Option<ToolUse> {
     })
 }
 
-pub fn pre_tool_bash(event: &[u8]) -> Option<BashCall> {
-    let event: Event = serde_json::from_slice(event).ok()?;
-    let cwd = PathBuf::from(event.cwd);
-    (event.tool_name == "Bash" && cwd.is_absolute()).then_some(BashCall {
-        command: event.tool_input.command,
-        cwd,
-    })
-}
-
 pub fn subagent_stop(event: &[u8]) -> Result<Option<SubagentStop>, serde_json::Error> {
     let stop: Stop = serde_json::from_slice(event)?;
     if stop.hook_event_name.as_deref() != Some("SubagentStop") {
@@ -179,16 +152,6 @@ pub fn subagent_stop(event: &[u8]) -> Result<Option<SubagentStop>, serde_json::E
         transcript: given(stop.agent_transcript_path).map(PathBuf::from),
         last_message: given(stop.last_assistant_message),
     }))
-}
-
-pub fn additional_context(text: &str) -> String {
-    json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "additionalContext": text,
-        }
-    })
-    .to_string()
 }
 
 pub fn starting_context(text: &str) -> String {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
-use team_harness::harness::{SessionCalls, ToolCall, transcript_timed_out};
+use team_harness::harness::transcript_timed_out;
 use team_harness::listing::{
     Activity, RunningCall, SessionListing, StallLimit, is_space, shown_command,
 };
@@ -378,98 +378,6 @@ fn read_calls(
     })
 }
 
-fn main_transcript(projects: &Path, harness_id: &str) -> Option<(PathBuf, OsString)> {
-    let mut found = Vec::new();
-    for project in names(projects) {
-        let directory = projects.join(project);
-        for name in names(&directory) {
-            let bytes = name.as_bytes();
-            if bytes.starts_with(harness_id.as_bytes())
-                && bytes.ends_with(b".jsonl")
-                && directory.join(&name).is_file()
-            {
-                found.push((directory.clone(), name));
-            }
-        }
-    }
-    let [one] = <[_; 1]>::try_from(found).ok()?;
-    Some(one)
-}
-
-fn usage_sum(message: &Map<String, Value>) -> Option<u64> {
-    let usage = message.get("usage").and_then(Value::as_object)?;
-    Some(
-        [
-            "input_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens",
-        ]
-        .iter()
-        .filter_map(|field| usage.get(*field).and_then(Value::as_u64))
-        .fold(0, u64::saturating_add),
-    )
-}
-
-fn tool_call_line(
-    raw: &[u8],
-    subagent: bool,
-    calls: &mut Vec<ToolCall>,
-    end_context: &mut Option<u64>,
-) {
-    if !raw
-        .windows(b"assistant".len())
-        .any(|window| window == b"assistant")
-    {
-        return;
-    }
-    let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
-        return;
-    };
-    if line.get("type").and_then(Value::as_str) != Some("assistant") {
-        return;
-    }
-    let Some(message) = line.get("message").and_then(Value::as_object) else {
-        return;
-    };
-    if let Some(sum) = usage_sum(message) {
-        *end_context = Some(sum);
-    }
-    let parts = message.get("content").and_then(Value::as_array);
-    for part in parts.into_iter().flatten().filter_map(Value::as_object) {
-        if part.get("type").and_then(Value::as_str) != Some("tool_use") {
-            continue;
-        }
-        let Some(Value::String(tool)) = part.get("name") else {
-            continue;
-        };
-        let command = part
-            .get("input")
-            .and_then(Value::as_object)
-            .filter(|_| tool == "Bash")
-            .and_then(|input| input.get("command"))
-            .and_then(Value::as_str);
-        calls.push(ToolCall {
-            tool: tool.clone(),
-            command: command.map(str::to_owned),
-            subagent,
-        });
-    }
-}
-
-fn read_tool_calls(
-    path: &Path,
-    subagent: bool,
-    longest: usize,
-    time_left: &TimeLeft<'_>,
-    calls: &mut Vec<ToolCall>,
-) -> Result<Option<u64>, Error> {
-    let mut end_context = None;
-    each_line(path, longest, time_left, |raw| {
-        tool_call_line(raw, subagent, calls, &mut end_context);
-    })?;
-    Ok(end_context)
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AgentRun {
     pub prompts: Vec<String>,
@@ -587,38 +495,6 @@ pub fn agent_run(path: &Path, limit: Duration) -> Result<AgentRun, Error> {
     Ok(run)
 }
 
-pub fn tool_calls(
-    projects: &Path,
-    harness_id: &str,
-    limit: Duration,
-) -> Result<Option<SessionCalls>, Error> {
-    let time_left = TimeLeft::of(harness_id, limit);
-    if !is_session_id(harness_id) {
-        return Ok(None);
-    }
-    let Some((directory, name)) = main_transcript(projects, harness_id) else {
-        return Ok(None);
-    };
-    let main = directory.join(&name);
-    let mut calls = Vec::new();
-    let end_context = read_tool_calls(&main, false, LONGEST_LINE, &time_left, &mut calls)?;
-    if let Some(stem) = main.file_stem() {
-        let subagents = directory.join(stem).join("subagents");
-        for name in names(&subagents) {
-            if name.as_bytes().ends_with(b".jsonl") {
-                read_tool_calls(
-                    &subagents.join(name),
-                    true,
-                    LONGEST_LINE,
-                    &time_left,
-                    &mut calls,
-                )?;
-            }
-        }
-    }
-    Ok(Some(SessionCalls { calls, end_context }))
-}
-
 pub fn activity(
     projects: &Path,
     session: &SessionListing,
@@ -727,10 +603,7 @@ mod tests {
     use serde_json::json;
     use tracing::{Level, Metadata, Subscriber, span};
 
-    use super::{
-        Calls, Line, TimeLeft, is_session_id, next_line, noticed_ids, read_calls, read_tool_calls,
-        truthy,
-    };
+    use super::{Calls, Line, TimeLeft, is_session_id, next_line, noticed_ids, read_calls, truthy};
 
     const LONGEST: usize = 64;
 
@@ -848,20 +721,6 @@ mod tests {
         assert_eq!(raw, b"one\n");
         let failure = next_line(&mut reader, LONGEST, &mut raw).expect_err("the broken read");
         assert_eq!(failure.to_string(), "the disk went away");
-    }
-
-    #[test]
-    fn the_tool_calls_before_and_after_a_line_past_the_longest_are_read_with_a_warning() {
-        let (_root, path, longest) = calls_around_a_long_line();
-        let time_left = TimeLeft::of("0b5e7a1d", Duration::from_secs(30));
-        let mut calls = Vec::new();
-        let warnings = Warnings::default();
-        tracing::subscriber::with_default(warnings.clone(), || {
-            read_tool_calls(&path, false, longest, &time_left, &mut calls).expect("the read")
-        });
-        let tools: Vec<&str> = calls.iter().map(|call| call.tool.as_str()).collect();
-        assert_eq!(tools, ["Read", "Bash"]);
-        assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
     }
 
     #[test]

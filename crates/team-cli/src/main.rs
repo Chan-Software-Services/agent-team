@@ -30,14 +30,12 @@ mod report;
 mod screens;
 mod sessions;
 mod status;
-mod uptake;
 mod uptime;
 mod word;
 mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -45,8 +43,8 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
-use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
-use team_cli::{codegraph_mcp, docs_check, mcp, resend};
+use team_api::wire::{DigestPost, PostInboxRequest};
+use team_cli::{docs_check, mcp, resend};
 use team_model::builtin_servers::Place;
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
@@ -57,7 +55,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, Daniel's words, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, Daniel's words, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that records a consult, a launch's rendered config and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
@@ -90,11 +88,6 @@ enum Group {
     },
     #[command(subcommand, about = "Read the reports sessions sent")]
     Report(ReportCommand),
-    #[command(
-        subcommand,
-        about = "Count how planner, builder and reviewer sessions took up CodeGraph"
-    )]
-    Uptake(UptakeCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
         after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --project and --worktree, each of which needs the other, a review-ready, a merged-base or a pr first runs the docs_check projects.toml names for the project, read again at each such report, as bash -c in the worktree, for at most 60 seconds, with no stdin and GIT_TERMINAL_PROMPT=0; every other kind, a project with no docs_check and a server with neither option run nothing, and a report still on the unanswered list, sent again with the same kind and fields, is not checked again.\nThe check's exit 0 sends the report; exit 1 with something on its stdout refuses the report, sending nothing, with its stdout and stderr, cut at 8,000 characters.\nAny other end means the check did not run: another exit code, exit 1 with a blank stdout, a signal, the 60 seconds passed, a check that cannot start, a projects.toml that does not read or that holds no such project; the report is sent, and its answer ends with a line saying why the check did not run and, when the command is known, to run it by hand.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
@@ -131,55 +124,9 @@ enum Group {
         )]
         worktree: Option<PathBuf>,
     },
-    #[command(
-        name = "codegraph-mcp",
-        about = "Serve a stand-in CodeGraph MCP server over stdio for one worktree",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line, and writes MCP answers on stdout, one whole line at a time.\nServes one tool, codegraph_explore (query, maxFiles, projectPath), which runs CodeGraph afresh for each call so that it keeps no CodeGraph process between calls.\nA call runs --program's sync on the root (projectPath, a relative one taken from --worktree, else --worktree) when the root is --worktree or inside it, for at most --sync-seconds and at most the call's time left less 15 seconds, then its explore -p <root> [--max-files <n>] -- <query>, for at most --explore-seconds and at most the time left, at least 1 second; each step runs in --worktree with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1 and no stdin, and a root outside --worktree is never synced.\nA call answers CodeGraph's explore text, cut at 200,000 bytes; a sync that fails or ends late puts a note before it, and an explore that fails, ends late or cannot be started is an error result that says to go on with grep and reads.\nCalls run one at a time, in the order they arrived; one that waited so long behind others that fewer than 5 seconds of its --call-seconds are left, after a wait of at least 1 second, answers an error asking for the call again, and runs nothing.\nA notifications/cancelled for a call drops it unanswered, queued or running, and stops its running step; the end of stdin stops the running step and ends the server with exit 0.\nA missing or blank query is an error result and runs nothing.\nRefuses, exiting 1 with one line on stderr and nothing on stdout: a --worktree or --program that is not an absolute path, and a --worktree that is not a directory.\nExits 2 for a malformed command line."
-    )]
-    CodegraphMcp {
-        #[arg(
-            long,
-            value_name = "DIR",
-            help = "The worktree CodeGraph is run in, an absolute path"
-        )]
-        worktree: PathBuf,
-        #[arg(
-            long,
-            value_name = "PATH",
-            help = "The codegraph program, an absolute path"
-        )]
-        program: PathBuf,
-        #[arg(
-            long = "call-seconds",
-            value_name = "SECONDS",
-            default_value_t = 110,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The time one call has from its arrival, in whole seconds from 1; 110 when not given"
-        )]
-        call_seconds: u64,
-        #[arg(
-            long = "sync-seconds",
-            value_name = "SECONDS",
-            default_value_t = 40,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The most a call's sync runs, in whole seconds from 1; 40 when not given"
-        )]
-        sync_seconds: u64,
-        #[arg(
-            long = "explore-seconds",
-            value_name = "SECONDS",
-            default_value_t = 60,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The most a call's explore runs, in whole seconds from 1; 60 when not given"
-        )]
-        explore_seconds: u64,
-    },
     #[command(subcommand, about = "Run a guard hook over the hook's JSON on stdin")]
     Guard(GuardCommand),
-    #[command(
-        subcommand,
-        about = "Run a PreToolUse hook that only informs: it adds context and never blocks"
-    )]
+    #[command(subcommand, about = "Run a hook that records and never blocks")]
     Hook(HookCommand),
     #[command(
         name = "render-config",
@@ -627,12 +574,6 @@ enum WordCommand {
 #[derive(Debug, Subcommand)]
 enum HookCommand {
     #[command(
-        name = "codegraph-reminder",
-        about = "Remind a worker's recursive search of an indexed worktree of CodeGraph",
-        after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
-    )]
-    CodegraphReminder,
-    #[command(
         name = "consult-record",
         about = "Record a finished consultant's consult through teamd",
         after_long_help = "The consultant's own SubagentStop hook. Reads the hook's JSON on stdin, at most 1 MiB; acts only when hook_event_name is SubagentStop and agent_type is consultant. Reads the agent transcript: the text of each user message that is not a tool result (the first is the packet), the count of tool_use blocks and the replies' model; the verdict is last_assistant_message, else the transcript's last reply.\nSends teamd's consult_record verb with those, the agent id, the session (the input's session_id, else CLAUDE_CODE_SESSION_ID), the role (AGENT_TEAM_ROLE) and the task (the packet's Task: line, else AGENT_TEAM_TASK); teamd refuses and logs a consult that used tools, was continued, has no transcript or has an unreadable packet or verdict.\nRefuses nothing and prints nothing on stdout: on any failure, a refusal, no teamd or bad input included, prints one line on stderr, consult not recorded: <why>, and exits 0."
@@ -942,30 +883,6 @@ enum ReportCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
-enum UptakeCommand {
-    #[command(
-        about = "Print the share of sessions that called CodeGraph, by role, period and arm, and whether the stop rule holds",
-        after_long_help = "Reads teamd's uptake answer: the ledger's planner, builder and reviewer launches from --since, or the first, to before --until, or now, with --project's alone when given, and each launch's transcript.\nGroups them by role, by period (before or after --split, or all with no split) and by arm (codegraph when the launch listed the codegraph toolkit, else -).\nPrints a header line, one row per group, the stop rule's line over the after period's read sessions, or all of them with no split, and a line saying the query calls exclude codegraph sync, status, init and index; first is the first call's position among the session's calls as median/min/max, and - is a rate or value with nothing to count.\nTakes RFC 3339 times with an offset, in whole seconds, and sends them in UTC; refuses another time, exiting 2.\nWrites nothing but stdout.\nRefuses a split not strictly between --since and --until, exiting 1, and exits 75 when no teamd serves the team home."
-    )]
-    Codegraph {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Count only launches for this project"
-        )]
-        project: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches from this time on")]
-        since: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches before this time; now when not given")]
-        until: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Split the launches into before and after this time")]
-        split: Option<String>,
-        #[arg(long, help = "Print one JSON object, the API's uptake answer")]
-        json: bool,
-    },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Adapter {
     Linux,
@@ -1190,52 +1107,6 @@ fn run(
             let platform = platform(os)?;
             let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
             write_out(out, &text)
-        }
-        Group::Uptake(UptakeCommand::Codegraph {
-            project,
-            since,
-            until,
-            split,
-            json,
-        }) => {
-            let query = UptakeQuery {
-                tool: UptakeTool::Codegraph,
-                project,
-                since,
-                until,
-                split,
-            };
-            let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
-            write_out(out, &text)
-        }
-        Group::CodegraphMcp {
-            worktree,
-            program,
-            call_seconds,
-            sync_seconds,
-            explore_seconds,
-        } => {
-            let settings = codegraph_mcp::Settings::checked(
-                worktree,
-                program,
-                std::time::Duration::from_secs(call_seconds),
-                std::time::Duration::from_secs(sync_seconds),
-                std::time::Duration::from_secs(explore_seconds),
-            )?;
-            let platform = shared_platform(os)?;
-            let own_stdout_for_the_worker_thread = io::stdout()
-                .as_fd()
-                .try_clone_to_owned()
-                .map(std::fs::File::from)
-                .map_err(|error| output_failed(&error))?;
-            codegraph_mcp::serve(
-                platform.as_ref(),
-                &settings,
-                &mut io::BufReader::new(stdin),
-                own_stdout_for_the_worker_thread,
-            )
-            .map(|()| 0)
-            .map_err(ClientError::from)
         }
         Group::Mcp {
             task,
@@ -1562,9 +1433,6 @@ fn run(
             out.stdout,
             out.stderr,
         )),
-        Group::Hook(HookCommand::CodegraphReminder) => {
-            Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
-        }
         Group::Hook(HookCommand::ConsultRecord) => Ok(hook::consult_record(
             &env.hook,
             || platform(os),
@@ -1766,15 +1634,11 @@ mod tests {
                 &["team", "sessions"],
                 &["team", "report"],
                 &["team", "report", "show"],
-                &["team", "uptake"],
-                &["team", "uptake", "codegraph"],
                 &["team", "mcp"],
-                &["team", "codegraph-mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
                 &["team", "guard", "lead"],
                 &["team", "hook"],
-                &["team", "hook", "codegraph-reminder"],
                 &["team", "hook", "consult-record"],
                 &["team", "render-config"],
                 &["team", "render-config", "mcp"],
@@ -1933,16 +1797,6 @@ mod tests {
             &["team", "fetch", "--install", "--stats"],
             &["team", "fetch", "--install", "--json"],
             &["team", "report", "show", "T1"],
-            &["team", "uptake"],
-            &["team", "uptake", "serena"],
-            &["team", "uptake", "codegraph", "--since", "yesterday"],
-            &[
-                "team",
-                "uptake",
-                "codegraph",
-                "--split",
-                "2026-12-01T00:00:00.5Z",
-            ],
             &["team", "mcp", "--task", "T1"],
             &[
                 "team",
@@ -1995,7 +1849,7 @@ mod tests {
             &["team", "guard", "lead"],
             &["team", "guard", "lead", "--dir"],
             &["team", "hook"],
-            &["team", "hook", "codegraph-reminder", "--json"],
+            &["team", "hook", "consult-record", "--json"],
             &["team", "render-config"],
             &["team", "render-config", "settings"],
             &["team", "render-config", "mcp", "--role", "builder"],
@@ -2004,71 +1858,6 @@ mod tests {
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
             assert_eq!(code, 2, "{line:?}");
             assert!(!stderr.is_empty(), "{line:?}");
-        }
-    }
-
-    #[test]
-    fn codegraph_mcp_takes_its_seconds_whole_from_1_with_110_40_60_when_not_given() {
-        let base = [
-            "team",
-            "codegraph-mcp",
-            "--worktree",
-            "/w",
-            "--program",
-            "/p",
-        ];
-        let command = parse(&words(&base), &mut Vec::new()).expect("parses");
-        assert!(
-            matches!(
-                command.group,
-                Group::CodegraphMcp {
-                    call_seconds: 110,
-                    sync_seconds: 40,
-                    explore_seconds: 60,
-                    ..
-                }
-            ),
-            "{command:?}"
-        );
-        let mut line = base.to_vec();
-        line.extend([
-            "--call-seconds",
-            "7",
-            "--sync-seconds",
-            "3",
-            "--explore-seconds",
-            "9",
-        ]);
-        let command = parse(&words(&line), &mut Vec::new()).expect("parses");
-        assert!(
-            matches!(
-                command.group,
-                Group::CodegraphMcp {
-                    call_seconds: 7,
-                    sync_seconds: 3,
-                    explore_seconds: 9,
-                    ..
-                }
-            ),
-            "{command:?}"
-        );
-        for option in ["--call-seconds", "--sync-seconds", "--explore-seconds"] {
-            for bad in ["0", "-1", "1.5", "soon"] {
-                let mut line = base.to_vec();
-                line.extend([option, bad]);
-                let mut stderr = Vec::new();
-                let code = parse(&words(&line), &mut stderr).expect_err("refused");
-                assert_eq!(code, 2, "{option} {bad}");
-            }
-        }
-        for level in ["--help", "--help=full"] {
-            let line = ["team", "codegraph-mcp", level].map(str::to_owned);
-            let (code, stdout, _) = helped(&line);
-            assert_eq!(code, Some(0));
-            assert!(
-                stdout.contains("--explore-seconds <SECONDS>"),
-                "{level}: {stdout}"
-            );
         }
     }
 
@@ -2590,7 +2379,7 @@ mod tests {
             ("windows", &["team", "sessions"]),
             ("freebsd", &["team", "sessions", "--json"]),
             ("windows", &["team", "report", "show", "T1", "r1"]),
-            ("freebsd", &["team", "uptake", "codegraph", "--json"]),
+            ("freebsd", &["team", "report", "show", "T1", "r1", "--json"]),
             ("windows", &["team", "fetch", "https://example.com/"]),
             ("freebsd", &["team", "fetch", "--capabilities"]),
             (
