@@ -7,6 +7,22 @@
 # and future-clock did, so a shard job is never a required check itself, nor is shard-plan, the one
 # job the shards wait for: it plans them and builds the programs they run on one runner, so they
 # never wait for the slower of two.
+# On a pull request to dev and on a branch by hand, each check with a --changed takes the base
+# tests/ci-base names: the shards run only the bats files the change reaches (tests/run bats
+# --changed), shellcheck checks only the scripts it reaches (tests/run shellcheck --changed), the
+# toolkits job runs only the toolkit tests it can affect (tests/run toolkits --changed), and the
+# rust job checks the workspace only for a Rust path (tests/run rust --changed) and the lease's
+# spec only for a lease path (tests/lease-spec --changed). On a trial commit, on a pull request to
+# main and by hand with the whole input or on a branch level with dev there is no base, and each
+# checks everything, so what the picking leaves out still stops at the merge queue; but on a trial
+# commit the rust job picks the workspace's check from the queue's base. Every job starts on every
+# event: the picking is in its steps, never in an if: of the job, and no input but clock-base,
+# future-clock's, narrows what a run checks.
+# With a base, shard-plan makes the shards' list once, prints it and hands it on in the timings
+# artifact, and the shards share the listed files as they do the whole suite. On a trial commit it
+# makes the list --changed would give from the queue's base instead, by which tests/run names, as a
+# warning, each failed bats file that list lacks (TESTS_CHANGED_FILES): what a pull request's run
+# left out. The toolkits job does the same there for its own tests.
 # shard-plan builds the Rust binaries the scripts run once per run (cargo build --release --locked
 # --bin teamd --bin team --bin door-discord) and hands them to every shard and to future-clock as
 # the teamd artifact, kept a day, which each puts in its checkout's target/release/, where the units
@@ -31,10 +47,11 @@
 # is given the token, and the checkout keeps none.
 # By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
-# from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the median runner
-# of the run that wrote them (tests/shards update), so a runner 3.00 times as slow as that reaches
-# the shard job's 90 minutes; a shard still over at 8 is a warning annotation. future-clock's count
-# is planned the same way over its touched files alone (tests/shards plan --files), from 1.
+# from 3 to 8, or from 1 for a picked list (plan --files), whose largest ends within 30 minutes by
+# seconds at the speed of the median runner of the run that wrote them (tests/shards update), so
+# a runner 3.00 times as slow as that reaches the shard job's 90 minutes; a shard still over at 8 is
+# a warning annotation. future-clock's count is planned the same way over its touched files alone
+# (tests/shards plan --files), from 1.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
@@ -49,17 +66,18 @@
 # instead for a change known to reach no Rust path, is required by nothing. The
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
 # rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
-# sccache for its case that two checkouts share a dependency's compile, and then
-# tests/code-follow-cargo.bats, which builds the workspace with it, and the case of
-# tests/team-worker.bats that opens a page in a real browser. The rust job checks
-# the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
-# a trial commit, skipping it otherwise, though a trial commit still runs the crates' tests
-# (tests/run rust --tests), and whole by hand; on every event it also holds the
+# sccache for its case that two checkouts share a dependency's compile. Then, when every toolkit
+# test runs or the change reaches it, it runs tests/code-follow-cargo.bats, which builds the
+# workspace with that cargo, and, always, the case of tests/team-worker.bats that opens a page in a
+# real browser and the live cases of a worker's browsers and of the compile server. The rust job
+# checks the Cargo workspace (tests/run rust) where it has a base only when a change reaches a Rust
+# path, skipping it otherwise, though a trial commit still runs the crates' tests
+# (tests/run rust --tests), and whole with none; on every event it also holds the
 # comment lines of bin/ and tests/ to the width; then the lease's Quint spec with
-# Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
-# always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
-# systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
-# against it, and fails when no manager answers. The data job refuses what the PR
+# Apalache (tests/lease-spec), only for a lease path where tests/ci-base names a base, and
+# whole on a trial commit and with no base. Before tests/run rust, the rust job starts the runner
+# user's systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service
+# case runs against it, and fails when no manager answers. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
 # never a value; and, on a change bound for dev, a change that leaves a script that the base's
@@ -79,6 +97,11 @@ on:
         description: "future-clock's base, a full commit or tree sha, the files touched since it run a year ahead (empty: origin/dev's merge base; 4b825dc642cb6eb9a060e54bf8d69288fbee4904: every file)"
         required: false
         default: ""
+      whole:
+        description: "run every check, whatever the change reaches"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -88,12 +111,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
+  # The shell scripts the change reaches, from the base tests/ci-base names, or every one where it
+  # names none (the header's first lines).
   shellcheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # bin/lib/tools.lock's shellcheck, by the lock's own command, so the version has one statement.
       - name: Install the lock's shellcheck
@@ -102,19 +128,28 @@ jobs:
           [[ -n $fix ]]
           bash -c "$fix"
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
-      - run: tests/run shellcheck
+      - name: Check the shell scripts
+        env:
+          WHOLE: ${{ inputs.whole }}
+        run: |
+          base=$(tests/ci-base)
+          tests/run shellcheck ${base:+--changed "$base"}
 
-  # The timings the shards split by: each bats file's seconds in the merge queue's latest
-  # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the count of shards
-  # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
-  # it runs the files touched since and the count of shards those files need (plan --files). Then
-  # the teamd, team and door-discord that the shards and future-clock run (TEAM_TEAMD, TEAM_CLI,
-  # TEAM_DOOR_DISCORD), built once on the pinned toolchain. Its limit leaves room for a slow
-  # download of the toolchain.
+  # The run's base (tests/ci-base) and, when it has one, the list of the bats files the change
+  # reaches (tests/run bats --changed --list): the shards run those, or every file with no base. The
+  # lists travel to the shards in the timings artifact, so a rerun shard runs by the list its run's
+  # others did. Then the timings the shards split by: each bats file's seconds in the merge queue's
+  # latest successful CI run, else the committed tests/timings.tsv, with one warning naming why; and
+  # the count of shards that keeps each within its budget by them (tests/shards plan), and, for
+  # future-clock, the base it runs the files touched since and the count of shards those files need
+  # (plan --files). Then the teamd, team and door-discord that the shards and future-clock run
+  # (TEAM_TEAMD, TEAM_CLI, TEAM_DOOR_DISCORD), built once on the pinned toolchain. Its limit leaves
+  # room for a slow download of the toolchain.
   shard-plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      base: ${{ steps.pick.outputs.base }}
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
       clock_base: ${{ steps.base.outputs.base }}
@@ -128,12 +163,42 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # First, and written outside the checkout until every list is made, since --changed reads the
+      # checkout's untracked files as changed too. A list the shards run by fails the job when it
+      # cannot be made. A trial commit's shards run every file, and its list, from the queue's base,
+      # only counts what a pull request's would have left out, so that one's failure is a warning.
+      - name: Pick the bats files the change reaches
+        id: pick
+        env:
+          WHOLE: ${{ inputs.whole }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          lists=$RUNNER_TEMP/lists
+          mkdir "$lists"
+          base=$(tests/ci-base)
+          if [[ -n $base ]]; then
+            tests/run bats --changed "$base" --list >"$lists/selected.txt"
+            echo "the shards run the $(wc -l <"$lists/selected.txt") bats files the change since $base reaches:"
+            cat "$lists/selected.txt"
+          else
+            echo "the shards run every bats file"
+            if [[ -n $QUEUE_BASE_SHA ]]; then
+              if tests/run bats --changed "$QUEUE_BASE_SHA" --list >"$lists/changed.txt"; then
+                echo "--changed would run the $(wc -l <"$lists/changed.txt") bats files the change since $QUEUE_BASE_SHA reaches:"
+                cat "$lists/changed.txt"
+              else
+                echo "::warning::no list of what --changed would run, so no failed bats file is held to it"
+                rm "$lists/changed.txt"
+              fi
+            fi
+          fi
+          mv "$lists" timings
+          echo "base=$base" >>"$GITHUB_OUTPUT"
       - name: Read the merge queue's latest successful run's timings
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mkdir timings
           if ! timeout 180 tests/shards update --to timings/timings.tsv 2>update.err; then
             cat update.err
             echo "::warning::the shards split by the committed tests/timings.tsv: $(tail -n 1 update.err)"
@@ -142,8 +207,10 @@ jobs:
           head -n 1 timings/timings.tsv
       - name: Plan the shards
         id: plan
+        env:
+          BASE: ${{ steps.pick.outputs.base }}
         run: |
-          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"
+          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" ${BASE:+--files timings/selected.txt} >>"$GITHUB_OUTPUT"
       # A pull request's checkout is its merge commit, built on the base branch as it is now, while
       # its base sha is the base when the PR was last pushed: the merge's first parent is the base
       # whose diff is the PR's own. The base reaches the job's outputs only as a full sha, so an
@@ -171,7 +238,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: timings
-          path: timings/timings.tsv
+          path: timings
           if-no-files-found: error
           overwrite: true
           retention-days: 30
@@ -192,9 +259,10 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The bats suite in shard-plan's shards (tests/run bats --shard), each on a runner of its own,
-  # all split by shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place
-  # for tests/repo.bats to check.
+  # The bats files shard-plan listed, or every one when the run has no base, in its shards
+  # (tests/run bats --shard, with --files for a list), each on a runner of its own, all split by
+  # shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place for
+  # tests/repo.bats to check.
   test-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -248,7 +316,17 @@ jobs:
           echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
           echo "TEAM_CLI=$PWD/target/release/team" >>"$GITHUB_ENV"
           echo "TEAM_DOOR_DISCORD=$PWD/target/release/door-discord" >>"$GITHUB_ENV"
-      - run: tests/run bats --shard "$SHARD/$SHARDS"
+      # With a base, the shard's files that are on shard-plan's list; with none, every one of them.
+      # A trial commit is never narrowed: its list only names, as a warning, each failed file that
+      # --changed would have left out.
+      - name: Run the shard's bats files
+        env:
+          PICK_BASE: ${{ needs.shard-plan.outputs.base }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+            export TESTS_CHANGED_FILES=$RUNNER_TEMP/timings/changed.txt
+          fi
+          tests/run bats --shard "$SHARD/$SHARDS" ${PICK_BASE:+--files "$RUNNER_TEMP/timings/selected.txt"}
 
   # The bats files a change adds or changes, those naming a fixture it changes, and
   # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall
@@ -339,7 +417,11 @@ jobs:
           CLOCK_RESULT: ${{ needs.future-clock.result }}
         run: '[[ $PLAN_RESULT == success && $RESULT == success && $CLOCK_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, set at twice
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. With a base
+  # (tests/ci-base) it runs the toolkit tests the change can affect: every one when a toolkit
+  # path changed, and all but the inward ones for any other change (tests/run toolkits --changed).
+  # With none it runs every one. Its set-up steps run on every event, but for the two that save a
+  # cache, which skip a trial commit. Its limit, set at twice
   # a healthy run of 35.0 minutes on 2026-12-26 (every step passed, then cancelled at the limit of
   # that day), also holds a run whose first two fetches of the browsers' system libraries ran out
   # their limits (tests/playwright-deps).
@@ -353,7 +435,42 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # First, before a step writes a file in the checkout, which --changed would read as the
+      # change's. The code follow's file below needs the real cargo, which only this job gives it,
+      # so it runs with every toolkit test and where the change reaches it. On a trial commit every
+      # test runs and the list only counts what a pull request's would have left out, so that one's
+      # failure is a warning.
+      - name: Pick the toolkit tests the change can affect
+        id: pick
+        env:
+          WHOLE: ${{ inputs.whole }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=$(tests/ci-base)
+          follow=true
+          if [[ -n $base ]]; then
+            tests/run toolkits --changed "$base" --list >"$RUNNER_TEMP/toolkits.txt"
+            tests/run bats --changed "$base" --list >"$RUNNER_TEMP/bats.txt"
+            every=(tests/toolkits/*.test.mjs)
+            picked=$(wc -l <"$RUNNER_TEMP/toolkits.txt")
+            echo "$picked of ${#every[@]} toolkit test files since $base:"
+            cat "$RUNNER_TEMP/toolkits.txt"
+            if ((picked < ${#every[@]})) && ! grep -qxF tests/code-follow-cargo.bats "$RUNNER_TEMP/bats.txt"; then
+              follow=false
+            fi
+          else
+            echo "every toolkit test"
+            if [[ -n $QUEUE_BASE_SHA ]]; then
+              if ! tests/run toolkits --changed "$QUEUE_BASE_SHA" --list >"$RUNNER_TEMP/changed-toolkits.txt"; then
+                echo "::warning::no list of what --changed would run, so no failed toolkit test is held to it"
+                rm "$RUNNER_TEMP/changed-toolkits.txt"
+              fi
+            fi
+          fi
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "follow=$follow" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
@@ -411,14 +528,16 @@ jobs:
           path: ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.debs }}
       # The runner's own jq is 1.7.1, older than any team machine's; the toolkits' hooks and the
-      # ui-check skill run jq filters, so this job installs the jq test-shards does.
+      # ui-check skill run jq filters, so this job installs the jq test-shards does, outside the
+      # checkout, which tests/run toolkits --changed reads.
       - name: Install jq ${{ env.JQ_VERSION }}
         run: |
-          mkdir jq-bin
-          curl --retry 5 --retry-all-errors -fsSLo jq-bin/jq "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
-          echo "$JQ_SHA256  jq-bin/jq" | sha256sum -c -
-          chmod +x jq-bin/jq
-          echo "$PWD/jq-bin" >>"$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/jq-bin"
+          jq=$RUNNER_TEMP/jq-bin/jq
+          curl --retry 5 --retry-all-errors -fsSLo "$jq" "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+          echo "$JQ_SHA256  $jq" | sha256sum -c -
+          chmod +x "$jq"
+          echo "$RUNNER_TEMP/jq-bin" >>"$GITHUB_PATH"
       - run: jq --version
       # MongoDB 8.0 starts or exits by the kernel's version (tests/toolkits/helpers/mongo.mjs).
       - name: Show the kernel
@@ -454,11 +573,20 @@ jobs:
       # daemon reports it.
       - name: Pull Docker Hub's images through mirror.gcr.io
         run: tests/docker-hub-mirror
-      - run: tests/run toolkits
+      # On a trial commit, each failed file that --changed would have left out gets a warning.
+      - name: Run the toolkit tests
+        env:
+          PICK_BASE: ${{ steps.pick.outputs.base }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+            export TESTS_CHANGED_FILES=$RUNNER_TEMP/changed-toolkits.txt
+          fi
+          tests/run toolkits ${PICK_BASE:+--changed "$PICK_BASE"}
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
       # file skip it.
       - name: Follow the code checkout with the real cargo
+        if: steps.pick.outputs.follow == 'true'
         timeout-minutes: 10
         env:
           AGENT_TEAM_REAL_CARGO: "1"
@@ -508,12 +636,10 @@ jobs:
   # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
   # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
-  # own command. On a pull request and on a merge queue's trial commit it checks only a change that
-  # reaches a Rust path since the base, and otherwise skips those checks, so the required check
-  # reports on every PR and a new advisory fails only a PR that touches Rust; by hand it checks the
-  # whole workspace.
-  # A pull request's base is the first parent of the merge commit checked out, as for future-clock's
-  # (shard-plan), and a trial commit's the one the merge queue names.
+  # own command. Where it has a base, which tests/ci-base names on a pull request to dev and on a
+  # branch by hand, and the queue on its trial commit, it checks only a change that reaches a Rust
+  # path since it, and otherwise skips those checks, so the required check reports on every PR and a
+  # new advisory fails only a PR that touches Rust; with none it checks the whole workspace.
   # A trial commit that reaches no Rust path still runs the crates' tests, and those alone
   # (tests/run rust --tests): a crate's test may read a file through a path built at run time, which
   # no Rust path names, so the merge queue is where a change that breaks such a test on Linux stops.
@@ -530,12 +656,12 @@ jobs:
   # for the steps after, so tests/run rust runs the Linux adapter's live service case against it;
   # a manager that never answers fails the step.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
-  # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
-  # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
-  # Quint and Apalache only then, and on a trial commit and by hand always, whole. Quint is its
-  # release's standalone binary, Apalache its release's archive and the Rust evaluator quint run
-  # uses its release's archive, each checked by its sha256 and unpacked where Quint looks for its
-  # version (QUINT_HOME), so Quint downloads nothing.
+  # on each invariant in a run of its own, as many at once as the runner has CPUs): with a base
+  # from tests/ci-base only when a change reaches a lease path (tests/lease-spec --changed),
+  # installing Java, Quint and Apalache only then, and on a trial commit and with no base always,
+  # whole. Quint is its release's standalone binary, Apalache its release's archive and the Rust
+  # evaluator quint run uses its release's archive, each checked by its sha256 and unpacked where
+  # Quint looks for its version (QUINT_HOME), so Quint downloads nothing.
   # Where the lease's spec runs, it takes most of the job, and its time swings with the runner.
   # No sccache and no cache action: the workspace builds in well under the limit.
   rust:
@@ -586,15 +712,19 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+      # tests/ci-base's, but on a trial commit the queue's, which must be there: empty, it would
+      # read as no base.
       - name: Name the base
-        if: github.event_name != 'workflow_dispatch'
         env:
-          EVENT: ${{ github.event_name }}
+          WHOLE: ${{ inputs.whole }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
-          base=$QUEUE_BASE_SHA
-          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
-          [[ -n $base ]]
+          if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+            base=$QUEUE_BASE_SHA
+            [[ -n $base ]]
+          else
+            base=$(tests/ci-base)
+          fi
           echo "RUST_BASE=$base" >>"$GITHUB_ENV"
       - name: Hold the comment lines of bin/ and tests/ to the width
         run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
@@ -631,7 +761,7 @@ jobs:
           echo "::error::no systemd user manager answered for $user within 30 s"
           exit 1
       - name: Check what the change reaches
-        if: github.event_name != 'workflow_dispatch'
+        if: env.RUST_BASE != ''
         run: tests/run rust --changed "$RUST_BASE"
       - name: Test the crates on a trial commit that reaches no Rust path
         if: github.event_name == 'merge_group'
@@ -639,13 +769,11 @@ jobs:
           paths=$(tests/run rust --changed "$RUST_BASE" --list)
           [[ -n $paths ]] || tests/run rust --tests
       - name: Check the whole workspace
-        if: github.event_name == 'workflow_dispatch'
+        if: env.RUST_BASE == ''
         run: tests/run rust
       - name: Name the lease spec's check
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
-          if [[ $EVENT == pull_request ]]; then
+          if [[ -n ${RUST_BASE:-} && $GITHUB_EVENT_NAME != merge_group ]]; then
             paths=$(tests/lease-spec --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
@@ -674,10 +802,10 @@ jobs:
           echo "QUINT_HOME=$RUNNER_TEMP/quint-home" >>"$GITHUB_ENV"
           echo "$RUNNER_TEMP/quint-bin" >>"$GITHUB_PATH"
       - name: Check the lease's spec
-        if: env.LEASE_SPEC == '1' && github.event_name == 'pull_request'
+        if: env.LEASE_SPEC == '1' && env.RUST_BASE != '' && github.event_name != 'merge_group'
         run: tests/lease-spec --changed "$RUST_BASE"
       - name: Check the lease's whole spec
-        if: env.LEASE_SPEC == '1' && github.event_name != 'pull_request'
+        if: env.LEASE_SPEC == '1' && (env.RUST_BASE == '' || github.event_name == 'merge_group')
         run: tests/lease-spec
 
   # What the PR adds: no secret in its commits, no real email address, no image and no
