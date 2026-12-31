@@ -648,8 +648,10 @@
 # It never posts to Discord but through the design pause's team ask and the team post and team ask
 # of the comparison with Daniel's pick, and never sends a message, approves a plan or answers a
 # question;
-# its writes to GitHub are the reviewer App's check at a verdict, --ci's reruns, and the merge
-# team-merge makes at --ci's passed end.
+# its writes to GitHub are the reviewer App's check at a verdict, the close of a replaced PR with
+# its comment at the report of the new one, --ci's reruns, the deletes of a done ticket's branches
+# on the project's origin and the team home's that team-close --ticket makes, and what team-merge
+# writes at --ci's passed end, the merge among it.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers. Refused
 # the same way, before any report is read or any event logged: a context mark that is missing or
