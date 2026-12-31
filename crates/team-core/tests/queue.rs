@@ -306,7 +306,7 @@ fn an_empty_queue_is_its_header_alone() {
 }
 
 #[test]
-fn one_priority_ranks_by_how_many_wait_on_it_then_size_then_id() {
+fn approved_at_once_one_priority_ranks_by_how_many_wait_on_it_then_size_then_id() {
     let mut ledger = Ledger::new();
     ledger.opened(&["T9"]);
     ledger.ready("x-small", 2, "S", &[]);
@@ -325,6 +325,27 @@ fn one_priority_ranks_by_how_many_wait_on_it_then_size_then_id() {
     assert_eq!(names(&view.waiting), ["u-later", "v-later", "t-later"]);
     assert_eq!(view.ready[1].unblocks, 2);
     assert_eq!(view.waiting[0].reasons, ["z-large", "T9 merged"]);
+}
+
+#[test]
+fn equals_rank_by_their_first_approval_which_a_later_one_never_moves() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T9"]);
+    for (proposal, approved, after) in [
+        ("d-ready", "2026-02-01T00:00:00Z", json!([])),
+        ("a-ready", "2026-03-01T00:00:00Z", json!([])),
+        ("c-waits", "2026-02-01T00:00:00Z", json!(["T9 merged"])),
+        ("b-waits", "2026-03-01T00:00:00Z", json!(["T9 merged"])),
+    ] {
+        ledger.propose(proposal, &json!({"after": after}));
+        ledger.approve_at(proposal, approved);
+    }
+    ledger.approve_at("d-ready", "2026-04-01T00:00:00Z");
+    ledger.approve_at("c-waits", "2026-04-01T00:00:00Z");
+    assert_eq!(ledger.refused(), 2, "a proposal is approved once");
+    let view = queue::view(&ledger.replay, &ledger.outside);
+    assert_eq!(names(&view.ready), ["d-ready", "a-ready"]);
+    assert_eq!(names(&view.waiting), ["c-waits", "b-waits"]);
 }
 
 #[test]

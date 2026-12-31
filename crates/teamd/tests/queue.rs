@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{QueueAnswer, QueueAudit, QueueItem, QueueLook};
-use team_core::ledger::ledger_path;
+use team_core::ledger::{self, ledger_path};
 use team_core::writer::{Request, Writer};
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
@@ -898,7 +898,7 @@ impl Keeping {
     fn append(&mut self, event: &Value) {
         let request = Request {
             writer: "teamd".to_owned(),
-            event: event.to_string(),
+            event: ledger::read_value(event.clone(), "teamd").expect("an event"),
             wait: None,
             key: None,
         };

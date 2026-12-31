@@ -229,14 +229,14 @@ Written by \`teamd\` from the ledger, after each proposal event and at each hear
 $(sed 's/ (under a day)//; s/the third$/the third one/' <<<"$view")"
 }
 
-@test "proposals of one priority rank by how many wait on them, then by size, then by id, and the waiting ones in the same order" {
+@test "proposals of one priority rank by how many wait on them, then by size, and the waiting ones in the same order" {
   verbs_opened T9
+  ready w-small 2 S "w"
   ready x-small 2 S "x"
   ready y-medium 2 M "y"
-  ready w-small 2 S "w"
   ready z-large 2 L "z"
-  ready v-later 3 S "v" --after z-large
   ready u-later 3 S "u" --after "z-large, T9 merged"
+  ready v-later 3 S "v" --after z-large
   ready t-later 3 M "t" --after "T9 merged"
   ready s-first 1 L "s"
   assert_equal "$(sections)" "## Ready, ranked

@@ -55,6 +55,7 @@ fn the_table_has_thirty_two_categories_and_seven_roles_in_order() {
             .nth(1),
         Some(&"planner.notes-look")
     );
+    assert_eq!(template_category("guide"), Some("builder"));
     assert_eq!(template_category("resume"), None);
 }
 

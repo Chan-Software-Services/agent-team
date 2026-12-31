@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use team_core::preferences::{self, Change, Preferences, Unsettled};
 use team_core::replay;
-use team_model::event::{PreferenceState, PreferenceTopic};
+use team_model::event::{NewEvent, PreferenceState, PreferenceTopic};
 use team_model::ids::{DoorRef, Ts};
 use team_model::preference::{Content, PreferenceId, Proposal, Verdict};
 
@@ -39,7 +39,7 @@ fn message() -> DoorRef {
 
 #[derive(Default)]
 struct Ledger {
-    lines: Vec<Value>,
+    lines: Vec<NewEvent>,
 }
 
 impl Ledger {
@@ -56,7 +56,14 @@ impl Ledger {
     }
 
     fn replay(&self) -> Preferences {
-        let text: String = self.lines.iter().map(|line| format!("{line}\n")).collect();
+        let text: String = self
+            .lines
+            .iter()
+            .map(|line| {
+                let line = Value::Object(line.object().expect("an event"));
+                format!("{line}\n")
+            })
+            .collect();
         replay::replay(text.as_bytes())
             .expect("the ledger replays")
             .preferences

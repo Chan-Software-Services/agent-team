@@ -37,13 +37,13 @@ field() {
 }
 
 # The templates of the brief directory <dir> that the table does not map, one per line, the two
-# resumes and the partial guards.md aside: unmapped_templates <dir>
+# resumes aside: unmapped_templates <dir>
 unmapped_templates() {
   local template mapped
   mapped=$(templates | cut -d' ' -f1)
   for template in "$1"/*.md; do
     template=$(basename "$template" .md)
-    [[ $template == @(resume|resume-crash|guards) ]] && continue
+    [[ $template == @(resume|resume-crash) ]] && continue
     grep -qxF "$template" <<<"$mapped" || echo "$template"
   done
 }
@@ -506,7 +506,7 @@ CASES=(
   'case_25|list prints one row per category in the table'\''s order, each axis with its line, and subagent fields where set'
   'case_26|list --json is the array of resolve'\''s objects, for the project and path given'
   'case_27|list of a missing file says so on stderr and shows every axis unset'
-  'case_28|every brief template but the two resumes and the partial has a category in the table'
+  'case_28|every brief template but the two resumes has a category in the table'
   'case_consultant|the consultant resolves through default and its own line, and is no launch role'
   'case_29|a brief template the table does not map is named'
   'case_30|--check names an unknown field, which only --check refuses'

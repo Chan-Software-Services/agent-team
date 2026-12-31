@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the machine's measured commands: the heavy ones one at a time (a full tests/run, a project's
 # local checks in team-checks, a gate's end-to-end run), so they queue instead of overlapping and
-# timing out, and test runs beside each other as free memory allows; each in a process group (and on
-# Linux a systemd scope) of its own, so its cost is measured and the whole of it can be stopped.
+# timing out, and test runs beside each other as free memory and cores allow; each in a process
+# group (and on Linux a systemd scope) of its own, so its cost is measured and the whole of it can
+# be stopped.
 #
 # Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>]
 #                       -- <command> [<argument>...]
@@ -41,19 +42,19 @@
 #         more; 0 does not wait),
 #         then exits 75 naming the holder.
 #         Once it holds the lock, with a team home (none on CI or a fresh clone, where it asks
-#         nothing), the run asks for memory: team-capacity admit --entry <its id>, the one pass
+#         nothing), the run asks for room: team-capacity admit --entry <its id>, the one pass
 #         over the run table that admits every run, test runs included. Not now, level none
 #         included, leaves its entry waiting, asked at the first such answer, so a pass counts it as
 #         a waiter between its askings; it lets the lock go, says once on stderr "team-heavy:
-#         waiting up to <n> minutes for memory: <reason>; if this call moves to the background it
+#         waiting up to <n> minutes for room: <reason>; if this call moves to the background it
 #         goes on waiting there: do not start it again", and every 5 seconds
 #         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
 #         it, within the same --wait, then exits 75 with the reason and what makes room; admitted
-#         after that wait, it says "team-heavy: started after waiting <n> s for memory". An asking
+#         after that wait, it says "team-heavy: started after waiting <n> s for room". An asking
 #         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
 #         1). Each asking has what the run's wait has left, and 30 seconds at least
 #         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
-#         keeps the runs of run one at a time, and the pass alone gives them memory.
+#         keeps the runs of run one at a time, and the pass alone gives them room.
 #         The command runs in a process group of its own, its stdin /dev/null when team-heavy's is
 #         a terminal (a background group reading one would stop). On Linux it also runs in a
 #         transient scope, agent-team-heavy-<team-heavy's pid>.scope, in the task's slice
@@ -121,14 +122,14 @@
 #         admit --entry <id>, under timeout of the seconds its wait has left and
 #         TEAM_HEAVY_ASK_SECONDS at least (a whole number of 1 or more, default 30); an asking cut
 #         so counts as not now.
-#         It says once on stderr "team-heavy: waiting up to <n> minutes for memory: <reason>; if
+#         It says once on stderr "team-heavy: waiting up to <n> minutes for room: <reason>; if
 #         this call moves to the background it goes on waiting there: do not start it again", and
-#         once admitted after that "team-heavy: started after waiting <n> s for memory".
+#         once admitted after that "team-heavy: started after waiting <n> s for room".
 #         It exits 75, its entry removed, with "team-heavy: no room after <n> minutes: <reason>;
 #         report paused with this line" at the wait's end, and at once at level none (admit's exit
 #         69) with "team-heavy: <reason>; report paused with this line".
 #         Any other failure of an asking, or an entry it cannot make, is "team-heavy: warning:
-#         could not ask for memory (<reason>); running without admission": the command runs, its
+#         could not ask for room (<reason>); running without admission": the command runs, its
 #         entry admitted with its kind's estimate (team-capacity costs, read for
 #         TEAM_HEAVY_ASK_SECONDS at most, else test_gib's default),
 #         or with no entry when none could be made.
@@ -141,9 +142,9 @@
 # runs    One line per entry of the run table, oldest first, or "no run":
 #         "<running|waiting|queued> <kind> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>:
 #         <memory or wait>" (Daniel's zone; no ", T<n>" with no task): queued waits for the
-#         heavy-run lock, waiting for memory. A running one ends in its memory in use, "0.3 GiB",
+#         heavy-run lock, waiting for room. A running one ends in its memory in use, "0.3 GiB",
 #         or "0.3 GiB of 0.5 GiB" with an estimate; another in "waited <n> s", counted from its
-#         first wait for memory (a queued run not yet asked: from its making). With --json,
+#         first wait for room (a queued run not yet asked: from its making). With --json,
 #         {schema: "team-heavy-runs/1", runs: [<each entry, with use and peak in bytes>]}. It
 #         removes dead entries first, as every reading of the table does.
 # stop    Ends running commands' whole trees (never a Docker container one started, which rootful
@@ -161,7 +162,7 @@
 #         Exit 0 either way, 1 when a run could not be stopped.
 #
 # Exit 0 done (run and test: the command's status), 1 the stop failed, a heavy run's asking for
-# memory did or a test run could not be judged, 2 usage error, 75 try again later (the wait for the
+# room did or a test run could not be judged, 2 usage error, 75 try again later (the wait for the
 # lock or for room ran out, a test run at level none, or a run that stopped itself to free memory),
 # 77 a test run of a whole test file with no --whole-file, 143 a test run that got a TERM.
 # Test seams: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
@@ -657,7 +658,7 @@ cmd_run() {
   # Read-write, so opening it never empties the holder's line a waiting run reads.
   exec {LOCK_FD}<>"$LOCK"
   deadline=$((EPOCHSECONDS + WAIT_SECONDS))
-  # Take the lock, then ask for memory; not admitted, let the lock go and ask again within the wait.
+  # Take the lock, then ask for room; not admitted, let the lock go and ask again within the wait.
   while :; do
     if ! take_lock "$LOCK_FD"; then
       ((WAIT_SECONDS > 0)) || { echo "${0##*/}: the heavy-run lock is held by $(holder)" >&2 && exit 75; }
@@ -737,20 +738,20 @@ cmd_test() {
   execute "test:$KIND"
 }
 
-# Say that a test run goes on without admission, asking for memory having failed for <reason>.
+# Say that a test run goes on without admission, asking for room having failed for <reason>.
 warn_unasked() {
-  echo "${0##*/}: warning: could not ask for memory ($1); running without admission" >&2
+  echo "${0##*/}: warning: could not ask for room ($1); running without admission" >&2
 }
 
-# Say that this run waits for memory, for <reason>, and that a session whose call moves to the
+# Say that this run waits for room, for <reason>, and that a session whose call moves to the
 # background must not start it again.
 say_waiting() {
-  echo "${0##*/}: waiting up to $WAIT minutes for memory: $1; if this call moves to the background it goes on waiting there: do not start it again" >&2
+  echo "${0##*/}: waiting up to $WAIT minutes for room: $1; if this call moves to the background it goes on waiting there: do not start it again" >&2
 }
 
-# Say that this run, waiting for memory since <epoch seconds>, starts.
+# Say that this run, waiting for room since <epoch seconds>, starts.
 say_started() {
-  echo "${0##*/}: started after waiting $((EPOCHSECONDS - $1)) s for memory" >&2
+  echo "${0##*/}: started after waiting $((EPOCHSECONDS - $1)) s for room" >&2
 }
 
 # Why capacity/runs/pass, what team-capacity's last pass over the run table said, leaves this run
@@ -761,10 +762,10 @@ walked_reason() {
     'select(now - (.at | fromdate) < $fresh and (.level_none | not)) | .reasons[$id] // empty' "$RUNS_DIR/pass" 2>/dev/null
 }
 
-# Go on without admission, asking for memory having failed for <reason>: the entry admitted all the
-# same, so a pass counts what the run takes, with its kind's estimate, or a test run's default while
-# none can be read. An entry that cannot be written is let go of, for the next reading of the table
-# to remove, so that none stays waiting while its command runs.
+# Go on without admission, asking for room having failed for <reason>: the entry admitted all the
+# same, so a pass counts what the run takes, with its kind's estimate (a test run's default while
+# none can be read) and cores. An entry that cannot be written is let go of, for the next reading of
+# the table to remove, so that none stays waiting while its command runs.
 admit_unasked() {
   local bytes
   warn_unasked "$1"

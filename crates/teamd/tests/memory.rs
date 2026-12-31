@@ -14,7 +14,7 @@ use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryDueReview, MemoryFile,
-    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketRequest, QueueAmendRequest, QueueFields,
 };
 use team_core::ledger::ledger_path;
 use team_model::error::Class;
@@ -199,6 +199,17 @@ impl Home {
             .collect();
         names.sort();
         names
+    }
+
+    fn serve_started(&self) -> Served {
+        self.stage_file("proj-t7-memory-sentinel.json", INDEX_RECORD);
+        let served = self.serve();
+        until("the start's job has begun", || self.staged().is_empty());
+        served
+            .client
+            .memory_list()
+            .expect("the list, once the start's one job has run");
+        served
     }
 
     fn serve(&self) -> Served {
@@ -669,8 +680,8 @@ fn a_start_leaves_staged_a_memory_whose_name_another_memory_filed_since() {
     let served = home.serve();
     served.approve(OTHER_ID, false).expect("filed");
     drop(served);
-    home.write(&format!(".scratch/memory-filing/{FACT_ID}.md"), FACT);
-    home.write(&format!(".scratch/memory-filing/{LATER_ID}.md"), &later);
+    home.stage(FACT_ID, INDEX_RECORD, FACT);
+    home.stage(LATER_ID, INDEX_RECORD, &later);
 
     let again = home.serve();
     until("the start files the later memory", || {
@@ -684,7 +695,7 @@ fn a_start_leaves_staged_a_memory_whose_name_another_memory_filed_since() {
         home.text("memory/proj/drain-at-the-claim.md"),
         Some(by_approve(&other))
     );
-    assert_eq!(home.staged(), [format!("{FACT_ID}.md")]);
+    assert_eq!(home.staged(), record_and_text(FACT_ID));
 }
 
 #[test]
@@ -1164,11 +1175,8 @@ fn a_staged_copy_with_a_topic_is_finished_into_that_topic_at_the_next_start_and_
     }
     two_topics(&home);
     let index = home.text("memory/proj/MEMORY.md");
-    home.write(&format!(".scratch/memory-filing/{FACT_ID}@ci.md"), FACT);
-    home.write(
-        &format!(".scratch/memory-filing/{LATER_ID}@gone.md"),
-        &later,
-    );
+    home.stage(FACT_ID, CI_RECORD, FACT);
+    home.stage(LATER_ID, r#"{"place":"topic","topic":"gone"}"#, &later);
     let served = home.serve();
     until("the staged memory is finished", || {
         home.text("memory/proj/drain-at-the-claim.md").is_some()
@@ -1185,7 +1193,7 @@ fn a_staged_copy_with_a_topic_is_finished_into_that_topic_at_the_next_start_and_
     );
     assert_eq!(home.text("memory/proj/MEMORY.md"), index);
     assert_eq!(home.text("memory/proj/later.md"), None);
-    assert_eq!(home.staged(), [format!("{LATER_ID}@gone.md")]);
+    assert_eq!(home.staged(), record_and_text(LATER_ID));
 }
 
 const HELD: &str = "---
@@ -1197,6 +1205,9 @@ metadata:
 
 The old text.
 ";
+
+const FACT_INDEX_LINE: &str = "- [count effects from claim to settle](drain-at-the-claim.md) - A handler cut before its claim has done nothing.";
+const HELD_INDEX_LINE: &str = "- [an old account](drain-at-the-claim.md) - The old text.";
 
 fn held(home: &Home) {
     two_topics(home);
@@ -1314,7 +1325,7 @@ fn an_approve_stopped_between_its_event_and_its_filing_files_the_stamped_bytes_a
     writable(0o755);
     stopped.expect_err("the filing fails");
     assert_eq!(home.events("proposal-approved").len(), 1);
-    assert_eq!(home.staged(), [format!("{FACT_ID}.md")]);
+    assert_eq!(home.staged(), record_and_text(FACT_ID));
     assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
     drop(served);
 
@@ -1356,10 +1367,10 @@ fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_ne
     home.write("memory/proj/schema-binds.md", "by hand\n");
     let stamped = by_approve(FACT);
     home.stage_replace(&stamped, Some(HELD));
-    home.write(&format!(".scratch/memory-filing/{RULE_ID}.md"), RULE);
+    home.stage(RULE_ID, INDEX_RECORD, RULE);
     let served = home.serve();
     until("the staged replace is finished", || {
-        home.staged() == [format!("{RULE_ID}.md")]
+        home.staged() == record_and_text(RULE_ID)
     });
     served
         .client
@@ -1379,18 +1390,13 @@ fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_ne
         home.text("memory/proj/schema-binds.md").as_deref(),
         Some("by hand\n")
     );
-    assert_eq!(home.staged(), [format!("{RULE_ID}.md")]);
+    assert_eq!(home.staged(), record_and_text(RULE_ID));
 }
 
 impl Home {
     fn stage_replace(&self, stamped: &str, judged: Option<&str>) {
-        self.write(&format!(".scratch/memory-filing/{FACT_ID}=.md"), stamped);
-        if let Some(judged) = judged {
-            self.write(
-                &format!(".scratch/memory-filing/{FACT_ID}=.mark"),
-                &mark(Some(judged)),
-            );
-        }
+        let record = judged.map_or_else(|| r#"{"place":"replace"}"#.to_owned(), replace_record);
+        self.stage(FACT_ID, &record, stamped);
     }
 
     fn with_directory_closed<T>(&self, act: impl FnOnce() -> T) -> T {
@@ -1434,10 +1440,7 @@ fn a_staged_replace_never_lands_at_a_start_on_what_its_approval_did_not_judge() 
             None => std::fs::remove_file(home.records().join("memory/proj/drain-at-the-claim.md"))
                 .expect("the memory goes"),
         }
-        home.write(
-            &format!(".scratch/memory-filing/{RULE_ID}.md"),
-            &by_approve(RULE),
-        );
+        home.stage(RULE_ID, INDEX_RECORD, &by_approve(RULE));
         home.stage_replace(&by_approve(FACT), judged);
         let staged: Vec<String> = home
             .staged()
@@ -1491,10 +1494,7 @@ fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
     let before = tree(&home);
     home.with_directory_closed(|| served.approve_over(FACT_ID, false, None, false))
         .expect_err("the filing fails");
-    assert_eq!(
-        home.staged(),
-        [format!("{FACT_ID}=.mark"), format!("{FACT_ID}=.md")]
-    );
+    assert_eq!(home.staged(), record_and_text(FACT_ID));
     let dropped = served
         .client
         .memory_drop(&MemoryDropRequest {
@@ -1509,16 +1509,20 @@ fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
 }
 
 #[test]
-fn dropping_a_replace_whose_filing_wrote_its_line_and_not_its_file_leaves_that_line() {
+fn dropping_a_replace_whose_filing_wrote_its_line_and_not_its_file_puts_the_old_line_back() {
     let (home, served) = collected();
     held(&home);
     home.with_directory_closed(|| served.approve_over(FACT_ID, false, None, false))
         .expect_err("the filing fails");
     let note = home.text("memory/proj/topic-ci.md").expect("the note");
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
     let relisted = note.replace("an old account", "count effects from claim to settle");
     assert_ne!(relisted, note);
     home.write("memory/proj/topic-ci.md", &relisted);
-    let before = tree(&home);
+    home.write(
+        "memory/proj/MEMORY.md",
+        &format!("{index}{FACT_INDEX_LINE}\n"),
+    );
     let dropped = served
         .client
         .memory_drop(&MemoryDropRequest {
@@ -1527,8 +1531,11 @@ fn dropping_a_replace_whose_filing_wrote_its_line_and_not_its_file_leaves_that_l
         })
         .expect("dropped");
     assert_eq!(dropped.unfiled, None);
-    assert_eq!(tree(&home), before);
-    assert_eq!(home.text("memory/proj/topic-ci.md"), Some(relisted));
+    assert_eq!(home.text("memory/proj/topic-ci.md"), Some(note));
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md"),
+        Some(format!("{index}{HELD_INDEX_LINE}\n"))
+    );
     assert_eq!(
         home.text("memory/proj/drain-at-the-claim.md").as_deref(),
         Some(HELD)
@@ -1538,7 +1545,12 @@ fn dropping_a_replace_whose_filing_wrote_its_line_and_not_its_file_leaves_that_l
 
 #[test]
 fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its_name() {
-    for (place, there) in [("@ci", HELD), ("", HELD), ("@ci", FACT)] {
+    for (record, there) in [
+        (CI_RECORD.to_owned(), HELD),
+        (INDEX_RECORD.to_owned(), HELD),
+        (CI_RECORD.to_owned(), FACT),
+        (replace_record(FACT), HELD),
+    ] {
         let home = Home::new(&[
             opened("T7"),
             proposed(FACT_ID, "fact", FACT),
@@ -1548,10 +1560,7 @@ fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its
         held(&home);
         home.write("memory/proj/drain-at-the-claim.md", there);
         let before = tree(&home);
-        home.write(
-            &format!(".scratch/memory-filing/{FACT_ID}{place}.md"),
-            &by_approve(FACT),
-        );
+        home.stage(FACT_ID, &record, &by_approve(FACT));
         let served = home.serve();
         let dropped = served
             .client
@@ -1560,10 +1569,10 @@ fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its
                 reason: "another took its name".to_owned(),
             })
             .expect("dropped");
-        assert_eq!(dropped.unfiled, None, "{place} {there}");
-        assert_eq!(tree(&home), before, "{place} {there}");
-        assert_eq!(home.staged(), Vec::<String>::new(), "{place} {there}");
-        assert_eq!(home.events("proposal-dropped").len(), 1, "{place} {there}");
+        assert_eq!(dropped.unfiled, None, "{record} {there}");
+        assert_eq!(tree(&home), before, "{record} {there}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{record} {there}");
+        assert_eq!(home.events("proposal-dropped").len(), 1, "{record} {there}");
     }
 }
 
@@ -1575,7 +1584,7 @@ fn dropping_an_approved_memory_whose_line_was_written_and_its_file_not_removes_t
     let listed = format!("{NOTE}\n- [count effects from claim to settle](drain-at-the-claim.md)\n");
     home.with_directory_closed(|| served.approve_into(FACT_ID, false, Some("ci"), false))
         .expect_err("the filing fails");
-    assert_eq!(home.staged(), [format!("{FACT_ID}@ci.md")]);
+    assert_eq!(home.staged(), record_and_text(FACT_ID));
     home.write("memory/proj/topic-ci.md", &listed);
     let dropped = served
         .client
@@ -1591,6 +1600,694 @@ fn dropping_an_approved_memory_whose_line_was_written_and_its_file_not_removes_t
     );
     assert_eq!(tree(&home).len(), before.len());
     assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+const INDEX_RECORD: &str = r#"{"place":"index"}"#;
+const CI_RECORD: &str = r#"{"place":"topic","topic":"ci"}"#;
+const FACT_NOTE_LINE: &str = "- [count effects from claim to settle](drain-at-the-claim.md)";
+const HELD_NOTE_LINE: &str = "- [an old account](drain-at-the-claim.md)";
+
+fn record_and_text(id: &str) -> [String; 2] {
+    [format!("{id}.json"), format!("{id}.md")]
+}
+
+fn replace_record(judged: &str) -> String {
+    format!(r#"{{"place":"replace","judged":"{}"}}"#, mark(Some(judged)))
+}
+
+fn parsed(text: &str) -> Value {
+    serde_json::from_str(text).expect("it parses")
+}
+
+fn newer() -> String {
+    HELD.replace("The old text.", "Another text.")
+}
+
+fn held_and_listed(home: &Home) {
+    held(home);
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    home.write(
+        "memory/proj/MEMORY.md",
+        &format!("{index}{HELD_INDEX_LINE}\n"),
+    );
+}
+
+fn list_the_dropped_memory(home: &Home) {
+    for (path, old, new) in [
+        ("memory/proj/topic-ci.md", HELD_NOTE_LINE, FACT_NOTE_LINE),
+        ("memory/proj/MEMORY.md", HELD_INDEX_LINE, FACT_INDEX_LINE),
+    ] {
+        let text = home.text(path).expect("the listing");
+        assert!(text.contains(old), "{text}");
+        home.write(path, &text.replace(old, new));
+    }
+}
+
+type Files = Vec<(&'static str, String)>;
+
+fn old_forms() -> Vec<(&'static str, Files, String)> {
+    let stamped = by_approve(FACT);
+    let judged = replace_record(HELD);
+    let marked = mark(Some(HELD));
+    let file = |suffix: &'static str, text: &str| (suffix, text.to_owned());
+    vec![
+        (
+            "index, the copy alone",
+            vec![file(".md", &stamped)],
+            INDEX_RECORD.to_owned(),
+        ),
+        (
+            "topic, the copy alone",
+            vec![file("@ci.md", &stamped)],
+            CI_RECORD.to_owned(),
+        ),
+        (
+            "topic, cut off after the record",
+            vec![file(".json", CI_RECORD), file("@ci.md", &stamped)],
+            CI_RECORD.to_owned(),
+        ),
+        (
+            "topic, cut off after the new text",
+            vec![
+                file(".json", CI_RECORD),
+                file(".md", &stamped),
+                file("@ci.md", &stamped),
+            ],
+            CI_RECORD.to_owned(),
+        ),
+        (
+            "replace, the copy and its mark",
+            vec![file("=.md", &stamped), file("=.mark", &marked)],
+            judged.clone(),
+        ),
+        (
+            "replace, cut off after the record",
+            vec![
+                file(".json", &judged),
+                file("=.md", &stamped),
+                file("=.mark", &marked),
+            ],
+            judged.clone(),
+        ),
+        (
+            "replace, cut off after the new text",
+            vec![
+                file(".json", &judged),
+                file(".md", &stamped),
+                file("=.md", &stamped),
+                file("=.mark", &marked),
+            ],
+            judged.clone(),
+        ),
+        (
+            "replace, cut off after the old copy's removal",
+            vec![
+                file(".json", &judged),
+                file(".md", &stamped),
+                file("=.mark", &marked),
+            ],
+            judged.clone(),
+        ),
+    ]
+}
+
+#[test]
+fn a_start_turns_each_old_staged_copy_and_files_it_to_the_place_its_name_says() {
+    for (what, files, record) in old_forms() {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        let replace = parsed(&record)["place"] == "replace";
+        if replace {
+            held(&home);
+        } else {
+            two_topics(&home);
+        }
+        let note = home.text("memory/proj/topic-ci.md").expect("the note");
+        let index = home.text("memory/proj/MEMORY.md").expect("the index");
+        for (suffix, text) in &files {
+            home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+        }
+        let served = home.serve();
+        until(what, || home.staged().is_empty());
+        served.client.memory_list().expect("the list");
+        assert_eq!(
+            home.text("memory/proj/drain-at-the-claim.md"),
+            Some(by_approve(FACT)),
+            "{what}"
+        );
+        let wanted = match parsed(&record)["place"].as_str() {
+            Some("index") => (note, format!("{index}{FACT_INDEX_LINE}\n")),
+            Some("topic") => (format!("{note}\n{FACT_NOTE_LINE}\n"), index),
+            _ => (note.replace(HELD_NOTE_LINE, FACT_NOTE_LINE), index),
+        };
+        assert_eq!(
+            (
+                home.text("memory/proj/topic-ci.md").expect("the note"),
+                home.text("memory/proj/MEMORY.md").expect("the index"),
+            ),
+            wanted,
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_start_turns_each_old_staged_copy_into_the_same_record_when_its_filing_is_refused() {
+    for (what, files, record) in old_forms() {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held(&home);
+        home.write("memory/proj/drain-at-the-claim.md", &newer());
+        let before = tree(&home);
+        for (suffix, text) in &files {
+            home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+        }
+        let served = home.serve();
+        until(what, || home.service_log().contains("is not filed"));
+        served.client.memory_list().expect("the list");
+        assert_eq!(
+            home.staged(),
+            [format!("{FACT_ID}.json"), format!("{FACT_ID}.md")],
+            "{what}"
+        );
+        assert_eq!(home.record(FACT_ID), parsed(&record), "{what}");
+        assert_eq!(
+            home.text(&format!(".scratch/memory-filing/{FACT_ID}.md")),
+            Some(by_approve(FACT)),
+            "{what}"
+        );
+        assert_eq!(tree(&home), before, "{what}");
+    }
+}
+
+#[test]
+fn a_stray_mark_is_removed_and_changes_no_record() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    held(&home);
+    home.stage(FACT_ID, CI_RECORD, &by_approve(FACT));
+    home.stage_file(&format!("{FACT_ID}=.mark"), &mark(Some(HELD)));
+    let served = home.serve();
+    until("the mark is removed", || {
+        home.service_log().contains("is not filed")
+    });
+    served.client.memory_list().expect("the list");
+    assert_eq!(
+        home.staged(),
+        [format!("{FACT_ID}.json"), format!("{FACT_ID}.md")]
+    );
+    assert_eq!(home.record(FACT_ID), parsed(CI_RECORD));
+}
+
+#[test]
+fn a_stage_for_each_place_leaves_the_text_and_its_record_alone() {
+    for (topic, standalone, replace, record) in [
+        (None, true, false, INDEX_RECORD.to_owned()),
+        (Some("ci"), false, false, CI_RECORD.to_owned()),
+        (None, false, true, replace_record(HELD)),
+    ] {
+        let (home, served) = collected();
+        if replace {
+            held(&home);
+        } else {
+            two_topics(&home);
+        }
+        home.with_directory_closed(|| {
+            if replace {
+                served.approve_over(FACT_ID, false, None, false)
+            } else {
+                served.approve_into(FACT_ID, false, topic, standalone)
+            }
+        })
+        .expect_err("the filing fails");
+        assert_eq!(
+            home.staged(),
+            [format!("{FACT_ID}.json"), format!("{FACT_ID}.md")],
+            "{record}"
+        );
+        assert_eq!(home.record(FACT_ID), parsed(&record));
+        assert_eq!(
+            home.text(&format!(".scratch/memory-filing/{FACT_ID}.md")),
+            Some(by_approve(FACT)),
+            "{record}"
+        );
+    }
+}
+
+fn staged_forms(judged: &str) -> Vec<(&'static str, Files)> {
+    let stamped = by_approve(FACT);
+    let file = |suffix: &'static str, text: &str| (suffix, text.to_owned());
+    vec![
+        (
+            "a record of a replacement",
+            vec![
+                file(".json", &replace_record(judged)),
+                file(".md", &stamped),
+            ],
+        ),
+        (
+            "a record of MEMORY.md",
+            vec![file(".json", INDEX_RECORD), file(".md", &stamped)],
+        ),
+        (
+            "an old replacement",
+            vec![file("=.md", &stamped), file("=.mark", &mark(Some(judged)))],
+        ),
+        ("an old copy for MEMORY.md", vec![file(".md", &stamped)]),
+        ("an old copy for a topic", vec![file("@ci.md", &stamped)]),
+    ]
+}
+
+#[test]
+fn dropping_a_half_filed_memory_puts_back_the_line_of_the_memory_in_the_file() {
+    let daniels = HELD.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(daniels, HELD);
+    for held_there in [HELD, &daniels] {
+        for (what, files) in staged_forms(held_there) {
+            let home = Home::new(&[
+                opened("T7"),
+                proposed(FACT_ID, "fact", FACT),
+                approved(FACT_ID),
+            ]);
+            home.body(FACT);
+            held_and_listed(&home);
+            home.write("memory/proj/drain-at-the-claim.md", held_there);
+            let before = tree(&home);
+            let served = home.serve_started();
+            for (suffix, text) in &files {
+                home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+            }
+            list_the_dropped_memory(&home);
+            assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+            assert_eq!(tree(&home), before, "{what}");
+            assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
+            assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
+        }
+    }
+}
+
+#[test]
+fn dropping_a_half_filed_memory_leaves_a_line_changed_since_and_lists_no_line_twice() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    held(&home);
+    let served = home.serve_started();
+    home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    let changed = "- [a later hook](drain-at-the-claim.md)";
+    home.write(
+        "memory/proj/topic-ci.md",
+        &format!("{NOTE}\n{changed}\n- [stays](other.md)\n"),
+    );
+    home.write(
+        "memory/proj/topic-tests.md",
+        &format!("{NOTE}\n{HELD_NOTE_LINE}\n{FACT_NOTE_LINE}\n"),
+    );
+    home.write(
+        "memory/proj/MEMORY.md",
+        &format!("{index}{FACT_INDEX_LINE}\n{HELD_INDEX_LINE}\n"),
+    );
+    served.discard(FACT_ID).expect("dropped");
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!("{NOTE}\n{changed}\n- [stays](other.md)\n"))
+    );
+    assert_eq!(
+        home.text("memory/proj/topic-tests.md"),
+        Some(format!("{NOTE}\n{HELD_NOTE_LINE}\n"))
+    );
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md"),
+        Some(format!("{index}{HELD_INDEX_LINE}\n"))
+    );
+}
+
+#[test]
+fn dropping_a_replace_whose_old_file_is_gone_leaves_no_line_on_its_name() {
+    for written in [true, false] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        let served = home.serve_started();
+        home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+        if written {
+            list_the_dropped_memory(&home);
+        }
+        fs::remove_file(home.records().join("memory/proj/drain-at-the-claim.md"))
+            .expect("the memory goes");
+        assert_eq!(served.discard(FACT_ID).expect("dropped"), None);
+        let listings = tree(&home);
+        for (path, text) in &listings {
+            assert!(!text.contains("drain-at-the-claim"), "{written}: {path}");
+        }
+        assert!(
+            listings.iter().any(|(_, text)| text.contains("(other.md)")),
+            "{written}"
+        );
+        assert_eq!(home.staged(), Vec::<String>::new(), "{written}");
+    }
+}
+
+#[test]
+fn dropping_a_half_filed_memory_over_a_file_that_is_not_its_memory_leaves_its_line() {
+    for (what, held_there) in [
+        ("no memory", "no memory\n".to_owned()),
+        (
+            "a memory of another name",
+            HELD.replace("name: drain-at-the-claim", "name: another"),
+        ),
+    ] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        let served = home.serve_started();
+        home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+        list_the_dropped_memory(&home);
+        home.write("memory/proj/drain-at-the-claim.md", &held_there);
+        let before = tree(&home);
+        assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+        assert_eq!(tree(&home), before, "{what}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
+        assert_eq!(home.events("proposal-dropped").len(), 1, "{what}");
+    }
+}
+
+#[test]
+fn dropping_a_half_filed_memory_after_an_amend_of_its_name_puts_back_the_staged_memorys_lines() {
+    for (what, another_there) in [("a file of the amended name", true), ("none", false)] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        if another_there {
+            home.write(
+                "memory/proj/another.md",
+                &HELD.replace("name: drain-at-the-claim", "name: another"),
+            );
+        }
+        let served = home.serve_started();
+        let before = tree(&home);
+        home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+        list_the_dropped_memory(&home);
+        served
+            .client
+            .queue_amend(&QueueAmendRequest {
+                proposal: FACT_ID.to_owned(),
+                fields: QueueFields::default(),
+                body: Some(FACT.replace("name: drain-at-the-claim", "name: another")),
+            })
+            .expect("amended");
+        assert_eq!(served.discard(FACT_ID).expect("dropped"), None, "{what}");
+        assert_eq!(tree(&home), before, "{what}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{what}");
+    }
+}
+
+#[test]
+fn dropping_a_memory_of_daniels_word_is_refused_and_keeps_its_staged_copy() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve_started();
+    let words = FACT.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(words, FACT);
+    home.write("memory/proj/drain-at-the-claim.md", &words);
+    home.write("memory/proj/MEMORY.md", &format!("{FACT_INDEX_LINE}\n"));
+    home.stage(FACT_ID, INDEX_RECORD, &words);
+    let before = tree(&home);
+    let staged = home.staged();
+    let refusal = served
+        .discard(FACT_ID)
+        .expect_err("a memory of Daniel's word")
+        .to_string();
+    assert!(
+        refusal.contains("memory/proj/drain-at-the-claim.md is a memory of Daniel's word"),
+        "{refusal}"
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), staged);
+    assert!(home.events("proposal-dropped").is_empty());
+}
+
+#[test]
+fn dropping_a_memory_of_daniels_word_whose_front_matter_does_not_read_is_refused() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve_started();
+    let unclosed = FACT.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    let unclosed = unclosed.replacen("\n---\n", "\n", 1);
+    assert_eq!(unclosed.matches("---").count(), 1);
+    home.write("memory/proj/drain-at-the-claim.md", &unclosed);
+    home.write("memory/proj/MEMORY.md", &format!("{FACT_INDEX_LINE}\n"));
+    let before = tree(&home);
+    let refusal = served
+        .discard(FACT_ID)
+        .expect_err("a memory of Daniel's word")
+        .to_string();
+    assert!(
+        refusal.contains("memory/proj/drain-at-the-claim.md is a memory of Daniel's word"),
+        "{refusal}"
+    );
+    assert_eq!(tree(&home), before);
+    assert!(home.events("proposal-dropped").is_empty());
+}
+
+#[test]
+fn dropping_a_memory_whose_file_is_a_link_to_nothing_is_refused_and_changes_nothing() {
+    let mut forms = staged_forms(HELD);
+    forms.push(("nothing staged", Vec::new()));
+    for (what, files) in forms {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held_and_listed(&home);
+        let served = home.serve_started();
+        let path = home.records().join("memory/proj/drain-at-the-claim.md");
+        fs::remove_file(&path).expect("the memory goes");
+        std::os::unix::fs::symlink("nowhere.md", &path).expect("the link");
+        for (suffix, text) in &files {
+            home.stage_file(&format!("{FACT_ID}{suffix}"), text);
+        }
+        list_the_dropped_memory(&home);
+        let before = tree(&home);
+        let staged = home.staged();
+        let refusal = served.discard(FACT_ID).expect_err(what).to_string();
+        assert!(refusal.contains("drain-at-the-claim.md"), "{refusal}");
+        assert_eq!(tree(&home), before, "{what}");
+        assert_eq!(home.staged(), staged, "{what}");
+        assert!(fs::read_link(&path).is_ok(), "{what}");
+        assert!(home.events("proposal-dropped").is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn dropping_a_proposal_never_approved_passes_a_link_to_nothing() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    two_topics(&home);
+    std::os::unix::fs::symlink(
+        "nowhere.md",
+        home.records().join("memory/proj/drain-at-the-claim.md"),
+    )
+    .expect("the link");
+    let served = home.serve();
+    served.discard(FACT_ID).expect("dropped");
+    assert_eq!(home.events("proposal-dropped").len(), 1);
+}
+
+#[test]
+fn a_start_removes_a_record_with_no_text() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    two_topics(&home);
+    let before = tree(&home);
+    home.stage_file(&format!("{FACT_ID}.json"), INDEX_RECORD);
+    let served = home.serve();
+    until("the record is removed", || home.staged().is_empty());
+    served.client.memory_list().expect("the list");
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn a_record_that_does_not_parse_is_named_stops_no_other_filing_and_is_no_bar_to_a_drop() {
+    const LATER_ID: &str = "proj-t7-memory-later";
+    let later = FACT.replace("drain-at-the-claim", "later");
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+        proposed(LATER_ID, "fact", &later),
+        approved(LATER_ID),
+    ]);
+    for text in [FACT, &later] {
+        home.body(text);
+    }
+    held_and_listed(&home);
+    let before = tree(&home);
+    home.stage(FACT_ID, r#"{"place":"index","x":1}"#, &by_approve(FACT));
+    home.stage(LATER_ID, INDEX_RECORD, &later);
+    let served = home.serve();
+    until("the later memory is filed", || {
+        home.text("memory/proj/later.md").is_some()
+    });
+    served.client.memory_list().expect("the list");
+    assert_eq!(
+        home.staged(),
+        [format!("{FACT_ID}.json"), format!("{FACT_ID}.md")]
+    );
+    let log = home.service_log();
+    assert!(log.contains(&format!("{FACT_ID}.json")), "{log}");
+    list_the_dropped_memory(&home);
+    served.discard(FACT_ID).expect("dropped");
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(HELD)
+    );
+    for (path, text) in before {
+        let now = home.text(&format!("memory/proj/{path}")).expect("it stays");
+        for line in text.lines() {
+            assert!(now.contains(line), "{path}: {now}");
+        }
+        assert!(!now.contains(FACT_INDEX_LINE), "{path}: {now}");
+    }
+}
+
+#[test]
+fn a_start_removes_the_staged_copy_of_a_proposal_not_approved_whose_record_does_not_parse() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    home.stage(FACT_ID, "no record", &by_approve(FACT));
+    let marked = format!("{FACT_ID}=.mark");
+    fs::create_dir(
+        home.records()
+            .join(format!(".scratch/memory-filing/{marked}")),
+    )
+    .expect("a directory no file removal takes");
+    let _served = home.serve();
+    until("the staged copy is removed", || {
+        home.staged() == [marked.clone()]
+    });
+}
+
+#[test]
+fn a_copy_whose_old_files_cannot_be_removed_is_filed_once_by_the_start_that_removes_them() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    held(&home);
+    let before = tree(&home);
+    home.stage(FACT_ID, &replace_record(HELD), &by_approve(FACT));
+    let marked = home
+        .records()
+        .join(format!(".scratch/memory-filing/{FACT_ID}=.mark"));
+    fs::create_dir(&marked).expect("a directory no file removal takes");
+    let served = home.serve();
+    until("the start names the mark", || {
+        home.service_log().contains(&format!("{FACT_ID}=.mark"))
+    });
+    served.client.memory_list().expect("the list");
+    assert_eq!(tree(&home), before);
+    served
+        .discard(FACT_ID)
+        .expect_err("a drop that cannot turn the copy is refused");
+    assert!(home.events("proposal-dropped").is_empty());
+    assert_eq!(tree(&home), before);
+    drop(served);
+    fs::remove_dir(&marked).expect("the directory goes");
+    home.stage_file(&format!("{FACT_ID}=.mark"), &mark(Some(HELD)));
+
+    let served = home.serve();
+    until("the memory is filed", || home.staged().is_empty());
+    served.client.memory_list().expect("the list");
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(FACT))
+    );
+    let note = home.text("memory/proj/topic-ci.md").expect("the note");
+    assert_eq!(note.matches("(drain-at-the-claim.md)").count(), 1, "{note}");
+}
+
+impl Served {
+    fn discard(&self, id: &str) -> Result<Option<String>, ClientError> {
+        self.client
+            .memory_drop(&MemoryDropRequest {
+                id: id.to_owned(),
+                reason: "it is wrong".to_owned(),
+            })
+            .map(|answer| answer.unfiled)
+    }
+}
+
+impl Home {
+    fn stage_file(&self, name: &str, text: &str) {
+        self.write(&format!(".scratch/memory-filing/{name}"), text);
+    }
+
+    fn stage(&self, id: &str, record: &str, text: &str) {
+        self.stage_file(&format!("{id}.json"), record);
+        self.stage_file(&format!("{id}.md"), text);
+    }
+
+    fn record(&self, id: &str) -> Value {
+        parsed(
+            &self
+                .text(&format!(".scratch/memory-filing/{id}.json"))
+                .expect("the record"),
+        )
+    }
+
+    fn service_log(&self) -> String {
+        fs::read_dir(self.root.join(".local/state/agent-team/teamd"))
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.ok()?.path()).ok())
+            .collect()
+    }
 }
 
 fn small(name: &str, description: &str) -> String {
@@ -2826,6 +3523,23 @@ fn dropping_a_memory_another_replaced_leaves_the_other_ones_file() {
 }
 
 #[test]
+fn dropping_a_memory_another_replaced_is_done_when_the_other_one_records_daniels_word() {
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &small("one", "the newer rule"))]);
+    home.body(&small("one", "the newer rule"));
+    served.revise("file\tr-1\tindex\n", &[]).expect("filed");
+    served
+        .approve_over("r-4", true, None, false)
+        .expect("replaced");
+    let held = home.text("memory/proj/one.md").expect("the memory");
+    let daniels = held.replacen("metadata:\n", "metadata:\n  word: H1\n", 1);
+    assert_ne!(daniels, held);
+    home.write("memory/proj/one.md", &daniels);
+    let before = tree(&home);
+    assert_eq!(served.discard("r-1").expect("dropped"), None);
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
 fn dropping_the_proposal_whose_file_a_review_rewrote_removes_that_file() {
     let (home, served) = rule_home(&[proposed("r-4", "rule", &small("one", "the newer rule"))]);
     home.body(&small("one", "the newer rule"));
@@ -2873,7 +3587,7 @@ fn revise_run_again_files_a_rule_it_approved_and_could_not_file() {
     let (home, served) = rule_home(&[]);
     home.with_directory_closed(|| served.revise("file\tr-1\tindex\n", &[]))
         .expect_err("the filing fails");
-    assert_eq!(home.staged(), ["r-1.md"]);
+    assert_eq!(home.staged(), record_and_text("r-1"));
     assert_eq!(home.text("memory/proj/one.md"), None);
 
     let before = tree(&home);
@@ -2889,7 +3603,7 @@ fn revise_run_again_files_a_rule_it_approved_and_could_not_file() {
         ]
     );
     assert_eq!(tree(&home), before);
-    assert_eq!(home.staged(), ["r-1.md"]);
+    assert_eq!(home.staged(), record_and_text("r-1"));
 
     let again = served.revise("file\tr-1\tindex\n", &[]).expect("run again");
     assert_eq!(again.lines, dry.lines[1..]);
@@ -2911,6 +3625,54 @@ fn revise_run_again_files_a_rule_it_approved_and_could_not_file() {
         "filed r-1 as memory/proj/one.md: already done"
     );
     assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn revise_turns_no_old_staged_copy_and_files_no_rule_from_one() {
+    let (home, served) = rule_home(&[]);
+    home.with_directory_closed(|| served.revise("file\tr-1\tindex\n", &[]))
+        .expect_err("the filing fails");
+    fs::remove_file(home.records().join(".scratch/memory-filing/r-1.json")).expect("the record");
+    fs::rename(
+        home.records().join(".scratch/memory-filing/r-1.md"),
+        home.records().join(".scratch/memory-filing/r-1@ci.md"),
+    )
+    .expect("the old name");
+    let before = tree(&home);
+
+    for dry_run in [true, false] {
+        let refused = said(served.revise_as("T7", "file\tr-1\tindex\n", &[], dry_run));
+        assert!(refused.contains("old name"), "{refused}");
+        assert_eq!(tree(&home), before);
+        assert_eq!(home.staged(), ["r-1@ci.md"]);
+    }
+}
+
+#[test]
+fn approve_is_refused_while_a_copy_under_an_old_name_stands_and_a_start_then_removes_it() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    two_topics(&home);
+    let served = home.serve_started();
+    home.stage_file(
+        &format!("{FACT_ID}@ci.md"),
+        &by_approve(&FACT.replace("has done nothing", "did something else")),
+    );
+    let before = tree(&home);
+
+    let refused = served
+        .approve_into(FACT_ID, false, None, true)
+        .expect_err("refused")
+        .to_string();
+    assert!(refused.contains("under an old name"), "{refused}");
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), [format!("{FACT_ID}@ci.md")]);
+
+    drop(served);
+    let _served = home.serve_started();
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(tree(&home), before);
 }
 
 #[test]

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use jiff::ToSpan;
 use jiff::civil::Date;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use team_api::wire::{
     DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DayTodo, DayUnsettled,
     ReadWordAnswer, ReadWordRequest,
@@ -11,10 +11,12 @@ use team_clock::{Timestamp, zone};
 use team_core::items::todos::{Resolved, Todos};
 use team_core::items::{self, Act};
 use team_core::sessions::{ASSISTANT, COORDINATOR};
-use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::{Error, ItemReason, TeamdReason, WordReason};
-use team_model::event::{ItemClosed, ItemOpened};
-use team_model::ids::{ActKey, DoorRef, ItemId, TaskId};
+use team_model::event::{
+    ItemClosed, ItemClosedReason, ItemOpened, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits,
+    ItemSurfaced, ItemSurfacedPlace, NewEvent,
+};
+use team_model::ids::{ActKey, DoorRef, ItemId, TaskId, Ts};
 use team_model::lease::Time;
 use team_model::zone::Shown;
 use tokio::sync::{Mutex, oneshot};
@@ -215,7 +217,7 @@ fn added_unposted(text: &str, why: &str) -> Error {
 
 struct Lines<'a> {
     at: Timestamp,
-    now: &'a str,
+    now: &'a Ts,
     todos: &'a Todos,
     today: &'a str,
     sent: Option<&'a Sent>,
@@ -255,20 +257,19 @@ impl Did {
 }
 
 impl Lines<'_> {
-    fn build(&self, change: &Change) -> Result<(Vec<String>, Did), Error> {
+    fn build(&self, change: &Change) -> Result<(Vec<NewEvent>, Did), Error> {
         match change {
             Change::Add { text, .. } => self.add(text),
-            Change::Done { n } => self.close(*n, "done", "done"),
-            Change::Drop { n } => self.close(*n, "dropped", "drop"),
+            Change::Done { n } => self.close(*n, ItemClosedReason::Done, "done"),
+            Change::Drop { n } => self.close(*n, ItemClosedReason::Dropped, "drop"),
             Change::Keep { n } => self.again(*n, self.today, "keep"),
             Change::Date { n, date } => self.again(*n, date, "date"),
         }
     }
 
-    fn add(&self, text: &str) -> Result<(Vec<String>, Did), Error> {
+    fn add(&self, text: &str) -> Result<(Vec<NewEvent>, Did), Error> {
         let item = self.fresh()?;
-        let ts = self.now.to_owned();
-        let mut events = vec![self.opened(&ts, &item, text, self.today, true)];
+        let mut events = vec![self.opened(&item, text, self.today, true)];
         let mut number = None;
         if self.todos.list_day() == Some(self.today) {
             let given = self.todos.next_number(self.today);
@@ -280,7 +281,7 @@ impl Lines<'_> {
                     .and_then(|day| day.message().cloned()),
             };
             if let Some(message) = message {
-                events.push(surfaced(&ts, &item, given, &message));
+                events.push(surfaced(self.now, &item, given, &message));
                 number = Some(given);
             }
         }
@@ -296,10 +297,14 @@ impl Lines<'_> {
         ))
     }
 
-    fn close(&self, n: u64, reason: &str, verb: &'static str) -> Result<(Vec<String>, Did), Error> {
+    fn close(
+        &self,
+        n: u64,
+        reason: ItemClosedReason,
+        verb: &'static str,
+    ) -> Result<(Vec<NewEvent>, Did), Error> {
         let resolved = self.resolve(n)?;
-        let ts = self.now.to_owned();
-        let events = vec![self.closed(&ts, &resolved.item, reason, true)];
+        let events = vec![self.closed(&resolved.item, reason)];
         Ok((
             events,
             Did {
@@ -312,20 +317,24 @@ impl Lines<'_> {
         ))
     }
 
-    fn again(&self, n: u64, since: &str, verb: &'static str) -> Result<(Vec<String>, Did), Error> {
+    fn again(
+        &self,
+        n: u64,
+        since: &str,
+        verb: &'static str,
+    ) -> Result<(Vec<NewEvent>, Did), Error> {
         let resolved = self.resolve(n)?;
         let item = self.fresh()?;
-        let ts = self.now.to_owned();
         let mut events = vec![
-            self.closed(&ts, &resolved.item, "superseded", true),
-            self.opened(&ts, &item, &resolved.text, since, false),
+            self.closed(&resolved.item, ItemClosedReason::Superseded),
+            self.opened(&item, &resolved.text, since, false),
         ];
         let mut number = None;
         if verb == "keep"
             && let Some(held) = self.todos.number_on(&resolved.item, self.today)
             && let Some(message) = self.todos.message_on(&resolved.item, self.today)
         {
-            events.push(surfaced(&ts, &item, held, message));
+            events.push(surfaced(self.now, &item, held, message));
             number = Some(held);
         }
         Ok((
@@ -352,47 +361,41 @@ impl Lines<'_> {
         ItemId::new(format!("todo/{stamp}-{}", hex.get(..6).unwrap_or(&hex)))
     }
 
-    fn opened(&self, ts: &str, item: &ItemId, text: &str, since: &str, keyed: bool) -> String {
-        let mut line = Map::new();
-        line.insert("ts".to_owned(), json!(ts));
-        line.insert("task".to_owned(), json!("team"));
-        line.insert("event".to_owned(), json!("item-opened"));
-        line.insert("item".to_owned(), json!(item.as_str()));
-        line.insert("kind".to_owned(), json!("todo"));
-        line.insert("owes".to_owned(), json!("daniel"));
-        line.insert("waits".to_owned(), json!("daniel"));
-        line.insert("text".to_owned(), json!(text));
-        if let Some(sent) = self.sent {
-            line.insert("where".to_owned(), json!(sent.link));
-        }
-        line.insert("since".to_owned(), json!(since));
-        if keyed && let Some(key) = self.key {
-            line.insert(ACT_KEY_FIELD.0.to_owned(), json!(key));
-        }
-        Value::Object(line).to_string()
+    fn opened(&self, item: &ItemId, text: &str, since: &str, keyed: bool) -> NewEvent {
+        let opened = ItemOpened {
+            r#where: self.sent.map(|sent| sent.link.clone()),
+            since: Some(since.to_owned()),
+            act_key: self.key.filter(|_| keyed).map(str::to_owned),
+            ..ItemOpened::new(
+                item.clone(),
+                ItemOpenedKind::Todo,
+                ItemOpenedOwes::Daniel,
+                ItemOpenedWaits::Daniel,
+                text.to_owned(),
+            )
+        };
+        NewEvent::team(self.now, opened)
     }
 
-    fn closed(&self, ts: &str, item: &ItemId, reason: &str, keyed: bool) -> String {
-        let mut line = Map::new();
-        line.insert("ts".to_owned(), json!(ts));
-        line.insert("task".to_owned(), json!("team"));
-        line.insert("event".to_owned(), json!("item-closed"));
-        line.insert("item".to_owned(), json!(item.as_str()));
-        line.insert("reason".to_owned(), json!(reason));
-        if keyed && let Some(key) = self.key {
-            line.insert(ACT_KEY_FIELD.0.to_owned(), json!(key));
-        }
-        Value::Object(line).to_string()
+    fn closed(&self, item: &ItemId, reason: ItemClosedReason) -> NewEvent {
+        let closed = ItemClosed {
+            act_key: self.key.map(str::to_owned),
+            ..ItemClosed::new(item.clone(), reason)
+        };
+        NewEvent::team(self.now, closed)
     }
 }
 
-pub(crate) fn surfaced(ts: &str, item: &ItemId, number: u64, message: &DoorRef) -> String {
-    json!({
-        "ts": ts, "task": "team", "event": "item-surfaced", "item": item.as_str(),
-        "place": "assistant", "messages": [{"door": "discord", "id": message.id()}],
-        "number": number
-    })
-    .to_string()
+pub(crate) fn surfaced(ts: &Ts, item: &ItemId, number: u64, message: &DoorRef) -> NewEvent {
+    let surfaced = ItemSurfaced {
+        number: Some(number.into()),
+        ..ItemSurfaced::new(
+            item.clone(),
+            ItemSurfacedPlace::Assistant,
+            vec![message.clone()],
+        )
+    };
+    NewEvent::team(ts, surfaced)
 }
 
 async fn logged(
@@ -569,8 +572,8 @@ pub(crate) fn now(shared: &Shared) -> Time {
     Time::from_seconds(shared.clock.now().as_second())
 }
 
-pub(crate) fn stamp(shared: &Shared) -> String {
-    format!("{:.0}", shared.clock.now())
+pub(crate) fn stamp(shared: &Shared) -> Ts {
+    Ts::at_second(shared.clock.now().as_second())
 }
 
 pub(crate) async fn zone_of(shared: &Arc<Shared>) -> Result<Shown, Error> {

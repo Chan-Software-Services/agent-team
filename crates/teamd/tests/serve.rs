@@ -40,6 +40,7 @@ use team_model::authority::Principal;
 use team_model::chain;
 use team_model::effect::{EffectKey, EffectKind, EffectState};
 use team_model::error::Class;
+use team_model::event::NewEvent;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::registry::Triage;
@@ -2385,6 +2386,85 @@ fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_a
         )
     );
 
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
+fn an_allowed_way_report_is_logged_denied_and_tells_the_coordinator_nothing() {
+    const ALLOWED_ID: &str = "20261202T213200Z-0a1b2c";
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
+    let builder = json!([
+        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": std::process::id()},
+    ]);
+    let bin = home.stub_claude(&builder);
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+    let allowed: Report = serde_json::from_value(json!({
+        "id": ALLOWED_ID,
+        "task": "T1",
+        "session": "T1-builder-01",
+        "session_id": MINE,
+        "kind": "allowed-way",
+        "fields": {"what": "Bash", "why": "command-guard refused a chained read", "way": "read each file alone"},
+        "at": "2026-12-02T21:32:00Z",
+    }))
+    .expect("a report");
+    let answered = client.report(&allowed, REPORT_WAIT).expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict")["outcome"],
+        "recorded"
+    );
+    client
+        .report(
+            &sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"),
+            REPORT_WAIT,
+        )
+        .expect("the verdict");
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+
+    let sockets = common::xdg_runtime_dir(&home.root).join("cc-socks");
+    fs::create_dir_all(&sockets).expect("the socket directory");
+    let listener = std::os::unix::net::UnixListener::bind(sockets.join("1.sock"))
+        .expect("the coordinator's socket");
+    let heard = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a send");
+        let mut line = String::new();
+        stream.read_to_string(&mut line).expect("the sent line");
+        line
+    });
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    wake_the_writer(&home.connect(&mut service));
+    wait_for_settled_notice(&home, REPORT_ID);
+    let line: Value =
+        serde_json::from_str(&heard.join().expect("the listener")).expect("a JSON line");
+    assert_eq!(
+        line["message"]["content"],
+        format!(
+            "T1 report {REPORT_ID} from T1-builder-01: failed; next: team-next T1 --report {REPORT_ID}"
+        )
+    );
+    let events: Vec<Value> = home
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert!(
+        events.iter().any(|event| event["event"] == "denied"
+            && event["report_id"] == ALLOWED_ID
+            && event["session"] == "aaaa1111"),
+        "{}",
+        home.text()
+    );
+    assert!(
+        !events.iter().any(|event| event["key"] == ALLOWED_ID),
+        "{}",
+        home.text()
+    );
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }
@@ -6434,10 +6514,14 @@ async fn recheck_answering_each_read(
                 let Job::AppendAll(batch, _unanswered) = asked else {
                     panic!("the re-check asked for another job: {asked:?}");
                 };
-                appended.extend(batch.events);
+                appended.extend(batch.events.iter().map(|event| value(event).to_string()));
             }
         }
     }
+}
+
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
 }
 
 fn merge_word_line(head: &str) -> String {
@@ -6736,7 +6820,7 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
         let Job::AppendAll(batch, _reply) = asked else {
             panic!("the beat asked for another job: {asked:?}");
         };
-        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        let opened = value(&batch.events[0]);
         assert_eq!(
             (&opened["event"], &opened["item"]),
             (
@@ -6793,7 +6877,7 @@ fn a_lease_read_that_said_elsewhere_before_a_post_was_cut_off_leaves_its_notice_
         let Job::AppendAll(batch, _reply) = asked else {
             panic!("teamd asked for another job: {asked:?}");
         };
-        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        let opened = value(&batch.events[0]);
         assert_eq!(
             (&opened["event"], &opened["item"]),
             (
@@ -7066,7 +7150,7 @@ fn a_cut_off_post_retried_before_teamd_looks_at_it_still_opens_its_notice() {
             let Job::AppendAll(batch, _reply) = asked else {
                 panic!("teamd asked for another job: {asked:?}");
             };
-            let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+            let opened = value(&batch.events[0]);
             assert_eq!(
                 (&opened["event"], &opened["item"]),
                 (

@@ -18,10 +18,15 @@
 //   ctx.location.project.directory (left to command-guard's own git lookup when that is not a
 //   string or is "/"), and no AGENT_TEAM_ROLE, AGENT_TEAM_TASK or CLAUDE_JOB_DIR, so the gate's
 //   agents take the no-role suffix and have no job tmp.
+//   command-guard has the time the Claude gate's hook gives it: the timeout, in seconds, of the
+//   PreToolUse hook whose command names command-guard in gate-claude-settings.json, beside this
+//   directory, read within each shell call.
 //   command-guard's exit 0 passes the call; its exit 2 refuses it with its stderr, which ends with
-//   command-guard's checks line; any other end (an exit code, a signal, its 10-second timeout, a
-//   start that fails, a command that is not a string) refuses it too, naming why, so a guard that
-//   cannot decide refuses.
+//   command-guard's checks line; any other end (an exit code, a signal, that time running out, a
+//   start that fails) refuses it too, naming why, so a guard that cannot decide refuses. A call
+//   whose command is not a string, and every call while the settings file gives no time (missing,
+//   not JSON, no such hook, or a timeout that is no positive number), is refused with no run of
+//   command-guard.
 // - execute, Code Mode's tool: refused, since the gate never ran Code Mode on OpenCode 1 and the
 //   guard cannot read what a Code Mode program runs; its agents run each command with the shell tool.
 // - automation_create, opencode_worktree_remove and opencode_session_move, tools OpenCode 2.5.1 adds
@@ -41,24 +46,27 @@
 //   as its JSON string cut to 80 characters, so every refusal of a tool is two lines.
 //
 // Checks: tool (named only on a refusal of a tool), command (the call's input.command, a string),
-// guard (command-guard's run and its exit). Each refusal of the plugin's own ends with its checks
-// line, as a guard hook's does: "opencode-guard checks: tool; refused at tool:execute." for Code
-// Mode and likewise for every refused name, as the refusal shows it,
+// guard (command-guard's time, its run and its exit). Each refusal of the plugin's own ends with
+// its checks line, as a guard hook's does: "opencode-guard checks: tool; refused at tool:execute."
+// for Code Mode and likewise for every refused name, as the refusal shows it,
 // "opencode-guard checks: command; could not decide at command." when the command is not a
-// string, and "opencode-guard checks: command, guard; could not decide at guard." when
-// command-guard could not start, timed out, was ended by a signal, exited 2 with nothing on stderr
-// or exited other than 0 or 2. It writes no report (TEAM_GUARD_REPORT), which command-guard, given
-// the plugin's environment, writes for its own runs.
+// string, and "opencode-guard checks: command, guard; could not decide at guard." when the
+// settings give command-guard no time ("its time could not be read from
+// gate-claude-settings.json", with why), or it could not start, timed out, was ended by a signal,
+// exited 2 with nothing on stderr or exited other than 0 or 2. It writes no report
+// (TEAM_GUARD_REPORT), which command-guard, given the plugin's environment, writes for its own
+// runs.
 //
 // OpenCode refuses a module with any other default export or none, so this file exports one value
 // and the tool list, which the probe reads too, is a module of its own.
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tools } from "./tools.js";
 
 const guard = fileURLToPath(new URL("../../hooks/command-guard", import.meta.url));
-const timeoutMs = 10000;
+const settingsFile = new URL("../gate-claude-settings.json", import.meta.url);
 const suffix = "; a guardrail, so do not reach it another way.";
 
 // A refusal of the plugin's own: <message>, then the checks line naming <checks>, the last of
@@ -67,11 +75,24 @@ function undecided(message, checks) {
   return new Error(`${message}${suffix}\nopencode-guard checks: ${checks.join(", ")}; could not decide at ${checks.at(-1)}.`);
 }
 
-// Run command-guard on input with env: resolves to { code, signal, stderr }, or rejects when it
-// cannot start.
-function runGuard(input, env) {
+// The milliseconds command-guard may run, as the gate's settings give it; throws why they give
+// none. spawn would take a timeout of 0 as no limit.
+function guardTimeMs() {
+  const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+  const hook = settings?.hooks?.PreToolUse?.flatMap((entry) => entry.hooks).find((one) => one?.command?.includes("command-guard"));
+  if (!hook) throw new Error("it has no PreToolUse hook whose command names command-guard");
+  const seconds = hook.timeout;
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error(`its command-guard hook's timeout is ${JSON.stringify(seconds)}, no positive number`);
+  }
+  return Math.ceil(seconds * 1000);
+}
+
+// Run command-guard on input with env, ending it after timeout milliseconds: resolves to
+// { code, signal, stderr }, or rejects when it cannot start.
+function runGuard(input, env, timeout) {
   return new Promise((resolve, reject) => {
-    const child = spawn(guard, [], { env, stdio: ["pipe", "ignore", "pipe"], timeout: timeoutMs });
+    const child = spawn(guard, [], { env, stdio: ["pipe", "ignore", "pipe"], timeout });
     let stderr = "";
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
@@ -115,9 +136,15 @@ async function judgeShell(event, ctx) {
   delete env.CLAUDE_PROJECT_DIR;
   const project = ctx.location.project?.directory;
   if (typeof project === "string" && project !== "/") env.CLAUDE_PROJECT_DIR = project;
+  let timeout;
+  try {
+    timeout = guardTimeMs();
+  } catch (error) {
+    throw undecided(`Blocked by command-guard: its time could not be read from gate-claude-settings.json (${error.message})`, ["command", "guard"]);
+  }
   let result;
   try {
-    result = await runGuard({ tool_name: "Bash", tool_input: { command }, cwd }, env);
+    result = await runGuard({ tool_name: "Bash", tool_input: { command }, cwd }, env, timeout);
   } catch (error) {
     throw undecided(`Blocked by command-guard: it could not start (${error.message})`, ["command", "guard"]);
   }

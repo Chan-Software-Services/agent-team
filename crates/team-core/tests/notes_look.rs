@@ -1005,7 +1005,7 @@ impl Ledger {
             }
         }
         .expect("the step is one the ledger takes");
-        self.folded(&event);
+        self.folded(&Value::Object(event.object().expect("an event")));
     }
 
     fn state_of(&self, proposal: &str) -> Option<ProposalState> {
