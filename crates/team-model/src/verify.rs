@@ -31,10 +31,8 @@ named! {
     ReadKind {
         Answer = "answer",
         ScriptYes = "script-yes",
-        Merge = "merge",
         Plan = "plan",
         Restore = "restore",
-        Delegate = "delegate",
         Lift = "lift",
         Schedule = "schedule",
         Ops = "ops",
@@ -74,10 +72,8 @@ impl ReadKind {
             | ReadKind::Assistant
             | ReadKind::Reseed => WordKind::RequestAnswer,
             ReadKind::ScriptYes => WordKind::ScriptYes,
-            ReadKind::Merge => WordKind::MergeForHead,
             ReadKind::Plan => WordKind::PlanApproval,
             ReadKind::Restore => WordKind::DefaultRestore,
-            ReadKind::Delegate => WordKind::MergeDelegation,
             ReadKind::Lift => WordKind::HoldLift,
             ReadKind::Schedule => WordKind::Schedule,
             ReadKind::Ops | ReadKind::LoadCheck | ReadKind::ProductionRead => WordKind::OpsLink,
@@ -96,10 +92,8 @@ impl ReadKind {
             ReadKind::Reseed => "a reseed word",
             ReadKind::Answer
             | ReadKind::ScriptYes
-            | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
-            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule => self.word().name(),
         }
@@ -108,12 +102,9 @@ impl ReadKind {
     fn table(self) -> (&'static [PlaceRule], Named) {
         match self {
             ReadKind::Answer => (TASK_OR_COORDINATOR, Named::Replaces(ASSISTANT)),
-            ReadKind::ScriptYes
-            | ReadKind::Merge
-            | ReadKind::Plan
-            | ReadKind::Lift
-            | ReadKind::Schedule => (TASK_OR_COORDINATOR, Named::Refused),
-            ReadKind::Delegate => (&[PlaceRule::Role(Role::Coordinator)], Named::Refused),
+            ReadKind::ScriptYes | ReadKind::Plan | ReadKind::Lift | ReadKind::Schedule => {
+                (TASK_OR_COORDINATOR, Named::Refused)
+            }
             ReadKind::Restore => (COORDINATOR_OR_LATEST, Named::Counts),
             ReadKind::Ops => (COORDINATOR_OR_LATEST, Named::Reads),
             ReadKind::LoadCheck => (&[PlaceRule::Role(Role::Coordinator)], Named::Reads),
@@ -151,10 +142,8 @@ impl ReadKind {
                 .collect(),
             ReadKind::Answer
             | ReadKind::ScriptYes
-            | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
-            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule
             | ReadKind::Ops

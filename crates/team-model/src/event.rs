@@ -11,9 +11,11 @@ use crate::lifecycle::TABLE;
 use crate::role::Role;
 
 mod line;
+mod reported;
 mod required;
 
 pub use line::{NewEvent, compact};
+pub use reported::{GatePairs, ReportEvent, ReportStamp, Reported};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;

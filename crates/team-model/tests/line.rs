@@ -15,8 +15,10 @@ const WORD_FIRST: &str = "its writer put the word before the kind";
 const PLACE_FIRST: &str = "an owe's writer put where before since and key last";
 const BODY_LAST: &str = "the queue's writer put the body after the optional fields";
 const LINE_FIRST: &str = "the move of waiting.json put an item's line before its id";
+const PAIRS_GIVEN: &str = "a gate report's pairs are read and written as given, never typed first";
+const NOTE_FIRST: &str = "its writer put the note before the report's fields";
 
-const REORDERED: [(&str, &str, &str); 18] = [
+const REORDERED: [(&str, &str, &str); 21] = [
     ("answered", "id answer message act_key item", NUMBER_LAST),
     ("asked", "id text message", TS_LAST),
     ("asked", "id text script sha256 message", MESSAGE_LAST),
@@ -25,6 +27,16 @@ const REORDERED: [(&str, &str, &str); 18] = [
         "attachment-posted",
         "conversation_kind conversation message file",
         TS_LAST,
+    ),
+    (
+        "gate-run",
+        "approved cause head minutes note outcome run report_id report_kind report_session",
+        PAIRS_GIVEN,
+    ),
+    (
+        "gate-run",
+        "head outcome run report_id report_kind report_session",
+        PAIRS_GIVEN,
     ),
     ("inbox-posted", "place messages items note", LINE_FIRST),
     (
@@ -64,6 +76,11 @@ const REORDERED: [(&str, &str, &str); 18] = [
     ),
     ("question", "role chars message", POSTED_LAST),
     ("question", "role text", TS_LAST),
+    (
+        "ticket-done",
+        "ticket commits note report_id report_kind report_session",
+        NOTE_FIRST,
+    ),
     ("word-confirmed", "word", WORD_FIRST),
     ("word-deferred", "word reason", WORD_FIRST),
     ("word-voided", "word reason", WORD_FIRST),

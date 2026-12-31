@@ -593,7 +593,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
     assert_eq!(
         rows,
         [
-            ("authority.validity.merge-for-head", WordKind::MergeForHead),
             ("authority.validity.default-merge", WordKind::DefaultMerge),
             ("authority.validity.plan-approval", WordKind::PlanApproval),
             ("authority.validity.script-yes", WordKind::ScriptYes),
@@ -611,10 +610,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
             (
                 "authority.validity.default-restore",
                 WordKind::DefaultRestore
-            ),
-            (
-                "authority.validity.merge-delegation",
-                WordKind::MergeDelegation
             ),
             ("authority.validity.schedule", WordKind::Schedule),
             (

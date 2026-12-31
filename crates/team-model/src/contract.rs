@@ -243,9 +243,7 @@ pub const TEAM_KINDS: &[&str] = &[
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
 pub const WORD_LOG_KINDS: &[&str] = &[
-    "merge-approved",
     "merge-default-restored",
-    "merge-delegated",
     "plan-approved",
     "retro-schedule",
     "architecture-schedule",
