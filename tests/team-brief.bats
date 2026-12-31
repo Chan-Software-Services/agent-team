@@ -2197,7 +2197,7 @@ odd_names_branch() {
   assert_contains "$output" "ci is empty unless the project has branch_ci"
   assert_contains "$output" "team-ci-run <project> <branch> <the full sha it pushed>"
   assert_contains "$output" "\"Run only the tests you wrote or changed, never the whole"
-  assert_contains "$output" "CI runs on your branch's head: \" and its changed_tests"
+  assert_contains "$output" "CI runs before the merge: \" and its changed_tests"
   assert_contains "$output" "when the project lists local_checks and no required_checks"
   assert_contains "$output" "which the project's local checks run at each review and merge: \""
   assert_contains "$output" "pushed to origin
@@ -3291,7 +3291,7 @@ ci_lines() {
   branch_ci_home
   open_ticket_worktree 03
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 branch=feat/T14-team-tooling ci
-  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: \`make test-changed\` on the packages you changed"
+  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: \`make test-changed\` on the packages you changed"
   ci=$(ci_lines home $branch)
   # A ticket's builder in the task worktree: after its tests, ahead of its build note.
   run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name build-03
@@ -3347,7 +3347,7 @@ $ci
   open_ticket_worktree 03
   printf '%s\n' "# T14 plan" "" "## Goal" "" "The team has its tooling." "" "## Disclosure" "" \
     "<!-- Only for a security change. -->" "- Describe it as hardening the hooks." >"$TEAM_HOME/tasks/T14/plan.md"
-  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: \`make test-changed\` on the packages you changed"
+  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: \`make test-changed\` on the packages you changed"
   local nothing="   Push nothing: under the plan's Disclosure section CI first runs at the delivery, once the review has passed the wording."
   local name
   for name in task ticket; do
@@ -3400,7 +3400,7 @@ $nothing
       whole) keys='' line="Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go." ;;
       local-checks) keys='local_checks = ["make lint"]' line="$ran the project's local checks run at each review and merge: $named" ;;
       ci) keys='' line="$ran CI runs on every head you push: $named" ;;
-      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $named" ;;
+      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: $named" ;;
     esac
     [[ $form == whole ]] || keys+=$'\n''changed_tests = "`make test-changed` on the packages you changed"'
     # With an empty list, the line is the form's own.
@@ -3423,7 +3423,7 @@ $nothing
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T31 agent-team feature ci/T31-branch-ci agent-team/.claude/worktrees/1 "CI on the branch"
   run_bin -0 team-brief T31 builder-ticket --set ticket=02 --name build-02
-  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `shellcheck -x <script>` for each shell script you changed (CI'"'"'s `shellcheck` job checks those that source it), and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`. '"$WAIT"'
+  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: `shellcheck -x <script>` for each shell script you changed (CI'"'"'s `shellcheck` job checks those that source it), and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`. '"$WAIT"'
 '"$(ci_lines agent-team ci/T31-branch-ci)"
   refute_grep -F 'tests/run shellcheck' "$output"
 }

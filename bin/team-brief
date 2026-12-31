@@ -58,7 +58,7 @@
 # and its text; without, "Nothing but you runs <project>'s whole suite, so run it once at your
 # end, as the project's docs say, beside the tests your change reaches as you go."; with its
 # branch_ci too, local_checks or not, "Run only the tests you wrote or changed, never the whole
-# suite, which CI runs on your branch's head: " and its changed_tests; with a list in force of
+# suite, which CI runs before the merge: " and its changed_tests; with a list in force of
 # test_commands (team project <name> test_commands), each of these ends "Run each test command in a
 # call of its own, and it starts once the machine has room for it: when its call moves to the
 # background, wait for it there and never start it a second time, and when it exits 75, do what its
@@ -472,7 +472,7 @@ declare -A values=(
 # else CI; one whose builders run CI on their branch (branch_ci), the tests a builder wrote or
 # changed.
 if [[ -n $changed_tests && -n $branch_ci ]]; then
-  values[tests]="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $changed_tests"
+  values[tests]="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: $changed_tests"
 elif [[ -n $changed_tests && $local_checks != none && -z $required_checks ]]; then
   values[tests]="Run only the tests your change reaches, never the whole suite, which the project's local checks run at each review and merge: $changed_tests"
 elif [[ -n $changed_tests ]]; then

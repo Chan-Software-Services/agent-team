@@ -5,6 +5,7 @@
 )]
 
 mod common;
+mod logged_values;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -14,6 +15,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+use logged_values::values;
 use serde_json::{Value, json};
 use team_core::held::Held;
 use team_core::ledger::ledger_path;
@@ -54,7 +56,9 @@ fn body(kind: &str, fields: &Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields))).unwrap()
+    let reported =
+        common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)));
+    values("T7", &reported.unwrap())
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
@@ -272,7 +276,7 @@ impl World {
             session_id: None,
         };
         match handle(&context, &report, &caller, std::slice::from_ref(&launch)) {
-            Ok(Handling::Append(events)) => Ok(events),
+            Ok(Handling::Append(events)) => Ok(values("T7", &events)),
             Ok(Handling::Refused(verdict)) => Err(Unlogged::Refused(verdict.problems)),
             Ok(Handling::Review(_)) => panic!("held for review"),
             Err(error) => Err(Unlogged::Later(error)),

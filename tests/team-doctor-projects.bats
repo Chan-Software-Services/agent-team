@@ -916,6 +916,58 @@ default_setup() {
   assert_equal "$output" "FAIL merge queue: main's merge queue on Chan-Software-Services/Conventioner stands beside a strict rule, which holds each PR until its branch is up to date with main; $reason; fix: Daniel takes step 6 of sops/merging.md on Chan-Software-Services/Conventioner, the strict rule off in main's ruleset, and its classic protection removed; $fix"
 }
 
+@test "the merge queue line fails for the team's own project when its base has no queue, whether protected or not and the App on or off, and names no other project's" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  register agent-team Chan-Software-Services/agent-team direct-pr git
+  local repo=Chan-Software-Services/agent-team rules
+  local reason="main on $repo, the team's own base, has no merge queue, so nothing runs every test before a merge, which CI does only on the queue's trial commit"
+  local fix="Daniel takes step 6 of sops/merging.md on $repo, the merge queue set in main's ruleset"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+  # It is judged by the branch alone, the one read an unprotected base has.
+  assert_equal "$(stub_calls gh | jq -c .)" '["api","repos/Chan-Software-Services/Conventioner/branches/main"]
+["api","repos/owner/site/branches/main"]
+["api","repos/Chan-Software-Services/agent-team/branches/main"]'
+  # The queue's rule out of a ruleset that still requires its checks, the App on, beside another
+  # project's queue.
+  review_app_on
+  queue_on owner/site
+  queue_on "$repo" pin=123456
+  rules=$(jq 'map(select(.type != "merge_queue"))' "$STUB_FIXTURES/github/$repo/rules.json")
+  printf '%s\n' "$rules" >"$STUB_FIXTURES/github/$repo/rules.json"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+}
+
+@test "the merge queue line fails for the team's own project when its queue does not require each of the registry's required_checks, naming those missing before any other problem" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  register agent-team Chan-Software-Services/agent-team direct-pr git
+  # Another project's required_checks are not held to its queue's rules.
+  sed -i 's/^required_checks = .*/required_checks = ["test", "rust", "data"]/' "$TEAM_HOME/projects.toml"
+  queue_on owner/site
+  local repo=Chan-Software-Services/agent-team
+  local fail="FAIL merge queue: main's merge queue on $repo does not require"
+  local fix="fix: Daniel takes step 6 of sops/merging.md on $repo,"
+  queue_on "$repo" 'checks=test:15368;rust:15368'
+  run_bin -1 team-doctor
+  assert_equal "$output" "$fail data of the registry's required_checks, so GitHub does not hold a trial commit to them all; $fix data required in main's ruleset"
+  # Each missing check is named, before the strict rule and the App's missing pin.
+  review_app_on
+  queue_on "$repo" strict=true
+  run_bin -1 team-doctor
+  assert_equal "$output" "$fail rust, data of the registry's required_checks, so GitHub does not hold a trial commit to them all; $fix rust, data required in main's ruleset"
+  # A base requiring every one passes, though it requires more, and nothing more is read of GitHub.
+  queue_on "$repo" 'checks=data;rust:15368;shellcheck;test:15368' pin=123456
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 team-doctor
+  assert_contains "$output" "agent-team (main on $repo: merge, build 2, merge 5, timeout 120 min, agent-review pinned to the reviewer App 123456)"
+  assert_equal "$(stub_calls gh | jq -r '.[1]' | grep "$repo")" "repos/$repo/branches/main
+repos/$repo/rules/branches/main
+repos/$repo/rulesets/9"
+}
+
 @test "the merge queue line requires the App's pin on a listed project's queued base, with step 3 of the listed projects' steps, and judges an unlisted one as before" {
   only_checks 113-merge-queue.sh
   tools_at arch

@@ -1,9 +1,11 @@
 #![cfg(test)]
 
 mod common;
+mod logged_values;
 
 use std::collections::BTreeMap;
 
+use logged_values::values;
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Review};
 use team_core::reports::recorded::fold;
@@ -86,7 +88,13 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(from: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap()
+    let reported =
+        common::with_context(|context| events(context, &task(), from, &body(kind, fields)));
+    values("T7", &reported.unwrap())
+}
+
+fn dones(reviewed: &Reviewed) -> Vec<Value> {
+    values("T7", &reviewed.events)
 }
 
 fn refused(from: &Sender, kind: &str, fields: Value) -> Vec<String> {
@@ -104,6 +112,7 @@ fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
             &sender("coordinator", ""),
             &body("gate", json!({"pairs": pairs})),
         )
+        .map(|reported| values("T7", &reported))
         .map_err(|unlogged| match unlogged {
             Unlogged::Refused(problems) => problems,
             Unlogged::Later(error) => panic!("answered later: {error}"),
@@ -113,8 +122,7 @@ fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
 
 fn pending(reviewed: &Reviewed) -> Value {
     let mut reports = BTreeMap::new();
-    for event in &reviewed.events {
-        let mut line = event.clone();
+    for mut line in dones(reviewed) {
         line[REPORT_ID_FIELD.0] = json!("r1");
         line[REPORT_KIND_FIELD.0] = json!("verdict");
         line[REPORT_SESSION_FIELD.0] = json!("T7-reviewer");
@@ -130,7 +138,7 @@ fn pending(reviewed: &Reviewed) -> Value {
 fn a_pass_logs_the_reviewers_done_and_leaves_its_review_pending_on_the_brief_head() {
     let reviewed = verdict(&reviewer(), &facts(), &report(clean("pass", "abc1234"))).unwrap();
     assert_eq!(
-        reviewed.events,
+        dones(&reviewed),
         [json!({
             "task": "T7", "event": "done", "role": "reviewer", "session": "r0000001",
             "review": {
@@ -177,8 +185,8 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
         fields.remove("event");
     }
     assert_eq!(reviewed.events.len(), 1);
-    assert_eq!(reviewed.events[0]["review"], carried);
-    assert_eq!(reviewed.events[0]["target"], ".scratch/task/findings.md");
+    assert_eq!(dones(&reviewed)[0]["review"], carried);
+    assert_eq!(dones(&reviewed)[0]["target"], ".scratch/task/findings.md");
     assert!(sends_back(&[pending(&reviewed)]));
 }
 
@@ -187,14 +195,14 @@ fn the_done_carries_the_target_as_sent_and_the_review_less_its_task_and_event() 
     let mut fields = clean("pass", " abc1234 ");
     fields["memory"] = json!(" .scratch/task/memories.md ");
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
-    assert_eq!(reviewed.events[0]["target"], " abc1234 ");
+    assert_eq!(dones(&reviewed)[0]["target"], " abc1234 ");
     assert_eq!(
-        reviewed.events[0]["review"]["memory"],
+        dones(&reviewed)[0]["review"]["memory"],
         ".scratch/task/memories.md"
     );
     assert_eq!(pending(&reviewed)["memory"], ".scratch/task/memories.md");
-    assert!(reviewed.events[0]["review"].get("task").is_none());
-    assert!(reviewed.events[0]["review"].get("event").is_none());
+    assert!(dones(&reviewed)[0]["review"].get("task").is_none());
+    assert!(dones(&reviewed)[0]["review"].get("event").is_none());
 }
 
 #[test]
@@ -228,7 +236,7 @@ fn a_review_with_either_verdict_carries_the_paths_it_confirms_with_their_reasons
     let pass = with(clean("pass", "abc1234"), confirmed.clone());
     let reviewed = verdict(&reviewer(), &facts(), &report(pass)).unwrap();
     assert_eq!(pending(&reviewed)["confirmed"], kept);
-    assert_eq!(reviewed.events[0]["review"]["confirmed"], kept);
+    assert_eq!(dones(&reviewed)[0]["review"]["confirmed"], kept);
     let mut findings = with(clean("findings", "f.md"), confirmed);
     findings["findings"]["blocking"] = json!(1);
     let reviewed = verdict(&reviewer(), &facts(), &report(findings)).unwrap();
@@ -500,7 +508,7 @@ fn a_passs_checks_are_recorded_in_the_dones_review_and_its_pending_review() {
     let commands = json!(["bin/check-a", "tests/probe --url=https://o.test/?a=1&b=2"]);
     let fields = with(clean("pass", "abc1234"), json!({"checks": commands}));
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
-    assert_eq!(reviewed.events[0]["review"]["checks"], commands);
+    assert_eq!(dones(&reviewed)[0]["review"]["checks"], commands);
     assert_eq!(pending(&reviewed)["checks"], commands);
 }
 
@@ -509,7 +517,7 @@ fn a_verdict_with_no_checks_or_an_empty_list_records_none() {
     for extra in [json!({}), json!({"checks": []})] {
         let fields = with(clean("pass", "abc1234"), extra);
         let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
-        assert_eq!(reviewed.events[0]["review"].get("checks"), None);
+        assert_eq!(dones(&reviewed)[0]["review"].get("checks"), None);
     }
 }
 

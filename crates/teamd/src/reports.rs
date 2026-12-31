@@ -4,14 +4,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::ledger;
 use team_core::reports::Context;
 use team_core::reports::facts;
-use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
+use team_core::reports::intake::{self, Caller, Handling, Review, refused, stamped};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::{Batch, Request};
 use team_model::error::{Class, Error, LedgerReason, Reason, ReportReason, TeamdReason};
-use team_model::event::NewEvent;
+use team_model::event::{NewEvent, ReportStamp, Reported};
 use team_model::ids::TaskId;
 use team_model::models::RESUMES;
 use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
@@ -25,6 +24,7 @@ use tokio::sync::{OwnedMutexGuard, mpsc, oneshot, watch};
 
 use crate::api::{self, Found, Job, OwedRead, Shared};
 use crate::post_sender;
+use crate::posts::now;
 use crate::schedule::Notices;
 
 pub const WRITER: &str = "teamd";
@@ -138,12 +138,8 @@ async fn judged(
             }
         }
     };
-    let stamp = Stamp {
-        id: &report.id,
-        kind: report.body.kind(),
-        session: &from.launch.session,
-    };
-    match append(&shared.jobs, &stamp, &events).await {
+    let stamp = ReportStamp::new(&report.id, report.body.kind(), &from.launch.session);
+    match append(&shared.jobs, task, &stamp, events).await {
         Appended::Done => {}
         Appended::Refused(error) => {
             return Ok(refused(task.as_str(), &report.id, vec![error.to_string()]));
@@ -342,15 +338,16 @@ enum Appended {
 
 async fn append(
     jobs: &mpsc::Sender<Job>,
-    stamp: &Stamp<'_>,
-    events: &[serde_json::Value],
+    task: &TaskId,
+    stamp: &ReportStamp,
+    events: Vec<Reported>,
 ) -> Appended {
-    let ts = format!("{:.0}", SystemClock.now());
-    let read: Result<Vec<NewEvent>, Error> = events
-        .iter()
-        .map(|event| ledger::read(&event_line(event, stamp, &ts), WRITER))
+    let ts = now();
+    let stamped: Result<Vec<NewEvent>, Error> = events
+        .into_iter()
+        .map(|event| stamped(event, &ts, task, stamp, WRITER))
         .collect();
-    let events = match read {
+    let events = match stamped {
         Ok(events) => events,
         Err(error) => return Appended::Refused(error),
     };
@@ -358,7 +355,7 @@ async fn append(
         writer: WRITER.to_owned(),
         events,
         wait: Some(APPEND_WAIT),
-        key: Some(stamp.id.to_owned()),
+        key: Some(stamp.id().to_owned()),
     };
     let (reply, answer) = oneshot::channel();
     if jobs.send(Job::AppendAll(batch, reply)).await.is_err() {
@@ -375,7 +372,7 @@ async fn append(
                 .iter()
                 .flat_map(|appended| &appended.warnings)
             {
-                tracing::info!("the report {}: {warning}", stamp.id);
+                tracing::info!("the report {}: {warning}", stamp.id());
             }
             Appended::Done
         }

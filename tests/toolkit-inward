@@ -1,0 +1,43 @@
+# The inward toolkit tests: those that use no file of the repository outside toolkits/, servers/ and
+# tests/toolkits/. tests/run toolkits --changed leaves them out when no toolkit path changed. A test
+# on no line here runs on every change, so a new one needs no line. Before a test gets one, a person
+# reads it for what tests/toolkit-reads, which holds each line true, says it cannot see.
+#
+# Tab-separated, one line each:
+#   inward  <test file>
+#   apart   <file an inward test uses>  <the outside paths it names, joined by ", ">  <why no inward
+#           test uses those>
+
+inward	tests/toolkits/browser-engines.test.mjs
+inward	tests/toolkits/chrome-helper.test.mjs
+inward	tests/toolkits/process-helper.test.mjs
+inward	tests/toolkits/learning-media-explainer.test.mjs
+inward	tests/toolkits/learning-media-quiz.test.mjs
+inward	tests/toolkits/learning-media-review.test.mjs
+inward	tests/toolkits/proto-adapters.test.mjs
+inward	tests/toolkits/proto-bridge.test.mjs
+inward	tests/toolkits/proto-capture.test.mjs
+inward	tests/toolkits/proto-host.test.mjs
+inward	tests/toolkits/proto-inspect.test.mjs
+inward	tests/toolkits/proto-overlay.test.mjs
+inward	tests/toolkits/proto-select.test.mjs
+inward	tests/toolkits/proto-send.test.mjs
+inward	tests/toolkits/proto-styles.test.mjs
+inward	tests/toolkits/proto-switch.test.mjs
+inward	tests/toolkits/proto-vue.test.mjs
+inward	tests/toolkits/proto-way-out.test.mjs
+inward	tests/toolkits/proto-webkit-libs.test.mjs
+
+apart	tests/toolkits/learning-media-explainer.test.mjs	README.md	the learning-media toolkit's own README
+apart	tests/toolkits/learning-media-quiz.test.mjs	.gitignore, README.md, servers/	the .gitignore of the media home it makes, the toolkit's own README, and servers/ linked whole into a copied checkout, which takes only playwright-core from it
+apart	tests/toolkits/proto-host.test.mjs	sops/machine-setup.md	in the text of a refusal it expects
+apart	tests/toolkits/helpers/mcp.mjs	toolkits/	serverConfig reads the .mcp.json of the toolkit its caller names, and no inward test calls it
+apart	toolkits/learning-media/lib/cli.mjs	.gitignore	the media home's own
+apart	toolkits/learning-media/lib/playwright.mjs	servers/	for playwright-core under node_modules, and servers/install in a message
+apart	toolkits/frontend/proto/host.mjs	sops/machine-setup.md	in the text of a refusal
+apart	toolkits/frontend/proto/playwright.mjs	servers/	for packages under node_modules, and servers/install in a message
+apart	toolkits/frontend/proto/webkit-libs.mjs	bin/	the bin directory of Playwright's WebKit bundle
+apart	toolkits/frontend/scripts/agent-chrome	sops/machine-setup.md	in a message, and no inward test starts agent-chrome
+apart	toolkits/frontend/scripts/ui-capture	bin/lib/team.sh	no inward test starts ui-capture
+apart	toolkits/frontend/walk-view/browser.mjs	bin/lib/chrome.sh	read to start the walk view, which no inward test does
+apart	servers/install	bin/lib/team.sh, servers/	tests/run starts it before the tests, and an inward test only names it in a message
