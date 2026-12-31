@@ -381,6 +381,7 @@ Never run a command that needs `sudo`; report `blocked` with `what` the command 
 
 Read `@CODE@/sops/platform-gotchas.md` before your first command.
 A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
+Draw a question of looks by the `draw-options` skill before you ask it (when your session has no such skill, report `need-toolkit` `look`): write it to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, each question a line that opens `**Q<n>**`, its pictures in a line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question, each look named by the skill's "Letters" and that name large on its picture, and report a `question` with `text` that path.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
@@ -705,6 +706,21 @@ says_when_to_open() {
     brief=$TEAM_HOME/tasks/T12/brief-$template.md
     grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
     grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+  done
+}
+
+@test "the fix and ticket builder briefs say how to ask Daniel a question of looks" {
+  local template brief
+  real_tasks
+  for template in builder-fix builder-ticket; do
+    render_real T12 "$template"
+    assert_equal "$status" 0
+    brief=$TEAM_HOME/tasks/T12/brief-$template.md
+    grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
+    grep -qF 'report `need-toolkit` `look`' "$brief"
+    grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+    grep -qF 'large on its picture' "$brief"
+    grep -qF 'report a `question` with `text` that path' "$brief"
   done
 }
 

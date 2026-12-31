@@ -2368,7 +2368,7 @@ open_steps() {
     word=${word/#\~\//$HOME/}
     if [[ $word == /* && -f $word/page.json && -z $option ]]; then
       directories+=("$word")
-    elif [[ $word =~ ^[A-Z][0-9]*$ && -z $option ]]; then
+    elif [[ $word =~ ^([1-9][0-9]*)?[A-Z][0-9]*$ && -z $option ]]; then
       option=$word
     else
       die "no prototype to open for $task's report: $word is no directory with a page.json, nor an option after one; have its sender name each prototype directory by its full path, then the option"

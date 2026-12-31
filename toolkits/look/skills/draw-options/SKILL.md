@@ -82,8 +82,9 @@ An image is `look:image:<name>`, a name of the recipe.
 
 ## Letters
 
-- Round 1 is A, B, C.
-- Another round on B is B1, B2, B3, and a round on B2 takes the next unused numbers, B4 and B5.
+- An ask of one question names its options A, B, C.
+- An ask of several questions names each option by its question's number and a letter, as 1A and 1B under Q1 and 2A and 2B under Q2, never a bare letter: a name means one look in the whole ask, and `team ask` refuses one named under two questions.
+- Another round on B is B1, B2, B3, and a round on B2 takes the next unused numbers, B4 and B5; another round on 1B is 1B1, 1B2, 1B3.
 - A new idea takes the next unused letter.
 - An option keeps its name in every view and every round, and a name is never used again for something else.
 
