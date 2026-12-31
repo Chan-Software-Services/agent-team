@@ -727,11 +727,11 @@ def capacity_status_text:
     "cpu: \(.cpu_load.says)",
     (select(.settings.memory_gib != null and .room.budget_bytes != null)
      | "memory: \(.reserved.bytes | gib) reserved of a budget of \(.room.budget_bytes | gib)"),
-    (.allowance.limited as $limited | .cores
+    (.cores
      | "cores: runs hold \(.held) of \(.limit), \(.free) free; the limit is \(.overbook) times a base of \(.base); "
        + "the workers have \(.workers), from "
        + if has("ceiling") then
-           "a limit of \(.budget) (\(if .ceiling then "the ceiling" elif $limited != null then "the base, while the host limits this machine" else "the base, since the allowance is spent" end))"
+           "a limit of \(.budget) (\(if .ceiling then "the ceiling" elif .limited != null then "the base, while the host limits this machine" else "the base, since the allowance is spent" end))"
            + " less containers at \(.stacks) and the coordinator's side at \(.side)"
          else "a budget of \(.budget) and stacks at \(.stacks)" end),
     (.settings.base_cores as $base | .allowance // empty
@@ -1149,7 +1149,7 @@ def runs_cores($costs; $s):
 #               that the cores of runs and team-capacity jobs are counted from
 #   each        max(min_cores, limit): each container's own limit
 def burst_cores($s; $level; $burst; $cpus):
-  ($burst.on != false and $burst.limited != true) as $on
+  ($burst.on != false and $burst.limited == null) as $on
   | ($level | figure_budget($s; if $on then $s.ceiling_cores // ceiling_default($cpus) else $s.base_cores end; $cpus).amount) as $limit
   | ($burst.containers // 0) as $containers
   | ($burst.side // 0) as $side
@@ -1171,12 +1171,14 @@ def burst_cores($s; $level; $burst; $cpus):
 #   held     the admitted entries' cores (runs_cores')
 #   free     max(0, limit - held)
 # With base_cores set, on either OS, budget is burst_cores' limit, stacks its containers, side its
-# side, workers and base its workers, and ceiling its on.
+# side, workers and base its workers, ceiling its on, and limited the burst's where it has one.
 def capacity_cores($s; $level; $burst; $samples; $costs; $runs; $cpus; $now):
   $samples.cpu as $c
   | (if $s.base_cores != null then
        burst_cores($s; $level; $burst; $c.cpu.cpus // $cpus)
-       | {base: .workers, budget: .limit, stacks: .containers, workers, more: {side: (.side | hundredths), ceiling: .on}}
+       | {base: .workers, budget: .limit, stacks: .containers, workers,
+          more: ({side: (.side | hundredths), ceiling: .on}
+                 + ($burst | if .limited != null then {limited} else {} end))}
      else
        ([$samples.stack_cores[] | select(.at >= $now - 900) | .cores]
         | if . == [] then 0 else add / length end) as $stacks
@@ -1426,17 +1428,19 @@ def runs_charge($record; $in):
      counters: ($highest | with_entries(select($live[.key] != null
                   or (.key as $key | any($ended[]; .key == $key and .at >= $now)))))};
 
-# The readings of $host (capacity_samples' host) that reach back <seconds> from the newest, newest
+# The readings of $host (capacity_samples' host) that cover <seconds> back from the newest, newest
 # first, or [] when they do not: the newest at most 15 minutes before <now>, and each before it at
-# most 15 minutes before the time the one after it covers from.
+# most 15 minutes before the time the one after it covers from. A time between two that neither
+# covers counts for nothing.
 def host_window($host; $now; $seconds):
+  def covered: [.[].seconds] | add;
   ($host | map(select(.at <= $now + 60)) | reverse) as $newest
   | if $newest == [] or $now - $newest[0].at > 900 then []
     else {run: [$newest[0]], rest: $newest[1:]}
-      | until(.run[0].at - (.run[-1] | .at - .seconds) >= $seconds or .rest == []
+      | until((.run | covered) >= $seconds or .rest == []
               or (.run[-1] | .at - .seconds) - .rest[0].at > 900;
           {run: (.run + [.rest[0]]), rest: .rest[1:]})
-      | if .run[0].at - (.run[-1] | .at - .seconds) >= $seconds then .run else [] end
+      | if (.run | covered) >= $seconds then .run else [] end
     end;
 
 # The host's limit (spec decision 6 of the base and burst), from the allowance's record <record>
@@ -1541,7 +1545,7 @@ def capacity_allowance($s; $in):
          | [$floor, ([$of, $record.left + $base * $hours - $used / 3600] | min)] | max
        end | shown) as $left
     | (if $left <= 0 then false elif $left >= $of / 20 then true else $was.on != false end) as $on
-    | (burst_cores($s; $in.level; {on: $on, limited: ($host.limited != null)}; $in.cpus).each
+    | (burst_cores($s; $in.level; {on: $on, limited: $host.limited}; $in.cpus).each
        < burst_cores($s; $in.level; null; $in.cpus).each) as $lowered
     | (try ($was.base_since | fromdateiso8601) catch null) as $since_lowered
     | (if $record == null then {containers: 0, side: 0}
@@ -1565,11 +1569,15 @@ def capacity_allowance($s; $in):
                            + ($in.counted.in_runs // {}) + $now + $runs.counters)}}
   end;
 
-# The burst of the allowance's record from that file's text <.> (capacity_allowance's), with
-# limited: true while the record says the host limits the machine, or null
-# with no record that can be read.
+# The burst of the allowance's record from that file's text <.> (capacity_allowance's), with the
+# record's limited while the host limits the machine, or null with no record that can be read.
 def stored_burst:
-  (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited: true} else {} end) catch null) // null;
+  (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited} else {} end) catch null) // null;
+
+# Whether that file's text <.> says the host's limit was in force at some time from <$start> on: it
+# is, or it was lifted since.
+def host_limited_since($start):
+  try (fromjson | .limited != null or (.episode.lifted | fromdateiso8601) >= $start) catch false;
 
 # The seconds the burst <.> (stored_burst's) says a limit has been held at the base, by the spent
 # allowance or the host's limit, up to <$now> (capacity_allowance's base_since and base_seconds), 0
@@ -1581,10 +1589,11 @@ def base_time($now):
   end;
 
 # The last line of a run that failed after the limit was the base for <$slowed> of its <$seconds>,
-# each as its nearest whole minute, at least 1.
-def slowed_line($slowed; $seconds; $limited):
+# each as its nearest whole minute, at least 1, naming the host's limit with <$host>, else the spent
+# allowance.
+def slowed_line($slowed; $seconds; $host):
   def minutes: [1, (. / 60 | round)] | max;
-  "this run was slowed for \($slowed | minutes) of its \($seconds | minutes) minute\(if ($seconds | minutes) == 1 then "" else "s" end), since \(if $limited then "the host limits this machine" else "the allowance was empty" end): a time limit in it may be what failed, so run it again before you read it as a broken test";
+  "this run was slowed for \($slowed | minutes) of its \($seconds | minutes) minute\(if ($seconds | minutes) == 1 then "" else "s" end), since \(if $host then "the host limited this machine" else "the allowance was empty" end): a time limit in it may be what failed, so run it again before you read it as a broken test";
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),

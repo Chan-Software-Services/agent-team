@@ -6224,6 +6224,8 @@ host_readings() {
   # The window is the readings back to 4 minutes, and is judged as one.
   assert_limited true 0:2:1:120 120:0:1:120
   assert_limited false 0:2:1:120 1200:2:1:120
+  # The time between two readings that neither covers is not part of the window.
+  assert_limited false 0:2:1:61 180:2:1:61
 }
 
 # A limit's record: limited_record <limited since, seconds ago> [<filter>]
@@ -6259,6 +6261,15 @@ quiet_readings() {
   assert_limited true "${readings[@]}"
   mapfile -t readings < <(quiet_readings 60)
   assert_limited false "${readings[@]}"
+  # Three quiet minutes spread over half an hour are not 30 quiet minutes.
+  limited_record 3600
+  assert_limited true 0:0:1:60 960:0:1:60 1800:0:1:60
+  # Lifted by the readings but not yet by a level step: the quota is still the base, for the host.
+  mapfile -t readings < <(quiet_readings 30)
+  host_readings "${readings[@]}"
+  run_bin -0 --separate-stderr team-capacity status
+  [[ $output != *'the allowance is spent'* ]]
+  [[ $output == *'the base, while the host limits this machine'* ]]
 }
 
 @test "status: limited, lifted, and limited again after 1 hour, after 7, and after a quiet of 4 hours" {

@@ -979,8 +979,8 @@ execute() {
   # The last line, so a failure a slow run may have caused is not read as a broken test. Not after
   # 75, whose own last line says what to do.
   if ((rc != 0 && rc != 75 && slowed > 0 && !stopping)); then
-    echo "${0##*/}: $(jq -nr -L "$TEAM_LIB" --argjson slowed "$slowed" --argjson seconds "$seconds" --rawfile record "$ALLOWANCE" \
-      'include "capacity"; include "stack"; slowed_line($slowed; $seconds; $record | stored_burst | .limited == true)')" >&2
+    echo "${0##*/}: $(jq -nr -L "$TEAM_LIB" --argjson slowed "$slowed" --argjson seconds "$seconds" --argjson start "$start" --rawfile record "$ALLOWANCE" \
+      'include "capacity"; include "stack"; slowed_line($slowed; $seconds; $record | host_limited_since($start))')" >&2
   fi
   exit "$rc"
 }

@@ -573,7 +573,16 @@ EMPTIES='mkdir -p "${0%/*}"
   run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c 'mkdir -p "${0%/*}"
     jq -cn "(now | floor | todate) as \$now | {limited: \$now, burst: {on: false, base_since: \$now, base_seconds: 0}}" >"$0"
     sleep 2; exit 7' "$record"
-  assert_equal "$stderr" "team-heavy: this run was slowed for 1 of its 1 minute, since the host limits this machine: a time limit in it may be what failed, so run it again before you read it as a broken test"
+  local said="team-heavy: this run was slowed for 1 of its 1 minute, since the host limited this machine: a time limit in it may be what failed, so run it again before you read it as a broken test"
+  assert_equal "$stderr" "$said"
+
+  # A limit lifted while the run was still going is what slowed it all the same.
+  rm "$record"
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c 'sleep 2
+    jq -cn "(now | floor | todate) as \$now | {limited: null, episode: {lifted: \$now}, burst: {on: true, base_since: null, base_seconds: 1}}" >"$0"
+    exit 7' "$record"
+  assert_equal "$stderr" "$said"
 }
 
 @test "on Linux a slowed run that passed, or ended with 75, has no slowed line, and its cost line holds the seconds" {

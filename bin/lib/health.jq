@@ -135,6 +135,11 @@ def health_epoch: fromdateiso8601;
 # health_ahead($now)
 def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $at - $now > 60;
 
+# Whether a read (the input) was made within $stale seconds of $now: its `at` is that time, and one
+# ahead of $now is none: health_read_fresh($now; $stale)
+def health_read_fresh($now; $stale):
+  (.at | type) == "string" and (.at | health_ahead($now) | not) and $now - (.at | health_epoch) <= $stale;
+
 # Fold one run's results into the record (the input, null or anything else for none):
 # health_fold($run; $results), where $run is {machine, id (unique to the run, so two runs that start
 # in one second are two), start, now, ended (null while the run goes on), last_checkpoint, offline,
@@ -400,8 +405,7 @@ def health_problems($lease; $now; $limits):
   # leaves one, raises nothing, nor does a record written before this holding began.
   | ($rec.cores | if type == "object" then . else {} end) as $c
   | (if ($before | not) and $c.full == true and ($c.since | type) == "string"
-        and ($c.at | type) == "string" and ($c.at | health_ahead($now) | not)
-        and $now - ($c.at | health_epoch) <= $stale
+        and ($c | health_read_fresh($now; $stale))
         and $now - ($c.since | health_epoch) >= $limits.cores_minutes * 60 then
       [{key: "cores", since: $c.since, alerting: true, sweep: null,
         line: "the cores have been full since \($c.since | health_at)",
@@ -414,8 +418,7 @@ def health_problems($lease; $now; $limits):
   # that comes back in the same episode is shown, and was told when the episode began.
   | ($rec.host | if type == "object" then . else {} end) as $h
   | (if ($before | not) and ($h.since | type) == "string"
-        and ($h.at | type) == "string" and ($h.at | health_ahead($now) | not)
-        and $now - ($h.at | health_epoch) <= $stale
+        and ($h | health_read_fresh($now; $stale))
         and ($h.figure | type) == "number" and ($h.shrink | type) == "number" then
       [{key: "host", since: $h.since, alerting: ($h.shrunk == true), sweep: null,
         line: "the host has limited this machine since \($h.since | health_at)",
