@@ -413,7 +413,11 @@ impl<'text> ShellReader<'text> {
             (b'"', _) => self.push(Inside::DoubleQuotes, 1),
             (b'`', _) => {
                 if self.is_in_backticks() {
-                    return Err(self.lost("a backtick", self.at, "closes a quote it did not open"));
+                    return Err(self.lost(
+                        "a backtick",
+                        self.at,
+                        "comes while a quote, a parenthesis or an expansion in its backticks is open: write `$( )` in place of the backticks",
+                    ));
                 }
                 self.refuse_a_backslash_in_backticks()?;
                 self.push(Inside::Commands(Commands::new(Opener::Backtick)), 1);
@@ -1147,7 +1151,7 @@ impl<'text> ShellReader<'text> {
             let what = match &frame.inside {
                 Inside::Commands(commands) => match commands.opener {
                     Opener::File | Opener::Subshell => "a `(`",
-                    Opener::Substitution => "a `$(`",
+                    Opener::Substitution => "a `$(`, `<(` or `>(`",
                     Opener::Array => "an array's `(`",
                     Opener::Backtick => "a backtick",
                 },
@@ -1676,7 +1680,16 @@ mod tests {
         let cases = [
             (":\necho 'open\n", "a single quote on line 2 has no end"),
             (":\necho \"open\n", "a double quote on line 2 has no end"),
-            ("x=$(echo\n", "a `$(` on line 1 has no end"),
+            ("x=$(echo\n", "a `$(`, `<(` or `>(` on line 1 has no end"),
+            ("cat <(echo\n", "a `$(`, `<(` or `>(` on line 1 has no end"),
+            (
+                "x=`echo \"a`\n",
+                "a backtick on line 1 comes while a quote, a parenthesis or an expansion in its backticks is open: write `$( )` in place of the backticks",
+            ),
+            (
+                "x=`(echo a`\n",
+                "a backtick on line 1 comes while a quote, a parenthesis or an expansion in its backticks is open: write `$( )` in place of the backticks",
+            ),
             ("echo ${x\n", "a `${` on line 1 has no end"),
             (
                 ":\n:\ncase a in a) echo ;;\n",
