@@ -87,8 +87,12 @@
 #          takes none). With base_cores set, it sets the limits by the CPU allowance as
 #          team-capacity status worked it out just now, and then keeps it in
 #          ~/.local/state/agent-team/level/allowance.json, {schema: "allowance/1", at, left,
-#          shrink, limited, burst, counters}, left in core-hours and counters in CPU seconds,
-#          which nothing else writes; apply, a change and the statuses read that file.
+#          shrink, limited, episode, figure, burst, counters}, left in core-hours and counters in
+#          CPU seconds, which nothing else writes; apply, a change and the statuses read that file.
+#          The machine's host limits it when the kernel's steal time says so (bin/lib/capacity.jq's
+#          host_limit): limited is since when, null when it does not, and shrink the share of
+#          allowance_core_hours (figure) in force, a quarter less after each such episode, never
+#          under a quarter.
 #          In automatic mode at level L: when the newest reading picks below L, it records the drop
 #          to that pick at once; when the last change is at least rise_minutes
 #          old, and a reading at least rise_minutes old and every reading after it pick above L,
@@ -124,7 +128,8 @@
 # None's budget is 0, and without the figures a level's never more than what Daniel's programs
 # leave.
 # The CPU rule of a machine with base_cores set, which bin/lib/capacity.jq's burst_cores states:
-# the limit L is ceiling_cores while there is allowance and base_cores once it is spent (at minor
+# the limit L is ceiling_cores while there is allowance and base_cores once it is spent, or while
+# the host limits the machine (at minor
 # the lower of it and minor_share * C), and the slice, the workers', is held to max(min_cores, L
 # less the containers' and the coordinator's side's mean use between the last two looks of tick).
 # Each container is held to max(min_cores, L) on its own. A quota slows work and never stops it.

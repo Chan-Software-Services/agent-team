@@ -565,6 +565,17 @@ EMPTIES='mkdir -p "${0%/*}"
   jq -e '.slowed >= 1 and .slowed <= .seconds' "$COSTS"
 }
 
+@test "on Linux a run that fails after the host's limit held it to the base says that, not that the allowance was empty" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c 'mkdir -p "${0%/*}"
+    jq -cn "(now | floor | todate) as \$now | {limited: \$now, burst: {on: false, base_since: \$now, base_seconds: 0}}" >"$0"
+    sleep 2; exit 7' "$record"
+  assert_equal "$stderr" "team-heavy: this run was slowed for 1 of its 1 minute, since the host limits this machine: a time limit in it may be what failed, so run it again before you read it as a broken test"
+}
+
 @test "on Linux a slowed run that passed, or ended with 75, has no slowed line, and its cost line holds the seconds" {
   local record=$HOME/.local/state/agent-team/level/allowance.json status
   fake_scopes 1 1
@@ -594,7 +605,7 @@ EMPTIES='mkdir -p "${0%/*}"
 }
 
 @test "the slowed line gives the slowed and the whole minutes of the run" {
-  run jq -rn -L "$REPO_ROOT/bin/lib" 'include "capacity"; include "stack"; slowed_line(840; 1200)'
+  run jq -rn -L "$REPO_ROOT/bin/lib" 'include "capacity"; include "stack"; slowed_line(840; 1200; false)'
   assert_equal "$output" "this run was slowed for 14 of its 20 minutes, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
 }
 

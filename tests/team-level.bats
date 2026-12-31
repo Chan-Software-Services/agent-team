@@ -954,6 +954,16 @@ hour_old_record() {
   assert_contains "$output" "$quota is 50%, not the level's "
 }
 
+@test "tick holds the workers to the base while the host limits the machine, whatever is left of the allowance" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  burst_machine
+  hour_old_record 5 '.limited = .at'
+  counted_cpu 21600 3600 1800
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 250
+  jq -e '.limited != null and .left > 1 and .burst.on and .burst.base_since != null' "$record" >/dev/null
+}
+
 @test "tick sets the quota before the allowance's record says the limit is the ceiling again" {
   burst_machine
   # A spent allowance that the hour since fills back in.

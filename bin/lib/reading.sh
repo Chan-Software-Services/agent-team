@@ -56,7 +56,8 @@
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
 # resident set size, as ps says it; macOS has no PSS. Its swap is its proportional swap
 # (smaps_rollup's SwapPss, read by the same grep), 0 where the line is absent and on macOS.
-# Test seams: TEAM_PRESSURE (a file whose one word stands for the pressure signal on either system,
+# Test seams: TEAM_CGROUP_ROOT (/, under which the machine's CPU times are read from /proc/stat
+# too), TEAM_PRESSURE (a file whose one word stands for the pressure signal on either system,
 # the figure after it, with none the word's level on macOS), TEAM_LOADAVG (a file read in place of
 # either system's load average, in /proc/loadavg's form), TEAM_MEMINFO, TEAM_READING_PROCS (its
 # lines may carry a sixth column, the process's cgroup v2 path, and a seventh, its swap in KiB, a
@@ -405,6 +406,16 @@ fi'
   jq -c '[to_entries[] | .value + {worktree: $ARGS.positional[.key]}]' "$work/held-given.json" \
     --args "${resolved[@]:0:held_count}" >"$work/held.json"
 
+  # The machine's busy, idle and steal CPU seconds so far, of /proc/stat's cpu line, in the
+  # snapshot's form: none with no such file, as on macOS, or with no steal figure.
+  : >"$work/host"
+  if [[ -r ${TEAM_CGROUP_ROOT:-}/proc/stat ]]; then
+    awk -v hz="$(getconf CLK_TCK)" '$1 == "cpu" && NF >= 9 {
+        printf "cpu.busy\t%.2f\ncpu.idle\t%.2f\ncpu.steal\t%.2f\n", ($2 + $3 + $4 + $7 + $8) / hz, ($5 + $6) / hz, $9 / hz
+        exit
+      }' "${TEAM_CGROUP_ROOT:-}/proc/stat" >"$work/host"
+  fi
+
   # The previous snapshot of the processes' CPU, when it is 60 seconds to 15 minutes old.
   if [[ -e $snapshot ]]; then
     age=$((now - $(date -r "$snapshot" +%s)))
@@ -419,13 +430,12 @@ fi'
   jq -nc --arg at "$(date -u -d "@$now" +%FT%TZ)" --argjson total "$total" \
     --argjson available "$available" --argjson tmpfs "$tmpfs" --argjson cpus "$cpus" --argjson load "$load" --slurpfile procs "$work/procs.json" \
     --argjson stacks "$stacks" --argjson age "$age" --rawfile snapshot "$snapshot_read" \
-    --arg os "$os" '
+    --rawfile host "$work/host" --arg os "$os" '
+    def counters: [splits("\n") | split("\t") | select(length >= 2) | {key: .[0], value: (.[1] | tonumber)}] | from_entries;
     {at: $at, os: $os, total: $total, available: $available, team_tmpfs: $tmpfs, cpus: $cpus,
      load: (if $load.error then null else $load end), procs: $procs[0],
-     paths: ([$ARGS.positional[] | select(. != "/")] | unique), stacks: $stacks,
-     previous: (if $age == null then null
-                else {seconds: $age, procs: ([$snapshot | splits("\n") | split("\t") | select(length >= 2)
-                                              | {key: .[0], value: (.[1] | tonumber)}] | from_entries)} end)}' \
+     paths: ([$ARGS.positional[] | select(. != "/")] | unique), stacks: $stacks, host: ($host | counters),
+     previous: (if $age == null then null else {seconds: $age, procs: ($snapshot | counters)} end)}' \
     --args "${resolved[@]}" >"$work/in.json"
   line=$("$build") || exit 1
   {
@@ -433,6 +443,9 @@ fi'
     printf '%s\n' "$line"
   } >"$readings.$$"
   mv -f "$readings.$$" "$readings"
-  awk -F '\t' 'NF >= 4 { print $1 "\t" $4 }' "$work/procs" >"$snapshot.$$"
+  {
+    awk -F '\t' 'NF >= 4 { print $1 "\t" $4 }' "$work/procs"
+    cat "$work/host"
+  } >"$snapshot.$$"
   mv -f "$snapshot.$$" "$snapshot"
 }

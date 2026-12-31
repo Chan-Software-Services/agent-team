@@ -2039,6 +2039,78 @@ EOF2
   raised '.written = ago(0)' true
 }
 
+# The host's limit: what the CPU allowance's record, team-level's, says of it, kept in the health
+# record as host.
+
+# The allowance's record, written now, of a host that has limited the machine for 10 minutes and
+# shrunk an 8 core-hour allowance by it, through the jq <filter>.
+stored_limit() {
+  mkdir -p "$state/level"
+  jq -cn '{schema: "allowance/1", at: (now | floor | todate), left: 2, shrink: 0.75, figure: 8,
+    limited: (now - 600 | floor | todate), episode: {quiet: 1800, lifted: null, shrunk: true,
+      says: "its host took 8 of the 12 cores asked of it (67%) over 5 minutes"}}' |
+    jq -c "${1:-.}" >"$state/level/allowance.json"
+}
+
+@test "a host's limit posts one alert, naming the allowance now and its key; it resolves once lifted, and a later episode posts again" {
+  stored_limit
+  run_bin -0 team-timers run
+  local since id
+  since=$(jq -r .limited "$state/level/allowance.json")
+  id=$(jq -r .id <<<"$(alerts_shown)")
+  jq -e --arg text "The host of home-pc has limited it since $(clock "$since"), so nothing heavy starts there until that lifts: its host took 8 of the 12 cores asked of it (67%) over 5 minutes. The CPU allowance is now 6 of its 8 core-hours; to reset it, change allowance_core_hours in ~/.config/agent-team/capacity.json on home-pc." \
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  assert_equal "$(alert_lines)" "alert: host: posted to #coordinator (message $id)"
+
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 1
+  view
+  jq -e --arg since "$since" '. == {key: "host", since: $since,
+    text: "the host has limited this machine since \($since)", alerting: true, sweep: null}' <<<"$(problem_of host)"
+  assert_equal "$(jq -r .line <<<"$view")" "**Health**: the host has limited this machine since <t:$(date -d "$since" +%s):t>"
+
+  stored_limit '.limited = null | .episode.lifted = .at'
+  run_bin -0 team-timers run
+  [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "[0-9][0-9]:[0-9][0-9]. ]]
+  assert_equal "$(alert_lines | tail -n 1)" "alert: host: resolved (message $id edited)"
+  assert_equal "$(open_alerts)" ""
+
+  stored_limit
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 2
+}
+
+@test "a host's limit in an allowance record a stopped step left raises nothing, and one of the same episode is shown but not told again" {
+  stored_limit '.at = (now - 960 | floor | todate)'
+  run_bin -0 team-timers run
+  view
+  assert_equal "$(problem_of host)" null
+
+  stored_limit '.episode.shrunk = false'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting == false' <<<"$(problem_of host)"
+  assert_equal "$(alerts_shown | wc -l)" 0
+
+  # raised <jq filter on the health record> <true or false>
+  raised() {
+    date_record ".host = {at: ago(0), since: ago(5), shrunk: true, says: \"slow\", figure: 8, shrink: 0.75} | $1"
+    view
+    assert_equal "$1 $(problem_of host | jq '. != null')" "$1 $2"
+  }
+  raised . true
+  raised '.host.since = null' false
+  raised '.host.at = ago(14)' true
+  raised '.host.at = ago(16)' false
+  raised '.host.at = ago(-2)' false
+  raised 'del(.host)' false
+
+  # A record from before this holding says nothing of the host.
+  date_lease_record --take 10
+  raised '.written = ago(30)' false
+  raised '.written = ago(0)' true
+}
+
 # The account out of usage: the coordinator step's read of team-quota status, its reading written
 # as quota_reading writes it.
 

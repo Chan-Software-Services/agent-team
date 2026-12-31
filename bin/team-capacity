@@ -130,11 +130,14 @@
 #          5-minute load average and the machine's cores (null when the load cannot be read, the
 #          reading still going in; with no count of the cores there is no reading), memory: {total,
 #          available, team, team_swap, team_tmpfs, others} in bytes, cpu: {cpus, seconds (since
-#          the snapshot), stacks (the team and gate stacks' part of team), team, others} in cores
-#          busy, or null when the CPU was not read}. The load: the second number of /proc/loadavg
-#          on Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on macOS. The cores, here and
-#          wherever the machine's cores size a budget (but jobs with no reading with CPU, which
-#          asks how many processes to run), are nproc --all's, never
+#          the snapshot), steal, busy, idle, stacks (the team and gate stacks' part of team), team,
+#          others} in cores, or null when the CPU was not read}. steal, busy and idle are
+#          the machine's, from /proc/stat's cpu line under TEAM_CGROUP_ROOT: the CPU the host took
+#          from it, its user, nice, system, irq and softirq time, and its idle and iowait time, all
+#          three null with no steal figure (as on macOS) or when the counters began again. The load:
+#          the second number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg
+#          prints on macOS. The cores, here and wherever the machine's cores size a budget (but jobs
+#          with no reading with CPU, which asks how many processes to run), are nproc --all's, never
 #          nproc's, which follows the cgroup's CPU quota. The memory: on Linux /proc/meminfo's
 #          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free, inactive,
 #          speculative and purgeable pages times its page size. The processes are ps
@@ -168,10 +171,11 @@
 #          admission adds to the team's use. The
 #          CPU is read against the snapshot
 #          ~/.local/state/agent-team/capacity/procs.tsv (each process's pid and cumulative CPU
-#          seconds, replaced by each reading) when it is 60 seconds to 15 minutes old, else not,
-#          summed for the team's and the others' over the seconds between; the team's adds the
-#          stacks' cpu_percent, which the others' is less of. Docker not answering in time leaves
-#          the stacks out, so they count as the others'. It adds:
+#          seconds, and the machine's busy, idle and steal seconds as cpu.busy,
+#          cpu.idle and cpu.steal, replaced by each reading) when it is 60 seconds to 15 minutes
+#          old, else not, summed for the team's and the others' over the seconds between; the team's
+#          adds the stacks' cpu_percent, which the others' is less of. Docker not answering in time
+#          leaves the stacks out, so they count as the others'. It adds:
 #            team_cpu_nsec  on Linux agent-team.slice's CPUUsageNSec, else null, and null when
 #                      the user manager did not answer or the slice has no counter. With it, a
 #                      snapshot and the newest stored reading's team_cpu_nsec, the team's CPU is
@@ -300,22 +304,24 @@
 #          minutes; workers budget less stacks, min_cores at least; base, on Linux (the newest
 #          reading's os), workers, and on macOS what workers would be with no reserve_cores. With
 #          base_cores set, on either OS, budget is the team's CPU limit, ceiling_cores while there
-#          is allowance and base_cores once it is spent, as the allowance's record says (with none,
-#          the ceiling), at minor the lower of that figure and minor_share of the cores; stacks the
-#          containers' mean use between the record's two looks; workers and base budget less stacks
-#          and side, min_cores at least; and two keys more, side, the coordinator's side's mean use,
-#          and ceiling, true while the limit is the ceiling. overbook is cores_overbook; limit
-#          overbook times base; held the sum of the admitted entries' cores, an entry with none
-#          counting its kind's (costs', else its seed, 0 for a kind with none); free limit less
-#          held, 0 at least. Each but overbook to the hundredth. A test or heavy run waits for cores
-#          as for memory (admit --entry). The CPU allowance, {left, of, base, unread, record, held},
-#          is null with no base_cores, or with no reading that has said what to count (sample's):
-#          left is the core-hours the team has left above its base, the figure of now, worked out
-#          from ~/.local/state/agent-team/level/allowance.json (team-level tick's, which alone
-#          writes it) and the counters since, which status reads and never writes; of the allowance
-#          in force, which left is never over, while it may go below 0, down to minus the larger of
-#          a tenth of allowance_core_hours and (ceiling_cores less base_cores) / 12; it fills at
-#          base_cores, at minor at the lower of it and minor_share of the cores; unread the names of
+#          is allowance and base_cores once it is spent or while the host limits the machine, as the
+#          allowance's record says (with none, the ceiling), at minor the lower of that figure and
+#          minor_share of the cores; stacks the containers' mean use between the record's two looks;
+#          workers and base budget less stacks and side, min_cores at least; and two keys more,
+#          side, the coordinator's side's mean use, and ceiling, true while the limit is the
+#          ceiling. overbook is cores_overbook; limit overbook times base; held the sum of the
+#          admitted entries' cores, an entry with none counting its kind's (costs', else its seed, 0
+#          for a kind with none); free limit less held, 0 at least. Each but overbook to the
+#          hundredth. A test or heavy run waits for cores
+#          as for memory (admit --entry). The CPU allowance, {left, of, base, unread, limited,
+#          record, held}, is null with no base_cores, or with no reading that has said what to count
+#          (sample's): left is the core-hours the team has left above its base, the figure of now,
+#          worked out from ~/.local/state/agent-team/level/allowance.json (team-level tick's, which
+#          alone writes it) and the counters since, which status reads and never writes; of the
+#          allowance in force, which left is never over, while it may go below 0, down to minus the
+#          larger of a tenth of allowance_core_hours and (ceiling_cores less base_cores) / 12; it
+#          fills at base_cores, at minor at the lower of it and minor_share of the cores; limited
+#          since when the host has limited the machine, null when it does not; unread the names of
 #          the counters that could not be read; base the cores it fills at; held the core-hours the
 #          live runs hold; record what tick keeps of it. The text line is "allowance: 1.2 of 2
 #          core-hours left above a base of 2 cores", then "; could not read the counters of <names>"
@@ -408,23 +414,25 @@
 #          figure of now that status gives: while the limit is the base, as after the allowance has
 #          run out, until a twentieth of it is back and the level step has raised the quota; and
 #          while nothing is left over what the live runs' holds (--entry's) have not used. A stack
-#          holds none itself. While the cores are full, as load judges them, new work waits: a
-#          session for no task, any role of a task stowed and waiting to resume, and else a role but
-#          the reviewer that the task has never launched (launch_is_new in bin/lib/ledger.jq; a task
-#          with no ledger line is new). Everything else carries on work in flight and goes by memory
-#          alone: a reviewer, a role the task has launched before, a stack (but for the allowance)
-#          and the gate. The ledger is read to judge new work only when the cores are full and the
-#          kind is a session with a --task; a ledger that cannot be read then fails the admission
-#          with its reason, exit 1. With the load unread the admission goes by memory, its line (a
-#          dry run's too) ending "; the load average could not be read (<reason>), so memory alone
-#          decides".
-#          What it judges from, but for the run table, the level, admitted.json and, for a stack or
-#          --entry, costs.jsonl, is read before the lock is taken, so that on a slow machine none of
-#          it holds another admission up: the load, the week, the stored readings, with a reading
-#          taken first when the newest is over 10 minutes old, as status does, the estimates, with a
-#          session admission within its 10 minutes the launches and the session list, and, for a
-#          stack or a stored reading that holds a running one, the project registry, through the
-#          team binary, which team_cli_path (bin/lib/teamd.sh) builds when it is missing or stale;
+#          holds none itself. While the host limits the machine no run and no stack is admitted,
+#          whatever is left ("no room for <kind>: the host limits this machine since <HH:MM>, so
+#          nothing heavy starts until it lifts"). While the cores are full, as load judges them, new
+#          work waits: a session for no task, any role of a task stowed and waiting to resume, and
+#          else a role but the reviewer that the task has never launched (launch_is_new in
+#          bin/lib/ledger.jq; a task with no ledger line is new). Everything else carries on work in
+#          flight and goes by memory alone: a reviewer, a role the task has launched before, a stack
+#          (but for the allowance) and the gate. The ledger is read to judge new work only when the
+#          cores are full and the kind is a session with a --task; a ledger that cannot be read then
+#          fails the admission with its reason, exit 1. With the load unread the admission goes by
+#          memory, its line (a dry run's too) ending "; the load average could not be read
+#          (<reason>), so memory alone decides". What it judges from, but for the run table, the
+#          level, admitted.json and, for a stack or --entry, costs.jsonl, is read before the lock is
+#          taken, so that on a slow machine none of it holds another admission up: the load, the
+#          week, the stored readings, with a reading taken first when the newest is over 10 minutes
+#          old, as status does, the estimates, with a session admission within its 10 minutes the
+#          launches and the session list, and, for a stack or a stored reading that holds a running
+#          one, the project registry, through the team binary, which team_cli_path
+#          (bin/lib/teamd.sh) builds when it is missing or stale;
 #          and, for a stack or --entry with base_cores set, what the allowance counts (status's).
 #          Under the lock it reads the run table, and one jq program reads the level and
 #          admitted.json and judges by them and by what was read before, so what another admission
@@ -657,19 +665,21 @@
 #   full_share       above 0 and at most 1, default 0.9: full's share of memory and CPU
 #   minor_share      above 0 and at most 1, default 0.3: minor's share
 #   base_cores       above 0, no default: the team's CPU base, in cores, its CPU limit once the
-#                    allowance is spent and what the allowance fills at; with none the CPU rules
+#                    allowance is spent, or while the host limits the machine, and what the
+#                    allowance fills at; with none the CPU rules
 #                    are full_share's and reserve_cores'
 #   ceiling_cores    above 0, default 0.75 of the machine's cores: with base_cores set, the team's
 #                    CPU limit while there is allowance; the allowance's floor is from it too
 #                    (status's)
 #   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
-#                    (status's allowance)
+#                    (status's allowance); a new figure undoes what the host's limit shrank
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
 #                    reserve_gib's
 #   session_share    above 0 and at most 1, default 0.7; checked, and not yet read
 #   containers_share above 0 and at most 1, default 0.5; checked, and not yet read
 #   session_cores    above 0, default 1; checked, and not yet read
-#   steal_share      above 0 and at most 1, default 0.25; checked, and not yet read
+#   steal_share      above 0 and at most 1, default 0.25: with base_cores set, the share of the
+#                    CPU asked that the host must take for the machine to count as limited
 #   reserve_gib      0 or more, default 4: memory kept free beyond the other programs' use
 #   reserve_cores    0 or more, default 1: cores kept free beyond their use
 #   auto_full_free   0 to 1, default 0.5: auto picks full while the others leave this much free
@@ -700,7 +710,8 @@
 # docker update, and their memory within Docker Desktop's VM", its warnings and failures only
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
 # Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
-# are read by place and check, and the team's slice's and each unit's cgroup by sample and status,
+# are read by place and check, the team's slice's and each unit's cgroup by sample and status, and
+# /proc/stat by each reading taken,
 # so the tests run on a tree of their own; TEAM_LOADAVG names a file read in place of /proc/loadavg
 # and of sysctl's vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads
 # the machine through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and
@@ -1910,6 +1921,12 @@ decide() {
   [[ -f $record && -r $record ]] || record=/dev/null
   [[ -f $allowance && -r $allowance ]] || allowance=/dev/null
   [[ -f $admitted && -r $admitted ]] || admitted=/dev/null
+  # The sentence of a limit the record holds, or one judged since, names a time, and capacity.jq's
+  # capacity_clock reads the jq process's TZ.
+  if [[ $allowance != /dev/null ]]; then
+    daniel_zone >/dev/null
+    local -x TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-}
+  fi
   in_bound jq -n -L "$TEAM_LIB" --argjson given "$GIVEN" --arg machine "$machine" --arg me "${0##*/}" \
     --arg path "$RECORD" --rawfile record "$record" --rawfile admitted_text "$admitted" \
     --rawfile allowance_record "$allowance" \

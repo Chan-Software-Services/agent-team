@@ -106,12 +106,15 @@ def first_seen($readings):
 # What status and admit take from the readings file's lines <lines> (stored_readings'), parsed once:
 # {reading (the newest, or null), seen (first_seen's), stacks (whether any holds a running stack),
 # cpu (the newest with CPU, or null), stack_cores (of each, {at (seconds), cores (its stacks', 0
-# without the figure)})}.
+# without the figure)}), host (of each with the machine's steal, {at (seconds), seconds, steal,
+# busy})}.
 def capacity_samples($lines):
   ($lines | stored_readings | .readings) as $stored
   | {reading: ($stored[-1] // null), seen: first_seen($stored), stacks: any($stored[]; .stacks // [] | length > 0),
      cpu: ([$stored[] | select(.cpu != null)][-1] // null),
-     stack_cores: [$stored[] | {at: (.at | fromdateiso8601), cores: (.cpu.stacks // 0)}]};
+     stack_cores: [$stored[] | {at: (.at | fromdateiso8601), cores: (.cpu.stacks // 0)}],
+     host: [$stored[] | select(.cpu.steal != null)
+            | {at: (.at | fromdateiso8601), seconds: .cpu.seconds, steal: .cpu.steal, busy: .cpu.busy}]};
 
 # The gate stacks the stored readings <readings> (stored_readings' readings, oldest first) show
 # idle at the time <now> (seconds), for team-stack sweep: when the newest reading is at most 10
@@ -160,6 +163,15 @@ def reading_procs($in; $paths):
 def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
+# The machine's steal, busy and idle cores since the snapshot, in a reading's input <in>
+# (machine_reading's): all null where the reading or the snapshot has no figure, or the counters
+# began again.
+def reading_host_cpu($in):
+  [("steal", "busy", "idle") as $name | {key: $name, was: $in.previous.procs["cpu." + $name], is: $in.host["cpu." + $name]}]
+  | if all(.[]; .was != null and .is != null and .is >= .was)
+    then map({key, value: ((.is - .was) / $in.previous.seconds | hundredths)}) else map({key, value: null}) end
+  | from_entries;
+
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
 # available (memory, in bytes), team_tmpfs (bytes of the team's slice's files in /tmp that no
 # process maps, absent as 0), cpus, load ({five, cpus}, the 5-minute load average and the machine's
@@ -187,7 +199,7 @@ def machine_reading($in):
      memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
               team_tmpfs: ($in.team_tmpfs // 0), others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
-           else {cpus: $in.cpus, seconds: $in.previous.seconds, stacks: ($stacks_cpu | hundredths),
+           else {cpus: $in.cpus, seconds: $in.previous.seconds} + reading_host_cpu($in) + {stacks: ($stacks_cpu | hundredths),
                  team: (([$procs[] | select(.team) | .busy] | add // 0) / $in.previous.seconds + $stacks_cpu | hundredths),
                  others: ([([$procs[] | select(.team | not) | .busy] | add // 0) / $in.previous.seconds - $stacks_cpu, 0] | max
                           | hundredths)}
@@ -715,11 +727,11 @@ def capacity_status_text:
     "cpu: \(.cpu_load.says)",
     (select(.settings.memory_gib != null and .room.budget_bytes != null)
      | "memory: \(.reserved.bytes | gib) reserved of a budget of \(.room.budget_bytes | gib)"),
-    (.cores
+    (.allowance.limited as $limited | .cores
      | "cores: runs hold \(.held) of \(.limit), \(.free) free; the limit is \(.overbook) times a base of \(.base); "
        + "the workers have \(.workers), from "
        + if has("ceiling") then
-           "a limit of \(.budget) (\(if .ceiling then "the ceiling" else "the base, since the allowance is spent" end))"
+           "a limit of \(.budget) (\(if .ceiling then "the ceiling" elif $limited != null then "the base, while the host limits this machine" else "the base, since the allowance is spent" end))"
            + " less containers at \(.stacks) and the coordinator's side at \(.side)"
          else "a budget of \(.budget) and stacks at \(.stacks)" end),
     (.settings.base_cores as $base | .allowance // empty
@@ -1127,7 +1139,8 @@ def runs_cores($costs; $s):
 # burst), at the level <level>, of a machine of <cpus> cores, by <burst>, what the level step last
 # wrote to the allowance's record (capacity_allowance's; null with none): {on, limit, containers,
 # side, workers, each}.
-#   on          whether there is allowance, so the limit is the ceiling: true with no record
+#   on          whether the limit is the ceiling: there is allowance and the host limits nothing;
+#               true with no record
 #   limit       while on, ceiling_cores (0.75 of <cpus> with none given), else base_cores, as the
 #               level's budget of that figure (figure_budget's)
 #   containers  the containers' mean use between the last two looks, 0 with no record
@@ -1136,7 +1149,7 @@ def runs_cores($costs; $s):
 #               that the cores of runs and team-capacity jobs are counted from
 #   each        max(min_cores, limit): each container's own limit
 def burst_cores($s; $level; $burst; $cpus):
-  ($burst.on != false) as $on
+  ($burst.on != false and $burst.limited != true) as $on
   | ($level | figure_budget($s; if $on then $s.ceiling_cores // ceiling_default($cpus) else $s.base_cores end; $cpus).amount) as $limit
   | ($burst.containers // 0) as $containers
   | ($burst.side // 0) as $side
@@ -1308,20 +1321,27 @@ def capacity_week($settings; $week; $error):
             else "the week is at \($week.used | floor)%, under its \($reserve)% reserve" end)};
 
 # The allowance as a start is judged by, from status --json's object <.>: its core-hours left, in
-# force and held by live runs, the CPU base, the team's present cores (null when unread), and
+# force and held by live runs, the CPU base, the team's present cores (null when unread), limited
+# (when the host's limit began, or null) and
 # at_ceiling, whether the limit is the ceiling; null where no allowance holds a start. The limit is
-# the ceiling only when both the record the level step wrote and the present figure say so.
+# the ceiling only when both the record the level step wrote and the present figure say so, and
+# never while the host limits the machine.
 def allowance_gate:
   . as $c | .allowance // null
   | if . == null then null
-    else {left, of, base, held, use: $c.reading.cpu.team,
-          at_ceiling: ($c.cores.ceiling != false and .record.burst.on != false)} end;
+    else {left, of, base, held, use: $c.reading.cpu.team, limited,
+          at_ceiling: ($c.cores.ceiling != false and .record.burst.on != false and .limited == null)} end;
+
+# What a start hears while the host limits the machine, from allowance_gate's <.>.
+def limited_says:
+  "the host limits this machine since \({at: .limited} | capacity_clock), so nothing heavy starts until it lifts";
 
 # What a start waiting for the allowance <.> (allowance_gate's) hears: <$held> core-hours held by
 # live runs, <$aside> what else is held, <$needs> what the start needs, and about when <$target>
 # core-hours are left, or a twentieth of the allowance if that is more and the limit is the base.
 # No refill passes the whole allowance, so a start that needs more names no time.
 def allowance_says($held; $aside; $needs; $target):
+  if .limited != null then limited_says else
   ([$target, if .at_ceiling then 0 else .of / 20 end] | max) as $at
   | "waiting for allowance: \(.left | hundredths) of \(.of | hundredths) core-hours left, \($held | hundredths) of it held by live runs\($aside), \($needs)"
     + (if (($at - .of) * 10000 | round) > 0 then "; it starts once live runs have used or released their holds"
@@ -1330,7 +1350,8 @@ def allowance_says($held; $aside; $needs; $target):
        elif .use >= .base then "; none refills while the team uses its whole base"
        else ([1, (($at - .left) / (.base - .use) * 60 - 0.001 | ceil)] | max) as $min
          | "; about \($min) minute\(if $min == 1 then "" else "s" end) at the present use"
-       end);
+       end)
+  end;
 
 # The admission of <kind> at its estimate <bytes> against team-capacity status's object <status>
 # (its reserved and room), the load <cpu> (cpu_load's), whether it is new work <new> (ledger.jq's
@@ -1405,11 +1426,62 @@ def runs_charge($record; $in):
      counters: ($highest | with_entries(select($live[.key] != null
                   or (.key as $key | any($ended[]; .key == $key and .at >= $now)))))};
 
-# The CPU allowance now (spec decisions 2 and 3 of the base and burst), or null while capacity.json
-# sets no base_cores or no reading has said what to count: {left, of (the allowance in force), base
-# (the cores it fills at), unread (the counters that could not be read), record}, the record being
+# The readings of $host (capacity_samples' host) that reach back <seconds> from the newest, newest
+# first, or [] when they do not: the newest at most 15 minutes before <now>, and each before it at
+# most 15 minutes before the time the one after it covers from.
+def host_window($host; $now; $seconds):
+  ($host | map(select(.at <= $now + 60)) | reverse) as $newest
+  | if $newest == [] or $now - $newest[0].at > 900 then []
+    else {run: [$newest[0]], rest: $newest[1:]}
+      | until(.run[0].at - (.run[-1] | .at - .seconds) >= $seconds or .rest == []
+              or (.run[-1] | .at - .seconds) - .rest[0].at > 900;
+          {run: (.run + [.rest[0]]), rest: .rest[1:]})
+      | if .run[0].at - (.run[-1] | .at - .seconds) >= $seconds then .run else [] end
+    end;
+
+# The host's limit (spec decision 6 of the base and burst), from the allowance's record <record>
+# (or null), the settings <s>, capacity_samples' host <host> and <now>:
+# {limited (when the limit in force began, or null), shrink, episode: null before the first limit,
+# else of the last {quiet (the seconds under a tenth that lift it), lifted (when it was lifted, or
+# null), shrunk (whether it began with a shrink), says (what was seen when it began)}}.
+def host_limit($s; $record; $host; $now):
+  def share: if .steal + .busy > 0 then .steal / (.steal + .busy) else 0 end;
+  # A new figure in the file starts again from the whole of it.
+  (if $record.figure != null and $record.figure != $s.allowance_core_hours then 1 else $record.shrink // 1 end) as $shrink
+  | ($record.episode | objects // null) as $episode
+  | {limited: ($record.limited | strings // null), shrink: $shrink, episode: $episode}
+  | if .limited != null then
+      host_window($host; $now; $episode.quiet // 1800) as $quiet
+      | if $quiet != [] and ($quiet | all(share < 0.1))
+        then .limited = null | .episode.lifted = ($quiet[0].at | todate)
+        end
+    else
+      host_window($host; $now; 240) as $window
+      | (($window | map(.steal * .seconds) | add) // 0) as $steal
+      | (($window | map((.steal + .busy) * .seconds) | add) // 0) as $asked
+      | (($window | map(.seconds) | add) // 0) as $seconds
+      | if $window == [] or $steal < 0.5 * $seconds or $steal < $s.steal_share * $asked then .
+        else ($window[-1] | .at - .seconds | floor) as $since
+          | (try ($episode.lifted | fromdateiso8601) catch null) as $lifted
+          | ($lifted != null and $since - $lifted <= 21600) as $back
+          # Within 6 hours of a lift it is the same episode, but after a quiet of 4 hours.
+          | ($back and $episode.quiet < 14400) as $same
+          | {limited: ($since | todate),
+             shrink: (if $same then $shrink else [$shrink * 0.75, 0.25] | max end),
+             episode: {quiet: (if $back then [$episode.quiet * 2, 14400] | min else 1800 end), lifted: null,
+                       shrunk: ($same | not),
+                       says: "its host took \($steal / $seconds | hundredths) of the \($asked / $seconds | hundredths) cores asked of it (\($steal / $asked * 100 | round)%) over \($seconds / 60 | round) minutes"}}
+        end
+    end;
+
+# The CPU allowance now (spec decisions 2, 3 and 6 of the base and burst), or null while
+# capacity.json sets no base_cores or no reading has said what to count: {left, of (the allowance in
+# force), base (the cores it fills at), unread (the counters that could not be read), limited (when
+# the host's limit in force began, or null), record}, the record being
 # what team-level tick writes to level/allowance.json: {schema: "allowance/1", at, left, shrink,
-# limited, burst, counters}, left in core-hours and counters in CPU seconds. $in: {record (that
+# limited, episode, figure
+# (allowance_core_hours as read), burst, counters}, left in core-hours and counters in CPU seconds,
+# shrink, limited and episode as host_limit gives them. $in: {host (capacity_samples'), record (that
 # file's text, "" with none), counted (the reading's, as capacity_reading gives it), counters
 # (allowance.awk's output), runs (the run table's entries), costs_lines (costs.jsonl's text), boot
 # (boot_time's, 0 when unread), level (level.jsonl's level now), now, cpus}. It fills at the
@@ -1446,8 +1518,8 @@ def capacity_allowance($s; $in):
     | (([$read[] | select(.value != null)] | from_entries) + ($in.counted.procs // {})) as $now
     | [$read[] | select(.value == null) | .key] as $unread
     | (if $in.counted.os == "macos" then runs_charge($record; $in) else {used: 0, counters: {}} end) as $runs
-    | ($record.shrink // 1) as $shrink
-    | ($s.allowance_core_hours * $shrink) as $of
+    | host_limit($s; $record; $in.host; $in.now) as $host
+    | ($s.allowance_core_hours * $host.shrink) as $of
     # The floor is from the machine's figures, not the shrunk allowance: an interval's overrun is
     # never forgiven.
     | (- ([$s.allowance_core_hours / 10, (($s.ceiling_cores // ceiling_default($in.cpus)) - $s.base_cores) / 12] | max)) as $floor
@@ -1469,7 +1541,7 @@ def capacity_allowance($s; $in):
          | [$floor, ([$of, $record.left + $base * $hours - $used / 3600] | min)] | max
        end | shown) as $left
     | (if $left <= 0 then false elif $left >= $of / 20 then true else $was.on != false end) as $on
-    | (burst_cores($s; $in.level; {on: $on}; $in.cpus).each
+    | (burst_cores($s; $in.level; {on: $on, limited: ($host.limited != null)}; $in.cpus).each
        < burst_cores($s; $in.level; null; $in.cpus).each) as $lowered
     | (try ($was.base_since | fromdateiso8601) catch null) as $since_lowered
     | (if $record == null then {containers: 0, side: 0}
@@ -1485,19 +1557,23 @@ def capacity_allowance($s; $in):
        base_seconds: ((($was.base_seconds | numbers) // 0)
                       + if ($lowered | not) and $since_lowered != null
                         then [0, ($in.now | floor) - $since_lowered] | max else 0 end)} as $state
-    | {left: $left, of: ($of | shown), base: $base, unread: $unread,
-       record: {schema: "allowance/1", at: ($in.now | floor | todate), left: $left, shrink: $shrink,
-                limited: $record.limited, burst: ($state + $means),
+    | {left: $left, of: ($of | shown), base: $base, unread: $unread, limited: $host.limited,
+       record: {schema: "allowance/1", at: ($in.now | floor | todate), left: $left, shrink: $host.shrink,
+                limited: $host.limited, episode: $host.episode, figure: $s.allowance_core_hours,
+                burst: ($state + $means),
                 counters: ((($record.counters // {}) | with_entries(select(.key | IN($unread[]))))
                            + ($in.counted.in_runs // {}) + $now + $runs.counters)}}
   end;
 
-# The burst of the allowance's record from that file's text <.> (capacity_allowance's), or null
-# with none that can be read.
-def stored_burst: (try (fromjson | .burst | objects) catch null) // null;
+# The burst of the allowance's record from that file's text <.> (capacity_allowance's), with
+# limited: true while the record says the host limits the machine, or null
+# with no record that can be read.
+def stored_burst:
+  (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited: true} else {} end) catch null) // null;
 
-# The seconds the burst <.> (stored_burst's) says the spent allowance has held a limit at the base
-# up to <$now> (capacity_allowance's base_since and base_seconds), 0 for none.
+# The seconds the burst <.> (stored_burst's) says a limit has been held at the base, by the spent
+# allowance or the host's limit, up to <$now> (capacity_allowance's base_since and base_seconds), 0
+# for none.
 def base_time($now):
   if . == null then 0
   else ((.base_seconds | numbers | floor) // 0)
@@ -1506,9 +1582,9 @@ def base_time($now):
 
 # The last line of a run that failed after the limit was the base for <$slowed> of its <$seconds>,
 # each as its nearest whole minute, at least 1.
-def slowed_line($slowed; $seconds):
+def slowed_line($slowed; $seconds; $limited):
   def minutes: [1, (. / 60 | round)] | max;
-  "this run was slowed for \($slowed | minutes) of its \($seconds | minutes) minute\(if ($seconds | minutes) == 1 then "" else "s" end), since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test";
+  "this run was slowed for \($slowed | minutes) of its \($seconds | minutes) minute\(if ($seconds | minutes) == 1 then "" else "s" end), since \(if $limited then "the host limits this machine" else "the allowance was empty" end): a time limit in it may be what failed, so run it again before you read it as a broken test";
 
 # team-capacity status --json's object (team-capacity/1) from $in: {given, machine ("" for none),
 # level (level_current's), costs (capacity_costs' array), runs (the run table's entries),
@@ -1531,7 +1607,7 @@ def capacity_status_object($in):
                            $in.cpus; $in.now),
      allowance: (if $in.allowance == null then null
                  else capacity_allowance($s; $in.allowance
-                                             + {record: ($in.record // ""), level: $in.level.level, now: $in.now,
+                                             + {record: ($in.record // ""), host: $samples.host, level: $in.level.level, now: $in.now,
                                                 cpus: ($r.cpu.cpus // $in.cpus), runs: $in.runs})
                    | if . == null then null else . + {held: (.of as $of | $in.runs | runs_held($in.costs; $of))} end
                  end)};
@@ -1648,7 +1724,10 @@ def capacity_pass($in):
            | ($in.avail - $reserve - $claims - .growth) as $free
            | ($share_idle - .holds) as $shared
            | ([$free, $shared] | min) as $fits
-           | if .behind != null then
+           | if $gate.limited != null then
+               # Nothing starts, so no run waits behind another.
+               .reasons[$w.id] = "no room for \($w.kind): " + ($gate | limited_says)
+             elif .behind != null then
                .reasons[$w.id] = "no room for \($w.kind) yet: it waits behind \(.behind)"
              elif $w.exclusive and .exclusive != null then
                .reasons[$w.id] = "no room for \($w.kind) yet: heavy runs go one at a time, and \(.exclusive) is running or next"

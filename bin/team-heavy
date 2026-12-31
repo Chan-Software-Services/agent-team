@@ -87,7 +87,8 @@
 #         ends. A run slowed so that then fails, but was not stopped and did not exit 75, says as
 #         its last line on stderr: "team-heavy: this run was slowed for <n> of its <m> minutes,
 #         since the allowance was empty: a time limit in it may be what failed, so run it again
-#         before you read it as a broken test".
+#         before you read it as a broken test", with "the host limits this machine" as the reason
+#         when the record holds a limit as the run ends.
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
@@ -842,8 +843,9 @@ wait_for_admission() {
   [[ -z $said ]] || say_started "$since"
 }
 
-# The seconds up to now that a spent allowance has held a limit at the CPU base, by the allowance's
-# record: 0 with no base_cores set or no record, and on macOS, which has no quota.
+# The seconds up to now that a spent allowance, or the host's limit, has held a limit at the CPU
+# base, by the allowance's record: 0 with no base_cores set or no record, and on macOS, which has no
+# quota.
 base_time() {
   local at=0
   if [[ -f $SETTINGS && -f $ALLOWANCE && ${TEAM_KERNEL:-$(uname -s)} == Linux ]]; then
@@ -977,8 +979,8 @@ execute() {
   # The last line, so a failure a slow run may have caused is not read as a broken test. Not after
   # 75, whose own last line says what to do.
   if ((rc != 0 && rc != 75 && slowed > 0 && !stopping)); then
-    echo "${0##*/}: $(jq -nr -L "$TEAM_LIB" --argjson slowed "$slowed" --argjson seconds "$seconds" \
-      'include "capacity"; include "stack"; slowed_line($slowed; $seconds)')" >&2
+    echo "${0##*/}: $(jq -nr -L "$TEAM_LIB" --argjson slowed "$slowed" --argjson seconds "$seconds" --rawfile record "$ALLOWANCE" \
+      'include "capacity"; include "stack"; slowed_line($slowed; $seconds; $record | stored_burst | .limited == true)')" >&2
   fi
   exit "$rc"
 }

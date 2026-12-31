@@ -170,6 +170,25 @@ assert_charged() {
   jq -c .allowance.record <<<"$output" >"$record"
 }
 
+# assert_limited <true|false> <host_readings' arguments>...
+assert_limited() {
+  local want=$1
+  shift
+  host_readings "$@"
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$*: $(jq '.allowance.limited != null' <<<"$output")" "$*: $want"
+}
+
+# Limited by the stored readings again, from a record lifted <hours> ago whose lift took <quiet>
+# seconds: prints the new record's shrink, its quiet, and whether it shrank.
+limited_again() {
+  allowance_record 5 60 '{}' ".shrink = 0.75
+    | .episode = {quiet: $2, lifted: (now - $1 * 3600 | floor | todate), shrunk: true, says: \"seen\"}"
+  host_readings 0:2:1:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -r '.allowance | "\(.limited != null) \(.of) \(.record.episode.quiet) \(.record.episode.shrunk)"' <<<"$output"
+}
+
 @test "a malformed command line is a usage error" {
   run_bin -2 team-capacity
   assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json]"
@@ -1204,6 +1223,53 @@ team_reading() {
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.cpu.seconds as $s | [.cpu.seconds >= 300,
       (.tasks[0].cpu == ((175 / $s + 0.5012) * 100 | round / 100)), (.tasks[1].cpu == ((60 / $s) * 100 | round / 100)),
       .tasks[0].cpu_nsec]')" '[true,true,true,240000000000]'
+}
+
+# The machine's CPU time, as /proc/stat's cpu line says it, in ticks of a hundredth of a second:
+# proc_stat <user> <nice> <system> <idle> <iowait> <irq> <softirq> [<steal>], each in seconds
+proc_stat() {
+  local seconds line=cpu
+  for seconds; do line+=" $((seconds * 100))"; done
+  mkdir -p "$TEAM_CGROUP_ROOT/proc"
+  printf '%s\ncpu0 1 1 1 1 1 1 1 1\n' "$line" >"$TEAM_CGROUP_ROOT/proc/stat"
+}
+
+# The newest reading's steal, busy and idle cores, each times its seconds, so CPU seconds.
+host_seconds() {
+  tail -n 1 "$STATE_DIR/readings.jsonl" |
+    jq -c '.cpu.seconds as $s | [.cpu | .steal, .busy, .idle | if . == null then null else . * $s | round end]'
+}
+
+@test "sample: the machine's steal, busy and idle cores since the reading before, null with none before or no steal figure" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  proc_stat 1000 1000 1000 1000 1000 1000 1000 1000
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '.cpu' "$STATE_DIR/readings.jsonl")" null
+  age_by 300
+  # Busy is user, nice, system, irq and softirq: 60 + 30 + 45 + 6 + 9; idle is idle and iowait.
+  proc_stat 1060 1030 1045 1540 1060 1006 1009 1600
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" |
+    jq -c '.cpu.seconds as $s | .cpu == {cpus: .cpu.cpus, seconds: $s, stacks: 0, team: 0, others: 0,
+      steal: (600 / $s * 100 | round / 100), busy: (150 / $s * 100 | round / 100),
+      idle: (600 / $s * 100 | round / 100)}')" true
+  # A kernel that says no steal figure, one whose counters began again, and none to read.
+  age_by 300
+  proc_stat 2000 2000 2000 2000 2000 2000 2000
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  proc_stat 2100 2000 2000 2000 2000 2000 2000 2000
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  proc_stat 1 1 1 1 1 1 1 1
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  rm "$TEAM_CGROUP_ROOT/proc/stat"
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
 }
 
 # team_cpu_machine <slice CPU seconds> <builder's> <outside shell's> <in-slice stranger's> <other
@@ -6133,4 +6199,124 @@ hold_a_fifth() { cpu_cost test:shop:pytest 720:3600 720:3600 720:3600 720:3600 7
   assert_equal "$stderr" 'no room for stack:shop: waiting for allowance: 0.3 of 5 core-hours left, 0.3 of it held by live runs, this stack needs some that no run holds'
   allowance_record 0.31 -600 '{}' '.burst = {on: true}'
   run_bin -0 --separate-stderr team-capacity admit --kind stack:shop
+}
+
+# host_readings <ago>:<steal>:<busy>:<seconds>...: the stored readings, each taken <ago> seconds
+# ago and holding the machine's steal and busy cores over the <seconds> before it.
+host_readings() {
+  local reading
+  for reading in "$@"; do
+    jq -cn --arg reading "$reading" '($reading | split(":") | map(if . == "null" then null else tonumber end)) as [$ago, $steal, $busy, $seconds]
+      | {at: (now - $ago | floor | todate), memory: {total: 1, others: 0},
+         cpu: {cpus: 12, seconds: $seconds, team: 0, stacks: 0, others: 0, steal: $steal, busy: $busy, idle: 0}}'
+  done >"$STATE_DIR/readings.jsonl"
+}
+
+@test "status: limited when steal is a quarter of what was asked and half a core over 4 minutes or more" {
+  allowance_machine
+  allowance_record 5 60 '{}'
+  assert_limited true 0:1:3:300
+  assert_limited false 0:0.99:3.01:300
+  assert_limited true 0:0.5:0.5:300
+  assert_limited false 0:0.49:0.5:300
+  assert_limited true 0:2:1:240
+  assert_limited false 0:2:1:239
+  # The window is the readings back to 4 minutes, and is judged as one.
+  assert_limited true 0:2:1:120 120:0:1:120
+  assert_limited false 0:2:1:120 1200:2:1:120
+}
+
+# A limit's record: limited_record <limited since, seconds ago> [<filter>]
+limited_record() {
+  allowance_record 5 60 '{}' ".shrink = 0.75 | .limited = (now - $1 | floor | todate)
+    | .episode = {quiet: 1800, lifted: null, shrunk: true, says: \"seen\"} | ${2:-.}"
+}
+
+# quiet_readings <minutes> [<steal> <busy>]: a reading every 5 minutes over the last <minutes>, the
+# oldest holding <steal> and <busy>, the others no steal.
+quiet_readings() {
+  local ago last=$(($1 * 60 - 300))
+  for ((ago = 0; ago < last; ago += 300)); do
+    printf '%s:0:1:300\n' "$ago"
+  done
+  printf '%s:%s:%s:300\n' "$last" "${2:-0}" "${3:-1}"
+}
+
+@test "status: lifted once every reading of the last 30 minutes is under a tenth steal, or of the longer quiet of the episode" {
+  local readings
+  allowance_machine
+  limited_record 3600
+  mapfile -t readings < <(quiet_readings 25)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30)
+  assert_limited false "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30 0.1 0.9)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30 0.099 0.901)
+  assert_limited false "${readings[@]}"
+  limited_record 7200 '.episode.quiet = 3600'
+  mapfile -t readings < <(quiet_readings 55)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 60)
+  assert_limited false "${readings[@]}"
+}
+
+@test "status: limited, lifted, and limited again after 1 hour, after 7, and after a quiet of 4 hours" {
+  allowance_machine
+  # The same episode: no second shrink, and twice the quiet, 4 hours at most.
+  assert_equal "$(limited_again 1 1800)" "true 3.75 3600 false"
+  assert_equal "$(limited_again 1 3600)" "true 3.75 7200 false"
+  assert_equal "$(limited_again 5 7200)" "true 3.75 14400 false"
+  # Past 6 hours it is a new one.
+  assert_equal "$(limited_again 7 1800)" "true 2.8125 1800 true"
+  assert_equal "$(limited_again 7 14400)" "true 2.8125 1800 true"
+  # Back after a quiet of 4 hours it shrinks again.
+  assert_equal "$(limited_again 1 14400)" "true 2.8125 14400 true"
+}
+
+@test "status: one episode shrinks the allowance once, eight stop at a quarter, and a new figure in the file resets it" {
+  local record shrinks=()
+  allowance_machine
+  allowance_record 5 60 '{}'
+  host_readings 0:2:1:300
+  for _ in 1 2 3 4 5 6 7 8; do
+    run_bin -0 --separate-stderr team-capacity status --json
+    record=$(jq -c .allowance.record <<<"$output")
+    shrinks+=("$(jq .allowance.of <<<"$output")")
+    # The same limit, looked at again, shrinks nothing more.
+    printf '%s\n' "$record" >"$HOME/.local/state/agent-team/level/allowance.json"
+    run_bin -0 --separate-stderr team-capacity status --json
+    assert_equal "$(jq .allowance.of <<<"$output")" "${shrinks[-1]}"
+    jq -c '.limited = null | .episode.lifted = (now - 7 * 3600 | floor | todate)' <<<"$record" \
+      >"$HOME/.local/state/agent-team/level/allowance.json"
+  done
+  assert_equal "${shrinks[*]}" "3.75 2.8125 2.1094 1.582 1.25 1.25 1.25 1.25"
+  jq '.allowance_core_hours = 6' "$HOME/.config/agent-team/capacity.json" >"$BATS_TEST_TMPDIR/capacity.json"
+  cp "$BATS_TEST_TMPDIR/capacity.json" "$HOME/.config/agent-team/capacity.json"
+  host_readings 0:0:1:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq '.allowance.of' <<<"$output")" 6
+}
+
+@test "status: a machine with no steal figure is never limited" {
+  allowance_machine
+  allowance_record 5 60 '{}'
+  host_readings 0:null:3:300 300:null:3:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq .allowance.limited <<<"$output")" null
+}
+
+@test "admit: no run and no stack starts while the host limits the machine, whatever is left" {
+  allowance_machine
+  level full
+  allowance_record 5 -600 '{}' '.burst = {on: true} | .limited = "2026-01-01T14:05:00Z"'
+  local says='the host limits this machine since 14:05, so nothing heavy starts until it lifts'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_equal "$stderr" "no room for test:shop:pytest: $says"
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" "no room for stack:shop: $says"
+  # A run that has waited long names no other to wait behind.
+  run_waiter bbbbbbbbbbbb test:shop:pytest 3600
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:shop:pytest: $says"
 }

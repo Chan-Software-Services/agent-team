@@ -119,6 +119,12 @@
 #                     been full since <t>"); alerting; no sweep kind, since there is nothing for the
 #                     coordinator to fix; not raised once that read is over 15 minutes old or is
 #                     stamped ahead, nor while the record was written before this holding began.
+#              host  the machine's host limiting it (team-level --help says when), since when, as
+#                     the CPU allowance's record says ("the host has limited this machine since
+#                     <t>"); alerting when the limit shrank the allowance, so not for one that comes
+#                     back in the same episode; no sweep kind; not raised once that record is over
+#                     15 minutes old or is stamped ahead, nor while the health record was written
+#                     before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
 #              step-<name>  any other step failing (the usage export as step-usage, a session
@@ -348,6 +354,12 @@
 #                         load_per_core in ~/.config/agent-team/capacity.json on <machine>." It is
 #                         marked resolved once the cores are not full, or the load can no longer be
 #                         read.
+#                       host  the host limiting the machine, at once: "The host of <machine> has
+#                         limited it since <HH:MM>, so nothing heavy starts there until that lifts:
+#                         <what was seen>. The CPU allowance is now <n> of its <figure> core-hours;
+#                         to reset it, change allowance_core_hours in
+#                         ~/.config/agent-team/capacity.json on <machine>." It is marked resolved
+#                         once the limit lifts.
 #                       ledger  a line no reader can parse, at once: "ledger.jsonl on <machine>
 #                         holds <n> lines no reader can parse (line <n>, <n>), so every reader
 #                         skips them: team-log --check names them."
@@ -508,7 +520,8 @@
 #                     logged as the line it prints and posted nowhere (the posted digest lists
 #                     it), and in either mode applies the level's limits again and, once the team
 #                     is over its budget, stops its finished sessions and idle stacks; it logs
-#                     only a change, a stale reading and each stop.
+#                     only a change, a stale reading and each stop. Then what the CPU allowance's
+#                     record says of the host's limit is kept in the health record.
 #              stacks On the holder, after the level step, unless heartbeat_sweep is false in
 #                     ~/.config/agent-team/stack.json (team-stack's settings, on by default):
 #                     team-stack sweep, which removes each leftover stack and each gate stack
@@ -586,7 +599,8 @@
 # not run keeping its entry; the ledger step's count of lines that are not JSON objects, by line
 # number, with the time of the last line someone attending logged; whether the coordinator step last
 # saw a session named coordinator, and one named assistant, and since which run each has not;
-# whether the capacity step last saw the cores full, since when and in what words; the sweep
+# whether the capacity step last saw the cores full, since when and in what words; what the CPU
+# allowance's record said of the host's limit after the last level step; the sweep
 # findings it last saw, each with the time of the first look that saw it, or of the last one that
 # found the account out of usage, the time of the run's look, none when the run made none, and the
 # models whose own week that look found used up), heartbeat.log ("<UTC time> <step>: <what
@@ -1903,6 +1917,18 @@ cores_read() {
 # The level step, on the holder after the capacity step: team-level tick, every run.
 level_step() {
   run_step level "$LEVEL_TIMEOUT" team-level tick
+  host_read
+}
+
+# Whether the machine's host limits it, since when, and what the CPU allowance is now, as
+# team-level's allowance record says, dated as that was written, for the health record; with no such
+# record the health record keeps what it holds, which goes stale.
+host_read() {
+  local fact
+  fact=$(jq -c 'objects | select(.at | type == "string")
+    | {host: {at, since: .limited, shrunk: (.episode.shrunk == true), says: .episode.says, figure, shrink}}' \
+    "$state/level/allowance.json" 2>/dev/null) || return 0
+  [[ -z $fact ]] || run_fact "$fact"
 }
 
 # The stacks step, on the holder after the level step: team-stack sweep, when heartbeat_sweep is
