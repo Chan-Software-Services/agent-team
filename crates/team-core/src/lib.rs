@@ -21,6 +21,7 @@ pub mod proposing;
 pub mod queue;
 pub mod replay;
 pub mod reports;
+pub mod screens;
 pub mod sessions;
 pub mod uptake;
 pub mod words;
