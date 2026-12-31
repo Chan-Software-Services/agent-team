@@ -49,7 +49,9 @@ const ENGINE: &[&str] = &[
     "day_list",
     "door_result",
     "events",
+    "findings_apply",
     "findings_list",
+    "findings_look",
     "findings_numbers",
     "findings_record",
     "findings_triage",
@@ -96,7 +98,6 @@ const ENGINE: &[&str] = &[
     "report_show",
     "sessions",
     "status",
-    "uptake",
     "uptime_run",
     "uptime_status",
     "zone_set",
@@ -119,7 +120,9 @@ const COMMAND_LINE: &[&str] = &[
     "day_keep",
     "day_list",
     "events",
+    "findings_apply",
     "findings_list",
+    "findings_look",
     "findings_numbers",
     "findings_record",
     "findings_triage",
@@ -166,7 +169,6 @@ const COMMAND_LINE: &[&str] = &[
     "report_show",
     "sessions",
     "status",
-    "uptake",
     "uptime_run",
     "uptime_status",
     "zone_set",
@@ -185,7 +187,6 @@ const READERS: &[&str] = &[
     "report_show",
     "sessions",
     "status",
-    "uptake",
     "uptime_status",
 ];
 
@@ -258,7 +259,6 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "status",
             "sessions",
             "report_show",
-            "uptake",
             "report",
             "lease_status",
             "lease_check",
@@ -300,6 +300,8 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "findings_triage",
             "findings_list",
             "findings_numbers",
+            "findings_look",
+            "findings_apply",
             "memory_collect",
             "memory_list",
             "memory_due",
@@ -339,7 +341,6 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("status", None),
             ("sessions", None),
             ("report_show", None),
-            ("uptake", None),
             ("report", None),
             ("lease_status", None),
             ("lease_check", None),
@@ -381,6 +382,8 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("findings_triage", Some("keeps no findings")),
             ("findings_list", None),
             ("findings_numbers", None),
+            ("findings_look", None),
+            ("findings_apply", Some("keeps no findings")),
             ("memory_collect", Some("keeps no memory")),
             ("memory_list", None),
             ("memory_due", None),
@@ -457,7 +460,6 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
         ),
         (Principal::DanielThroughDoor, Verb::Status),
         (DISCORD, Verb::ReportShow),
-        (session(SessionKind::Work, "builder"), Verb::Uptake),
     ]
     .into_iter()
     .map(|(principal, verb)| {
@@ -485,10 +487,6 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
                 "a door acting for Daniel may not call status"
             ),
             (Class::Refused, "door-discord may not call report_show"),
-            (
-                Class::Refused,
-                "a builder's work session may not call uptake"
-            ),
         ]
         .map(|(class, words)| (class, words.to_owned()))
     );
@@ -585,7 +583,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
     assert_eq!(
         rows,
         [
-            ("authority.validity.merge-for-head", WordKind::MergeForHead),
             ("authority.validity.default-merge", WordKind::DefaultMerge),
             ("authority.validity.plan-approval", WordKind::PlanApproval),
             ("authority.validity.script-yes", WordKind::ScriptYes),
@@ -603,10 +600,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
             (
                 "authority.validity.default-restore",
                 WordKind::DefaultRestore
-            ),
-            (
-                "authority.validity.merge-delegation",
-                WordKind::MergeDelegation
             ),
             ("authority.validity.schedule", WordKind::Schedule),
             (

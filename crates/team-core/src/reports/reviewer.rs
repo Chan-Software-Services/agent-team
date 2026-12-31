@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{CONTRACT, FieldType};
-use team_model::event::Review;
+use team_model::event::{self, GatePairs, Reported, Review};
 use team_model::report::{Confirmed, Done, Gate, ReviewVerdict, ReviewWord};
 use team_model::role::Role;
 use team_model::session::TaskSession;
 
-use super::simple::{Check, Events, one, text_value};
-use super::{Fields, Sender, event_value, is_sha, pr_url, wrong_sender};
+use super::simple::{Check, Events};
+use super::{Sender, is_sha, pr_url, wrong_sender};
 
 const SERIOUS: [&str; 4] = ["blocking", "correctness", "security", "real-data"];
 const FINDING_KINDS: [&str; 6] = [
@@ -49,7 +49,7 @@ pub struct Facts {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reviewed {
-    pub events: Vec<Value>,
+    pub events: Vec<Reported>,
 }
 
 #[must_use]
@@ -112,61 +112,49 @@ pub fn verdict(
         .and_then(|brief| facts.outside_scope.get(brief))
         .map_or(&[][..], Vec::as_slice);
     let memory = review_problems(sender, word, report, outside_scope)?;
-    let task = &sender.task;
-    let mut fields: Fields = vec![
-        ("verdict".to_owned(), text_value(word)),
-        ("head".to_owned(), Value::from(head)),
-        (
-            "findings".to_owned(),
-            Value::Object(
-                report
-                    .findings
-                    .iter()
-                    .map(|(kind, count)| (kind.clone(), Value::from(*count)))
-                    .collect(),
-            ),
-        ),
-    ];
-    let lists = [
-        ("change", &report.change),
-        ("before", &report.before),
-        ("design", &report.design),
-        ("user", &report.user),
-    ];
-    fields.extend(
-        lists
-            .into_iter()
-            .filter(|(_, list)| !list.is_empty())
-            .map(|(name, list)| (name.to_owned(), Value::from(list.clone()))),
+    let mut review = Review::new(
+        match report.verdict {
+            ReviewWord::Pass => event::ReviewVerdict::Pass,
+            ReviewWord::Findings => event::ReviewVerdict::Findings,
+        },
+        head,
     );
-    fields.push(("guarded".to_owned(), Value::from(report.guarded.clone())));
-    if !report.widening.is_empty() {
-        fields.push(("widening".to_owned(), Value::from(report.widening.clone())));
-    }
-    if !report.checks.is_empty() {
-        fields.push(("checks".to_owned(), Value::from(report.checks.clone())));
-    }
-    if !report.confirmed.is_empty() {
-        let confirmed: Vec<Value> = report
+    review.findings = Some(
+        report
+            .findings
+            .iter()
+            .map(|(kind, count)| (kind.clone(), Value::from(*count)))
+            .collect(),
+    );
+    review.change = numbers(&report.change);
+    review.before = numbers(&report.before);
+    review.design = numbers(&report.design);
+    review.user = numbers(&report.user);
+    review.guarded = Some(values(&report.guarded));
+    review.widening = numbers(&report.widening);
+    review.checks = (!report.checks.is_empty()).then(|| values(&report.checks));
+    review.confirmed = (!report.confirmed.is_empty()).then(|| {
+        report
             .confirmed
             .iter()
             .map(|one| json!({"path": one.path, "reason": one.reason.trim()}))
-            .collect();
-        fields.push(("confirmed".to_owned(), Value::from(confirmed)));
-    }
-    fields.extend(memory.map(|memory| ("memory".to_owned(), Value::from(memory))));
-    let done = vec![
-        ("role".to_owned(), text_value("reviewer")),
-        ("session".to_owned(), Value::from(sender.session.clone())),
-        (
-            "review".to_owned(),
-            Value::Object(fields.iter().cloned().collect()),
-        ),
-        ("target".to_owned(), Value::from(report.target.clone())),
-    ];
+            .collect()
+    });
+    review.memory = memory;
+    let mut done = event::Done::new(Role::Reviewer.word().to_owned(), sender.session.clone());
+    done.review = Some(review.recorded().map_err(|error| vec![error.to_string()])?);
+    done.target = Some(report.target.clone());
     Ok(Reviewed {
-        events: vec![event_value(task, "done", done)],
+        events: vec![done.into()],
     })
+}
+
+fn numbers(list: &[u32]) -> Option<Vec<u64>> {
+    (!list.is_empty()).then(|| list.iter().copied().map(u64::from).collect())
+}
+
+fn values(list: &[String]) -> Vec<Value> {
+    list.iter().map(|one| Value::from(one.as_str())).collect()
 }
 
 pub fn gate(gate: &Gate) -> Events {
@@ -180,7 +168,7 @@ pub fn gate(gate: &Gate) -> Events {
         .map(|kind| kind.field_types().into_iter().collect())
         .unwrap_or_default();
     let mut problems = Vec::new();
-    let mut fields: Fields = Vec::new();
+    let mut fields = Map::new();
     for (key, raw) in &gate.pairs {
         let raw = raw.trim();
         let want = types.get(key.as_str()).copied();
@@ -206,7 +194,9 @@ pub fn gate(gate: &Gate) -> Events {
             ));
         } else {
             match typed_value(key, raw, want) {
-                Ok(value) => fields.push((key.clone(), value)),
+                Ok(value) => {
+                    fields.insert(key.clone(), value);
+                }
                 Err(found) => problems.extend(
                     found
                         .into_iter()
@@ -222,47 +212,30 @@ pub fn gate(gate: &Gate) -> Events {
             .filter(|(name, _)| !gate.pairs.contains_key(*name))
             .map(|(name, _)| format!("the gate report gives no {name}, which a gate-run needs")),
     );
-    if problems.is_empty() {
-        let mut line = Map::new();
-        line.insert("event".to_owned(), Value::from("gate-run"));
-        line.extend(fields.iter().cloned());
-        problems.extend(
-            CONTRACT
-                .kind_problems(&Value::Object(line), false)
-                .into_iter()
-                .map(|problem| format!("the gate report's {problem}")),
-        );
-    }
     if !problems.is_empty() {
         return Err(problems);
     }
-    Ok(vec![("gate-run", fields)])
+    let pairs = GatePairs::read(fields).map_err(|found| {
+        found
+            .into_iter()
+            .map(|problem| format!("the gate report's {problem}"))
+            .collect::<Vec<String>>()
+    })?;
+    Ok(vec![pairs.into()])
 }
 
 pub fn done(sender: &Sender, done: &Done) -> Events {
     let mut check = Check::new("done");
+    let mut ended = event::Done::new(sender.role.word().to_owned(), sender.session.clone());
     if sender.role == Role::Ops {
         let report = check.filled("report", &done.report);
-        check.done()?;
-        return one(
-            "done",
-            [
-                ("role", text_value("ops")),
-                ("session", text_value(&sender.session)),
-                ("report_chars", Value::from(report.chars().count())),
-            ],
-        );
+        ended.report_chars = Some(report.chars().count().into());
+    } else {
+        let report = check.line("report", &done.report);
+        ended.report = Some(report.to_owned());
     }
-    let report = check.line("report", &done.report);
     check.done()?;
-    one(
-        "done",
-        [
-            ("role", text_value(sender.role.word())),
-            ("session", text_value(&sender.session)),
-            ("report", text_value(report)),
-        ],
-    )
+    Ok(vec![ended.into()])
 }
 
 fn pair_key(key: &str) -> bool {

@@ -6,70 +6,35 @@ use std::fs;
 use std::sync::Arc;
 use std::thread;
 
-use home::{Engine, Home, door_job};
+use home::{
+    Engine, Home, SESSION_ID, Session, assert_refused, door_job, found_message, hours_before,
+    message,
+};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{DoorJobResult, ZoneSetAnswer, ZoneSetRequest};
-use team_clock::{Clock, SystemClock, Timestamp};
+use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_platform::Platform;
 
-const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
-const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+const SENT: &str = "Set my zone to Asia/Taipei.";
 const THE_FILE: &str = "zone.json";
 const THE_DIGEST: &str = "assistant/digest.json";
 
-fn message() -> String {
-    format!("15{}1", "0".repeat(16))
-}
-
-enum Session<'name> {
-    CommandLine,
-    Named(&'name str),
-    Worker(&'name str),
-}
-
 impl Home {
-    fn write(&self, name: &str, text: &str) {
-        let path = self.records().join(name);
-        fs::create_dir_all(path.parent().expect("a parent")).expect("its directory");
-        fs::write(path, text).expect("the file");
-    }
-
-    fn read(&self, name: &str) -> Option<String> {
-        fs::read_to_string(self.records().join(name)).ok()
-    }
-
     fn json(&self, name: &str) -> Value {
-        serde_json::from_str(&self.read(name).expect("the file")).expect("its JSON")
+        serde_json::from_str(&self.read_record(name).expect("the file")).expect("its JSON")
     }
 }
 
 fn zone_home() -> Home {
     let home = Home::new();
     home.registry(&[("proj", "")]);
-    home.write(
-        "projects/proj/real-data-markers.json",
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    );
+    home.mark_no_real_data();
     home.released();
     home
-}
-
-fn launches(home: &Home, role: &str) {
-    let ledger = [
-        json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-            "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
-        json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
-            "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
-    ]
-    .iter()
-    .map(|line| format!("{line}\n"))
-    .collect::<String>();
-    home.write_ledger(&ledger);
 }
 
 fn serve(home: &Home, session: &Session) -> Engine {
@@ -77,7 +42,7 @@ fn serve(home: &Home, session: &Session) -> Engine {
         Session::CommandLine => None,
         Session::Named(name) => Some(*name),
         Session::Worker(role) => {
-            launches(home, role);
+            home.launches_worker(role);
             Some("T1-worker")
         }
     };
@@ -110,30 +75,6 @@ fn request(zone: &str, machine: Option<&str>, from: Option<&str>) -> ZoneSetRequ
     }
 }
 
-fn assert_refused(error: &ClientError, words: &str) {
-    assert_eq!(
-        (error.class(), error.to_string()),
-        (Class::Refused, words.to_owned())
-    );
-}
-
-fn hours_ago(hours: i64) -> String {
-    let at = Timestamp::from_second(SystemClock.now().as_second() - hours * 3600).expect("a time");
-    format!("{at:.0}")
-}
-
-fn found(from_owner: bool, edited: bool, created: &str) -> Value {
-    json!({
-        "read": "found",
-        "from_owner": from_owner,
-        "author": if from_owner { "daniel (111)" } else { "bot (7)" },
-        "place": {"conversation": {"door": "discord", "id": "900"}, "role": "assistant"},
-        "created": created,
-        "edited": edited,
-        "content": "Set my zone to Asia/Taipei.",
-    })
-}
-
 fn set_on_message(engine: &Engine, zone: &str, read: &Value) -> Result<ZoneSetAnswer, ClientError> {
     let (door, mut jobs) = engine.door();
     let runtime = engine.platform().runtime_dir();
@@ -154,8 +95,8 @@ fn set_on_message(engine: &Engine, zone: &str, read: &Value) -> Result<ZoneSetAn
 }
 
 fn unchanged(home: &Home, zone: Option<&str>, digest: Option<&str>) {
-    assert_eq!(home.read(THE_FILE).as_deref(), zone);
-    assert_eq!(home.read(THE_DIGEST).as_deref(), digest);
+    assert_eq!(home.read_record(THE_FILE).as_deref(), zone);
+    assert_eq!(home.read_record(THE_DIGEST).as_deref(), digest);
 }
 
 const OLD_ZONE: &str =
@@ -165,7 +106,7 @@ const OLD_DIGEST: &str = "{\"zone\": \"Pacific/Kiritimati\", \"times\": {\"wake\
 #[test]
 fn daniels_set_from_their_command_line_writes_the_zone_and_keeps_the_machines() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::CommandLine);
     let answer = set(&engine, "Pacific/Pago_Pago").expect("the set");
     assert_eq!(
@@ -211,8 +152,8 @@ fn a_first_set_with_no_zone_json_writes_one_with_empty_machines() {
 #[test]
 fn a_machine_set_changes_that_machines_zone_alone() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
-    home.write(THE_DIGEST, OLD_DIGEST);
+    home.write_record(THE_FILE, OLD_ZONE);
+    home.write_record(THE_DIGEST, OLD_DIGEST);
     let engine = serve(&home, &Session::CommandLine);
     let answer = engine
         .client()
@@ -223,7 +164,7 @@ fn a_machine_set_changes_that_machines_zone_alone() {
         json!({"zone": "Pacific/Kiritimati",
             "machines": {"box-2": "Europe/Paris", "box-1": "Asia/Taipei"}})
     );
-    assert_eq!(home.read(THE_DIGEST).as_deref(), Some(OLD_DIGEST));
+    assert_eq!(home.read_record(THE_DIGEST).as_deref(), Some(OLD_DIGEST));
     assert_eq!(answer.lines, ["box-1's intended zone: none -> Asia/Taipei"]);
     assert_eq!(
         answer.push.message,
@@ -270,7 +211,7 @@ fn a_machine_set_over_a_broken_zone_json_is_refused_naming_its_fix() {
         ),
     ] {
         let home = zone_home();
-        home.write(THE_FILE, text);
+        home.write_record(THE_FILE, text);
         let engine = serve(&home, &Session::CommandLine);
         let refused = engine
             .client()
@@ -279,15 +220,15 @@ fn a_machine_set_over_a_broken_zone_json_is_refused_naming_its_fix() {
         assert_eq!(refused.class(), Class::Refused, "{refused}");
         let words = refused.to_string();
         assert!(words.starts_with(fault) && words.ends_with(fix), "{words}");
-        assert_eq!(home.read(THE_FILE).as_deref(), Some(text));
+        assert_eq!(home.read_record(THE_FILE).as_deref(), Some(text));
     }
 }
 
 #[test]
 fn a_set_drops_the_digests_zone_key_and_keeps_its_times() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
-    home.write(THE_DIGEST, OLD_DIGEST);
+    home.write_record(THE_FILE, OLD_ZONE);
+    home.write_record(THE_DIGEST, OLD_DIGEST);
     let engine = serve(&home, &Session::CommandLine);
     let answer = set(&engine, "Asia/Taipei").expect("the set");
     assert_eq!(home.json(THE_DIGEST), json!({"times": {"wake": "07:00"}}));
@@ -297,7 +238,7 @@ fn a_set_drops_the_digests_zone_key_and_keeps_its_times() {
 #[test]
 fn two_sets_at_once_leave_one_whole_file_holding_one_of_the_two_zones() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::CommandLine);
     let zones = ["Asia/Taipei", "Europe/Paris"];
     thread::scope(|scope| {
@@ -326,8 +267,8 @@ fn two_sets_at_once_leave_one_whole_file_holding_one_of_the_two_zones() {
 #[test]
 fn an_unknown_zone_or_an_offset_is_refused_with_nothing_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
-    home.write(THE_DIGEST, OLD_DIGEST);
+    home.write_record(THE_FILE, OLD_ZONE);
+    home.write_record(THE_DIGEST, OLD_DIGEST);
     let engine = serve(&home, &Session::CommandLine);
     for zone in [
         "Mars/Olympus",
@@ -348,7 +289,7 @@ fn an_unknown_zone_or_an_offset_is_refused_with_nothing_written() {
 #[test]
 fn a_set_replaces_an_old_zone_that_is_no_longer_a_zone_and_keeps_the_machines() {
     let home = zone_home();
-    home.write(
+    home.write_record(
         THE_FILE,
         "{\"zone\": \"Mars/Olympus\", \"machines\": {\"box-2\": \"Europe/Paris\"}}\n",
     );
@@ -372,7 +313,7 @@ fn a_set_replaces_an_old_zone_that_is_no_longer_a_zone_and_keeps_the_machines() 
 fn a_set_does_not_carry_another_fault_of_zone_json_into_the_new_file() {
     let home = zone_home();
     let both = "{\"zone\": \"Mars/Olympus\", \"machines\": {\"box-2\": \"Taipei\"}}\n";
-    home.write(THE_FILE, both);
+    home.write_record(THE_FILE, both);
     let engine = serve(&home, &Session::CommandLine);
     let refused = set(&engine, "Asia/Taipei").expect_err("a file with two faults");
     assert_eq!(refused.class(), Class::Refused, "{refused}");
@@ -381,13 +322,13 @@ fn a_set_does_not_carry_another_fault_of_zone_json_into_the_new_file() {
             && refused.to_string().contains("fix it by hand"),
         "{refused}"
     );
-    assert_eq!(home.read(THE_FILE).as_deref(), Some(both));
+    assert_eq!(home.read_record(THE_FILE).as_deref(), Some(both));
 }
 
 #[test]
 fn a_work_session_is_refused_in_the_coordinators_words_with_nothing_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::Worker("builder"));
     let refused = set(&engine, "Asia/Taipei").expect_err("a builder's set");
     assert_refused(
@@ -400,7 +341,7 @@ fn a_work_session_is_refused_in_the_coordinators_words_with_nothing_written() {
 #[test]
 fn the_coordinator_is_refused_with_nothing_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::Named("coordinator"));
     let refused = set(&engine, "Asia/Taipei").expect_err("the coordinator's set");
     assert_eq!(refused.class(), Class::Refused);
@@ -416,7 +357,7 @@ fn the_coordinator_is_refused_with_nothing_written() {
 #[test]
 fn the_assistant_with_no_from_is_refused_with_nothing_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::Named("assistant"));
     let refused = set(&engine, "Asia/Taipei").expect_err("the assistant's set");
     assert_refused(
@@ -429,10 +370,14 @@ fn the_assistant_with_no_from_is_refused_with_nothing_written() {
 #[test]
 fn the_assistant_sets_the_zone_on_daniels_own_unedited_recent_message() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     let engine = serve(&home, &Session::Named("assistant"));
-    let answer = set_on_message(&engine, "Asia/Taipei", &found(true, false, &hours_ago(2)))
-        .expect("the set");
+    let answer = set_on_message(
+        &engine,
+        "Asia/Taipei",
+        &found_message(true, false, &hours_before(SystemClock.now(), 2), SENT),
+    )
+    .expect("the set");
     assert_eq!(
         home.json(THE_FILE),
         json!({"zone": "Asia/Taipei", "machines": {"box-2": "Europe/Paris"}})
@@ -442,29 +387,30 @@ fn the_assistant_sets_the_zone_on_daniels_own_unedited_recent_message() {
 
 #[test]
 fn the_assistant_is_refused_on_a_message_not_daniels_edited_too_old_or_under_another_channel() {
-    let mut under_another_channel = found(true, false, &hours_ago(1));
+    let mut under_another_channel =
+        found_message(true, false, &hours_before(SystemClock.now(), 1), SENT);
     under_another_channel["place"]["role"] = json!("other");
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
-    home.write(THE_DIGEST, OLD_DIGEST);
+    home.write_record(THE_FILE, OLD_ZONE);
+    home.write_record(THE_DIGEST, OLD_DIGEST);
     let engine = serve(&home, &Session::Named("assistant"));
     for (read, words) in [
         (
-            found(false, false, &hours_ago(1)),
+            found_message(false, false, &hours_before(SystemClock.now(), 1), SENT),
             format!(
                 "message {} is not Daniel's: its author is bot (7)",
                 message()
             ),
         ),
         (
-            found(true, true, &hours_ago(1)),
+            found_message(true, true, &hours_before(SystemClock.now(), 1), SENT),
             format!(
                 "message {} was edited, so it is not the text Daniel sent; ask for the word again in a new message",
                 message()
             ),
         ),
         (
-            found(true, false, &hours_ago(30)),
+            found_message(true, false, &hours_before(SystemClock.now(), 30), SENT),
             "was sent before".to_owned(),
         ),
         (
@@ -489,7 +435,7 @@ fn the_assistant_is_refused_on_a_message_not_daniels_edited_too_old_or_under_ano
 #[test]
 fn a_machine_not_holding_the_lease_is_refused_with_nothing_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     home.held_by("box-2");
     let engine = serve(&home, &Session::CommandLine);
     let refused = set(&engine, "Asia/Taipei").expect_err("a set off the lease");
@@ -512,7 +458,7 @@ fn a_machine_not_holding_the_lease_is_refused_with_nothing_written() {
 #[test]
 fn a_fenced_machine_is_refused_with_the_fences_words_and_nothing_is_written() {
     let home = zone_home();
-    home.write(THE_FILE, OLD_ZONE);
+    home.write_record(THE_FILE, OLD_ZONE);
     home.fence("2026-12-01T09:00:00Z");
     let engine = serve(&home, &Session::CommandLine);
     let refused = set(&engine, "Asia/Taipei").expect_err("a set on a fenced machine");

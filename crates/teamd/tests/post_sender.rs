@@ -1,89 +1,97 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs;
-use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, ClientError, Events};
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, DoorJob, DoorJobKind,
-    DoorJobResult, LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest,
-    PostAnswer, PostRequest, PostTo, StreamFrame,
+    LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest, PostAnswer, PostRequest,
+    PostTo,
 };
-use team_clock::{Clock, SystemClock};
+use team_clock::SystemClock;
+use team_core::lease::Ports;
+use team_core::sessions::Listed;
+use team_harness::fake::FakeHarness;
+use team_harness::listing::SessionListing;
 use team_model::error::Class;
-use team_model::lease::{Lease, LocalLease, PROBE, Probe, RECORD, State};
-use tempfile::TempDir;
+use team_model::lease::{LOCK, Lease, LocalLease, PROBE, Probe, RECORD, State};
+use team_platform::Platform;
+use team_platform::fake::FakePlatform;
+use teamd::lease::LeasePorts;
+use vcs_github::gh::{GitHub, Settings};
 
-const START_WAIT: Duration = Duration::from_secs(20);
-const END_WAIT: Duration = Duration::from_secs(20);
-const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
-const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+use home::{
+    Engine, Home, RECORDED_WORKTREE, SESSION_ID, assert_refused, door_job, lease_on_origin, now,
+    push_lease,
+};
 
-struct Home {
-    root: PathBuf,
-    worktree: PathBuf,
-    _dir: TempDir,
+fn launched(role: &str) -> Home {
+    built(Some(role))
+}
+
+fn coordinator() -> Home {
+    built(None)
+}
+
+fn built(launched: Option<&str>) -> Home {
+    let home = Home::new();
+    home.released();
+    fs::create_dir_all(home.worktree().join(".scratch/task")).expect("the task directory");
+    home.register_proj_with_a_slot();
+    home.mark_no_real_data();
+    let mut lines = vec![
+        json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+            "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
+        json!({"ts": "2026-12-07T10:00:01Z", "task": "T1", "event": "conversation",
+            "conversation": {"door": "discord", "id": "500"}}),
+        json!({"ts": "2026-12-07T10:00:02Z", "task": "T1", "event": "interview-conversation",
+            "conversation": {"door": "discord", "id": "501"}}),
+        json!({"ts": "2026-12-07T10:00:03Z", "task": "T2", "event": "interview-conversation",
+            "conversation": {"door": "discord", "id": "502"}}),
+    ];
+    if let Some(role) = launched {
+        lines.push(
+            json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
+            "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
+        );
+    }
+    let ledger = lines
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    home.write_ledger(&ledger);
+    stub_claude(&home);
+    home
+}
+
+fn worker_session() -> Value {
+    json!({"id": "aaaa1111", "name": "T1-worker", "state": "working", "sessionId": SESSION_ID,
+        "pid": std::process::id()})
+}
+
+fn stub_claude(home: &Home) {
+    let list = json!([worker_session()]);
+    home.stub("claude", &format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n"));
+}
+
+fn unlistable_sessions(home: &Home) {
+    home.stub("claude", "#!/bin/sh\nexit 3\n");
 }
 
 impl Home {
-    fn launched(role: &str) -> Home {
-        Home::built(Some(role))
-    }
-
-    fn coordinator() -> Home {
-        Home::built(None)
-    }
-
-    fn built(launched: Option<&str>) -> Home {
-        let dir = common::home();
-        let root = dir.path().to_path_buf();
-        let worktree = root.join("work/T1");
-        fs::create_dir_all(worktree.join(".scratch/task")).expect("the task directory");
-        fs::create_dir_all(root.join("records/projects/proj")).expect("the team home");
-        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
-        let home = Home {
-            root,
-            worktree,
-            _dir: dir,
-        };
-        home.scannable();
-        let mut lines = vec![
-            json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-                "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-                "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
-            json!({"ts": "2026-12-07T10:00:01Z", "task": "T1", "event": "conversation",
-                "conversation": {"door": "discord", "id": "500"}}),
-            json!({"ts": "2026-12-07T10:00:02Z", "task": "T1", "event": "interview-conversation",
-                "conversation": {"door": "discord", "id": "501"}}),
-            json!({"ts": "2026-12-07T10:00:03Z", "task": "T2", "event": "interview-conversation",
-                "conversation": {"door": "discord", "id": "502"}}),
-        ];
-        if let Some(role) = launched {
-            lines.push(
-                json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
-                "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
-            );
-        }
-        let ledger = lines
-            .iter()
-            .map(|line| format!("{line}\n"))
-            .collect::<String>();
-        fs::write(home.ledger(), ledger).expect("the ledger");
-        home.stub_claude();
-        home.watched();
-        home
+    fn worktree(&self) -> PathBuf {
+        self.root().join("home/work/T1")
     }
 
     fn released_by(&self, machine: &str, commit: &str, probed: Probe) {
-        let state = self.root.join(".local/state/agent-team");
         let record = LocalLease {
             commit: commit.to_owned(),
             holder: Some(machine.to_owned()),
@@ -92,13 +100,20 @@ impl Home {
             taken_at: None,
             written_at: "2026-12-07T10:00:00Z".to_owned(),
         };
+        let lock = fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.state().join(LOCK))
+            .expect("the lease's lock opens");
+        lock.lock().expect("the lease's lock");
         fs::write(
-            state.join(RECORD),
+            self.state().join(RECORD),
             serde_json::to_vec(&record).expect("the record's bytes"),
         )
         .expect("the record");
         fs::write(
-            state.join(PROBE),
+            self.state().join(PROBE),
             serde_json::to_vec(&probed).expect("the probe's bytes"),
         )
         .expect("the probe");
@@ -106,7 +121,7 @@ impl Home {
 
     fn probe_of(&self, tip: &str, lease: Lease) -> Probe {
         Probe {
-            checked_at: format!("{:.0}", SystemClock.now()),
+            checked_at: now(),
             reachable: true,
             tip: Some(tip.to_owned()),
             lease: Some(lease),
@@ -115,210 +130,54 @@ impl Home {
     }
 
     fn probed(&self) -> Probe {
-        let path = self.root.join(".local/state/agent-team").join(PROBE);
+        let path = self.state().join(PROBE);
         serde_json::from_slice(&fs::read(path).expect("the probe")).expect("a probe")
     }
 
-    fn watched(&self) {
-        let state = self.root.join(".local/state/agent-team");
-        fs::create_dir_all(&state).expect("the state directory");
-        fs::write(self.root.join(".config/agent-team/machine"), "box-1\n").expect("the machine");
-        let probe = Probe {
-            checked_at: format!("{:.0}", SystemClock.now()),
-            reachable: true,
-            tip: None,
-            lease: None,
-            unchanged_seconds: 0,
-        };
-        fs::write(
-            state.join(PROBE),
-            serde_json::to_vec(&probe).expect("the probe's bytes"),
-        )
-        .expect("the probe");
-    }
-
-    fn scannable(&self) {
-        let config = self.root.join(".config/agent-team");
-        fs::create_dir_all(&config).expect("the config directory");
-        let details = config.join("owner-details.json");
-        fs::write(
-            &details,
-            r#"{"schema": "team-owner-details/1", "details": []}"#,
-        )
-        .expect("the owner's details");
-        fs::set_permissions(&details, fs::Permissions::from_mode(0o600)).expect("their mode");
-        fs::write(
-            self.records().join("projects.toml"),
-            concat!(
-                "[proj]\n",
-                "repo = \"owner/proj\"\n",
-                "path = \"projects/proj\"\n",
-                "base = \"dev\"\n",
-                "delivery = \"direct-pr\"\n",
-                "merge_method = \"merge\"\n",
-                "required_checks = []\n",
-                "task_dir = \".scratch/task\"\n",
-                "docs = []\n",
-                "toolkits = []\n",
-                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-            ),
-        )
-        .expect("the registry");
-        fs::write(
-            self.records().join("projects/proj/real-data-markers.json"),
-            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-        )
-        .expect("its markers");
-    }
-
-    fn stub_claude(&self) {
-        let bin = self.bin();
-        fs::create_dir_all(&bin).expect("the stub directory");
-        let list = json!([
-            {"id": "aaaa1111", "name": "T1-worker", "state": "working", "sessionId": SESSION_ID,
-                "pid": std::process::id()},
-        ]);
-        let claude = bin.join("claude");
-        fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n")).expect("the stub");
-        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
-    }
-
-    fn unlistable_sessions(&self) {
-        fs::write(self.bin().join("claude"), "#!/bin/sh\nexit 3\n").expect("the stub");
-    }
-
-    fn bin(&self) -> PathBuf {
-        self.root.join("bin")
-    }
-
-    fn records(&self) -> PathBuf {
-        self.root.join("records")
-    }
-
-    fn ledger(&self) -> PathBuf {
-        self.records().join("ledger.jsonl")
-    }
-
-    fn text(&self) -> String {
-        fs::read_to_string(self.ledger()).unwrap_or_default()
-    }
-
-    fn agent_runtime(&self) -> PathBuf {
-        common::runtime_dir(&self.root)
-    }
-
-    fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
-        command
-            .args(arguments)
-            .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
-            .envs(common::team_cli_env())
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    self.bin().display(),
-                    std::env::var("PATH").expect("the tests' PATH")
-                ),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(temporary) = std::env::var_os("TMPDIR") {
-            command.env("TMPDIR", temporary);
-        }
-        command
-    }
-
-    fn token(&self) -> String {
-        let made = self
-            .command(&["door", "token", "--door", "discord"])
-            .output()
-            .expect("teamd door token runs");
-        assert!(made.status.success(), "{}", text_of(&made.stderr));
-        let file = self
-            .root
-            .join(".local/state/agent-team/doors/discord.token");
-        fs::read_to_string(file)
-            .expect("the token")
-            .trim()
-            .to_owned()
-    }
-
-    fn serve(&self) -> Child {
-        self.command(&[
-            "serve",
-            "--no-inbox",
-            "--no-lease-watch",
-            "--idle-exit",
-            "60",
-        ])
-        .spawn()
-        .expect("teamd serve starts")
-    }
-
-    fn connect(&self, service: &mut Child) -> Client {
-        let started = Instant::now();
-        loop {
-            match Client::connect(&self.agent_runtime(), &self.records()) {
-                Ok(client) => return client,
-                Err(error) => {
-                    if let Some(status) = service.try_wait().expect("the service's state") {
-                        panic!("teamd serve ended with {status} before answering");
-                    }
-                    assert!(
-                        started.elapsed() < START_WAIT,
-                        "teamd serve did not answer: {error}"
-                    );
-                    thread::sleep(Duration::from_millis(20));
-                }
-            }
-        }
-    }
-
     fn task_file(&self, name: &str, bytes: &[u8]) -> PathBuf {
-        let path = self.worktree.join(".scratch/task").join(name);
+        let path = self.worktree().join(".scratch/task").join(name);
         fs::write(&path, bytes).expect("the task's file");
         path
     }
+}
 
-    fn events(&self, kind: &str) -> Vec<Value> {
-        self.text()
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
-            .filter(|line| line["event"] == json!(kind))
-            .collect()
+struct LeaseOverGit {
+    platform: Arc<FakePlatform>,
+    github: GitHub,
+    harness: FakeHarness,
+}
+
+impl LeasePorts for LeaseOverGit {
+    fn ports(&self) -> Ports<'_> {
+        Ports {
+            platform: self.platform.as_ref(),
+            vcs: &self.github,
+            clock: &SystemClock,
+            harness: &self.harness,
+        }
     }
 }
 
-fn text_of(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn terminate(service: &mut Child) -> Output {
-    let status = Command::new("kill")
-        .args(["-TERM", &service.id().to_string()])
-        .status()
-        .expect("kill runs");
-    assert!(status.success());
-    let started = Instant::now();
-    while service.try_wait().expect("the service's state").is_none() {
-        assert!(started.elapsed() < END_WAIT, "teamd serve did not end");
-        thread::sleep(Duration::from_millis(20));
-    }
-    let mut stderr = Vec::new();
-    if let Some(mut err) = service.stderr.take() {
-        err.read_to_end(&mut stderr).expect("stderr reads");
-    }
-    let _flushed = std::io::stderr().flush();
-    Output {
-        status: service.wait().expect("the service ended"),
-        stdout: Vec::new(),
-        stderr,
-    }
+fn engine_reading_the_lease(home: &Home) -> Engine {
+    let platform = Arc::clone(home.platform());
+    let user = home.root().join("home");
+    let code = home.code();
+    home.serve_with(&[], |parts| {
+        parts.observe = Arc::new(|| {
+            Ok(vec![Listed {
+                listing: SessionListing::from_value(&worker_session()).expect("a listing"),
+                transcript: None,
+            }])
+        });
+        parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        parts.lease = Arc::new(move || {
+            Ok(Box::new(LeaseOverGit {
+                github: GitHub::new(&Settings::new(&user, &code), platform.clone())?,
+                harness: FakeHarness::with_sessions(Vec::new()),
+                platform: Arc::clone(&platform),
+            }) as Box<dyn LeasePorts>)
+        });
+    })
 }
 
 fn request(to: PostTo, task: Option<&str>, file: &Path, attach: Vec<PathBuf>) -> PostRequest {
@@ -344,55 +203,31 @@ fn release_line(file: &Path, thread: Option<&str>) -> PostRequest {
 
 fn in_thread(
     home: &Home,
+    runtime: PathBuf,
     request: PostRequest,
 ) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
-    let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }
 
-fn door_job(door: &Client, events: &mut Events) -> DoorJob {
-    loop {
-        match door
-            .next_frame(events, Duration::from_secs(60))
-            .expect("a frame")
-        {
-            Some(StreamFrame::Job { data }) => return data,
-            Some(StreamFrame::Ledger { .. }) => {}
-            None => panic!("the door's stream ended"),
-        }
-    }
-}
-
 fn answer(door: &Client, job: &DoorJob, result: &Value) {
-    door.door_result(
-        &job.id,
-        &DoorJobResult(result.as_object().expect("an object").clone()),
-    )
-    .expect("the result is taken");
-}
-
-fn assert_refused(error: &ClientError, words: &str) {
-    assert_eq!(
-        (error.class(), error.to_string()),
-        (Class::Refused, words.to_owned())
-    );
+    door.door_result(&job.id, &home::answer(result))
+        .expect("the result is taken");
 }
 
 #[test]
 fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_conversation() {
-    let home = Home::launched("planner");
-    let token = home.token();
+    let home = launched("planner");
     let question = home.task_file("q.md", b"Which of the two stays?\n");
     let image = home.task_file("shot.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
+    let (door, mut jobs) = program.door();
 
     let caller = in_thread(
         &home,
+        program.runtime(),
         request(
             PostTo::Interview,
             Some("T1"),
@@ -426,6 +261,7 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
 
     let retracting = in_thread(
         &home,
+        program.runtime(),
         PostRequest {
             file: None,
             retract: Some("601".to_owned()),
@@ -456,7 +292,7 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
             .expect_err("a post outside its own interview conversation");
         assert_refused(&refused, words);
     }
-    let elsewhere = home.root.join("q.md");
+    let elsewhere = home.root().join("q.md");
     fs::write(&elsewhere, "Which of the two stays?\n").expect("a file outside");
     let outside = client
         .post(&request(
@@ -474,15 +310,16 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
         ),
     );
     assert_eq!(home.text(), before, "a refused post logged a line");
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }
 
 #[test]
 fn a_builders_post_from_its_launchs_process_tree_is_refused_even_to_its_tasks_interview() {
-    let home = Home::launched("builder");
+    let home = launched("builder");
     let question = home.task_file("q.md", b"Which of the two stays?\n");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
     let before = home.text();
     for to in [PostTo::Interview, PostTo::Task] {
         let refused = client
@@ -506,14 +343,15 @@ fn a_builders_post_from_its_launchs_process_tree_is_refused_even_to_its_tasks_in
         "a builder posts only to its own task's interview conversation",
     );
     assert_eq!(home.text(), before);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }
 
 #[test]
 fn a_builders_conversation_open_or_archive_from_its_launchs_process_tree_is_refused_at_once() {
-    let home = Home::launched("builder");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = launched("builder");
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
     let before = home.text();
     let started = Instant::now();
     let opened = client
@@ -542,14 +380,15 @@ fn a_builders_conversation_open_or_archive_from_its_launchs_process_tree_is_refu
         "a refusal waited on a door job"
     );
     assert_eq!(home.text(), before);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }
 
 #[test]
 fn a_builders_process_moves_the_lease_by_none_of_its_verbs() {
-    let home = Home::launched("builder");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = launched("builder");
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
     let before = home.text();
     let forced = LeaseTakeRequest {
         steal: Some(LeaseSteal::default()),
@@ -578,15 +417,16 @@ fn a_builders_process_moves_the_lease_by_none_of_its_verbs() {
         );
     }
     assert_eq!(home.text(), before);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }
 
 #[test]
 fn a_lease_command_is_refused_while_the_session_list_cannot_be_read() {
-    let home = Home::launched("builder");
-    home.unlistable_sessions();
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = launched("builder");
+    unlistable_sessions(&home);
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
     let before = home.text();
     let refused = client.lease_renew().expect_err("a renew by who knows whom");
     assert_eq!(
@@ -595,25 +435,25 @@ fn a_lease_command_is_refused_while_the_session_list_cannot_be_read() {
         "{refused}"
     );
     assert_eq!(home.text(), before);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }
 
 #[test]
 fn a_release_line_is_posted_in_its_thread_by_the_machine_that_just_released_and_logs_nothing() {
-    let home = Home::coordinator();
+    let home = coordinator();
     home.released_by("box-1", "abc1234", {
         home.probe_of("abc1234", Lease::released())
     });
-    let token = home.token();
     let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
-    let mut service = home.serve();
-    let _client = home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
+    let engine = engine_reading_the_lease(&home);
+    let (door, mut jobs) = engine.door();
     let before = home.text();
 
-    let caller = in_thread(&home, release_line(&line, Some("777")));
+    let caller = in_thread(
+        &home,
+        home.platform().runtime_dir(),
+        release_line(&line, Some("777")),
+    );
     let job = door_job(&door, &mut jobs);
     assert_eq!(job.kind(), DoorJobKind::Post);
     let fields = job.work.fields().expect("its fields");
@@ -627,7 +467,11 @@ fn a_release_line_is_posted_in_its_thread_by_the_machine_that_just_released_and_
     let posted = caller.join().expect("the caller ends").expect("the post");
     assert_eq!(posted.messages, ["801"]);
 
-    let caller = in_thread(&home, release_line(&line, None));
+    let caller = in_thread(
+        &home,
+        home.platform().runtime_dir(),
+        release_line(&line, None),
+    );
     let job = door_job(&door, &mut jobs);
     assert_eq!(
         job.work.fields().expect("its fields")["place"],
@@ -647,15 +491,15 @@ fn a_release_line_is_posted_in_its_thread_by_the_machine_that_just_released_and_
         ["802"]
     );
     assert_eq!(home.text(), before, "a release line logged a line");
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn a_release_line_is_refused_unless_this_machine_just_released_the_lease_and_no_other_holds_it() {
-    let home = Home::coordinator();
+    let home = coordinator();
     let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let engine = engine_reading_the_lease(&home);
+    let client = engine.client();
     let before = home.text();
     let words = "a release line is posted only by the machine whose lease record says it released the lease";
 
@@ -723,13 +567,13 @@ fn a_release_line_is_refused_unless_this_machine_just_released_the_lease_and_no_
     );
     let secret = client
         .post(&release_line(
-            &home.worktree.join(".scratch/task/secret.md"),
+            &home.worktree().join(".scratch/task/secret.md"),
             Some("777"),
         ))
         .expect_err("a release line the scan refuses");
     assert_eq!(secret.class(), Class::Refused, "{secret}");
     assert_eq!(home.text(), before);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    engine.stop();
 }
 
 fn held_by_box_2() -> Lease {
@@ -745,15 +589,15 @@ const LOST_TO_BOX_2: &str = "box-1 no longer holds the lease: origin names box-2
 
 #[test]
 fn a_release_line_is_refused_when_origin_stops_answering_after_it_named_another_holder() {
-    let home = Home::coordinator();
+    let home = coordinator();
     home.released_by(
         "box-1",
         "abc1234",
         home.probe_of("def5678", held_by_box_2()),
     );
     let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let engine = engine_reading_the_lease(&home);
+    let client = engine.client();
     client.lease_status().expect("the status");
     assert!(
         !home.probed().reachable,
@@ -763,28 +607,29 @@ fn a_release_line_is_refused_when_origin_stops_answering_after_it_named_another_
         .post(&release_line(&line, Some("777")))
         .expect_err("a release line after another machine took the lease");
     assert_refused(&lost, LOST_TO_BOX_2);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn a_release_line_is_refused_once_another_machine_takes_the_lease_after_teamds_last_reading() {
-    let home = Home::coordinator();
+    let home = coordinator();
     let released = Lease {
         holder: Some("box-1".to_owned()),
         epoch: 1,
         ..Lease::released()
     };
-    let commit = common::lease_on_origin(&home.root, &home.records(), &released);
+    let commit = lease_on_origin(home.root(), &home.records(), &released);
     home.released_by("box-1", &commit, home.probe_of(&commit, released));
-    let token = home.token();
     let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
+    let engine = engine_reading_the_lease(&home);
+    let client = engine.client();
+    let (door, mut jobs) = engine.door();
 
-    let caller = in_thread(&home, release_line(&line, Some("777")));
+    let caller = in_thread(
+        &home,
+        home.platform().runtime_dir(),
+        release_line(&line, Some("777")),
+    );
     let job = door_job(&door, &mut jobs);
     answer(
         &door,
@@ -793,23 +638,24 @@ fn a_release_line_is_refused_once_another_machine_takes_the_lease_after_teamds_l
     );
     caller.join().expect("the caller ends").expect("the post");
 
-    common::push_lease(&home.records(), &held_by_box_2());
+    push_lease(&home.records(), &held_by_box_2());
     let lost = client
         .post(&release_line(&line, Some("777")))
         .expect_err("a release line after another machine took the lease");
     assert_refused(&lost, LOST_TO_BOX_2);
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn a_workers_release_line_is_refused_even_on_the_machine_that_released() {
-    let home = Home::launched("planner");
+    let home = launched("planner");
     home.released_by("box-1", "abc1234", {
         home.probe_of("abc1234", Lease::released())
     });
     let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let program = home.program();
+    let service = program.serve();
+    let client = program.client();
     let refused = client
         .post(&release_line(&line, Some("777")))
         .expect_err("a planner's release line");
@@ -817,5 +663,5 @@ fn a_workers_release_line_is_refused_even_on_the_machine_that_released() {
         &refused,
         "a planner posts only to its own task's interview conversation",
     );
-    assert_eq!(terminate(&mut service).status.code(), Some(0));
+    assert_eq!(service.stop().code(), Some(0));
 }

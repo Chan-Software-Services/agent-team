@@ -6,7 +6,6 @@ use crate::role::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidityRule {
-    ExactHeadOrCleanMerges,
     PlanDigestInScope,
     PlanDigest,
     SingleUseBoundToBytes,
@@ -21,7 +20,6 @@ pub enum ValidityRule {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WordKind {
-    MergeForHead,
     DefaultMerge,
     PlanApproval,
     ScriptYes,
@@ -31,14 +29,12 @@ pub enum WordKind {
     RequestAnswer,
     HoldLift,
     DefaultRestore,
-    MergeDelegation,
     Schedule,
     ProposalApproval,
 }
 
 impl WordKind {
     pub const ALL: &[WordKind] = &[
-        WordKind::MergeForHead,
         WordKind::DefaultMerge,
         WordKind::PlanApproval,
         WordKind::ScriptYes,
@@ -48,7 +44,6 @@ impl WordKind {
         WordKind::RequestAnswer,
         WordKind::HoldLift,
         WordKind::DefaultRestore,
-        WordKind::MergeDelegation,
         WordKind::Schedule,
         WordKind::ProposalApproval,
     ];
@@ -56,7 +51,6 @@ impl WordKind {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            WordKind::MergeForHead => "a merge word",
             WordKind::DefaultMerge => "the approved plan a PR merges on",
             WordKind::PlanApproval => "a plan approval",
             WordKind::ScriptYes => "a script's yes",
@@ -66,7 +60,6 @@ impl WordKind {
             WordKind::RequestAnswer => "an answer",
             WordKind::HoldLift => "a hold's lift",
             WordKind::DefaultRestore => "a default merge word's restore",
-            WordKind::MergeDelegation => "Daniel's merge delegation",
             WordKind::Schedule => "a schedule word",
             WordKind::ProposalApproval => "a proposal approval",
         }
@@ -80,7 +73,6 @@ impl WordKind {
     #[must_use]
     pub const fn validity(self) -> ValidityRule {
         match self {
-            WordKind::MergeForHead => ValidityRule::ExactHeadOrCleanMerges,
             WordKind::DefaultMerge => ValidityRule::PlanDigestInScope,
             WordKind::PlanApproval => ValidityRule::PlanDigest,
             WordKind::ScriptYes => ValidityRule::SingleUseBoundToBytes,
@@ -88,7 +80,7 @@ impl WordKind {
             WordKind::PermissionAnswer => ValidityRule::SingleUseBoundToRequest,
             WordKind::RequestAnswer => ValidityRule::BoundToRequest,
             WordKind::HoldLift => ValidityRule::BoundToHold,
-            WordKind::DefaultRestore | WordKind::MergeDelegation => ValidityRule::BoundToScope,
+            WordKind::DefaultRestore => ValidityRule::BoundToScope,
             WordKind::Schedule => ValidityRule::BoundToScheduleKind,
             WordKind::ProposalApproval => ValidityRule::ProposalBodyHash,
         }
@@ -109,10 +101,6 @@ impl ValidityRow {
 }
 
 pub const VALIDITY: &[ValidityRow] = &[
-    ValidityRow {
-        rule: "authority.validity.merge-for-head",
-        word: WordKind::MergeForHead,
-    },
     ValidityRow {
         rule: "authority.validity.default-merge",
         word: WordKind::DefaultMerge,
@@ -148,10 +136,6 @@ pub const VALIDITY: &[ValidityRow] = &[
     ValidityRow {
         rule: "authority.validity.default-restore",
         word: WordKind::DefaultRestore,
-    },
-    ValidityRow {
-        rule: "authority.validity.merge-delegation",
-        word: WordKind::MergeDelegation,
     },
     ValidityRow {
         rule: "authority.validity.schedule",
@@ -311,7 +295,6 @@ verbs! {
     Status "status" Get "/v1/status" [CommandLine Readers];
     Sessions "sessions" Get "/v1/sessions" [CommandLine Readers];
     ReportShow "report_show" Get "/v1/reports/{task}/{id}" [CommandLine Readers];
-    Uptake "uptake" Post "/v1/uptake" [CommandLine Readers];
     Report "report" Post "/v1/reports" [CommandLine];
     LeaseStatus "lease_status" Get "/v1/lease/status" [CommandLine];
     LeaseCheck "lease_check" Get "/v1/lease/check" [CommandLine];
@@ -353,6 +336,8 @@ verbs! {
     FindingsTriage "findings_triage" Post "/v1/findings/triage" [CommandLine];
     FindingsList "findings_list" Get "/v1/findings" [CommandLine];
     FindingsNumbers "findings_numbers" Get "/v1/findings/numbers" [CommandLine];
+    FindingsLook "findings_look" Get "/v1/findings/look" [CommandLine];
+    FindingsApply "findings_apply" Post "/v1/findings/apply" [CommandLine];
     MemoryCollect "memory_collect" Post "/v1/memory/collect" [CommandLine];
     MemoryList "memory_list" Get "/v1/memory" [CommandLine];
     MemoryDue "memory_due" Get "/v1/memory/due" [CommandLine];
@@ -405,7 +390,9 @@ impl Verb {
             | Verb::QueueSet
             | Verb::QueueTidy
             | Verb::QueueImport => Some("keeps no queue"),
-            Verb::FindingsRecord | Verb::FindingsTriage => Some("keeps no findings"),
+            Verb::FindingsRecord | Verb::FindingsTriage | Verb::FindingsApply => {
+                Some("keeps no findings")
+            }
             Verb::MemoryCollect
             | Verb::MemoryApprove
             | Verb::MemoryDrop
@@ -426,7 +413,6 @@ impl Verb {
             | Verb::Status
             | Verb::Sessions
             | Verb::ReportShow
-            | Verb::Uptake
             | Verb::Report
             | Verb::LeaseStatus
             | Verb::LeaseCheck
@@ -437,6 +423,7 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::FindingsNumbers
+            | Verb::FindingsLook
             | Verb::MemoryList
             | Verb::MemoryDue
             | Verb::ConsultRecord
@@ -631,7 +618,6 @@ mod tests {
         assert_eq!(
             table,
             vec![
-                (WordKind::MergeForHead, ValidityRule::ExactHeadOrCleanMerges),
                 (WordKind::DefaultMerge, ValidityRule::PlanDigestInScope),
                 (WordKind::PlanApproval, ValidityRule::PlanDigest),
                 (WordKind::ScriptYes, ValidityRule::SingleUseBoundToBytes),
@@ -644,7 +630,6 @@ mod tests {
                 (WordKind::RequestAnswer, ValidityRule::BoundToRequest),
                 (WordKind::HoldLift, ValidityRule::BoundToHold),
                 (WordKind::DefaultRestore, ValidityRule::BoundToScope),
-                (WordKind::MergeDelegation, ValidityRule::BoundToScope),
                 (WordKind::Schedule, ValidityRule::BoundToScheduleKind),
                 (WordKind::ProposalApproval, ValidityRule::ProposalBodyHash),
             ]

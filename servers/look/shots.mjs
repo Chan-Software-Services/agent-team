@@ -19,8 +19,8 @@ const whole = (least, most) => (value) =>
 const text = (value) => typeof value === "string";
 const KEYS = {
   round: [whole(1, 999), "a whole number from 1"],
-  option: [(value) => text(value) && /^[A-Z]([1-9]\d*)?$/.test(value),
-    "a capital letter with an optional number, such as B2"],
+  option: [(value) => text(value) && /^([1-9]\d*)?[A-Z]([1-9]\d*)?$/.test(value),
+    "a capital letter with an optional number after it and before it, such as B2 or 1B"],
   view: [(value) => text(value) && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value),
     "a small word, such as phone"],
   width: [whole(1, TALLEST), "a number of pixels"],

@@ -14,6 +14,7 @@ mod inbox;
 mod lease;
 mod memory;
 mod models;
+mod notes_look;
 mod notice;
 mod owe;
 mod post;
@@ -29,14 +30,12 @@ mod report;
 mod screens;
 mod sessions;
 mod status;
-mod uptake;
 mod uptime;
 mod word;
 mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -44,8 +43,8 @@ use std::sync::Arc;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
-use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
-use team_cli::{codegraph_mcp, docs_check, mcp, resend};
+use team_api::wire::{DigestPost, PostInboxRequest};
+use team_cli::{docs_check, mcp, resend};
 use team_model::builtin_servers::Place;
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
@@ -56,7 +55,7 @@ use vcs_github::git::SharedPlatform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, Daniel's words, the inbox, owes, notices and production checks, the queue, findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that records a consult, a launch's rendered config and the link fetcher",
     disable_version_flag = true
 )]
 struct Command {
@@ -89,11 +88,6 @@ enum Group {
     },
     #[command(subcommand, about = "Read the reports sessions sent")]
     Report(ReportCommand),
-    #[command(
-        subcommand,
-        about = "Count how planner, builder and reviewer sessions took up CodeGraph"
-    )]
-    Uptake(UptakeCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
         after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --project and --worktree, each of which needs the other, a review-ready, a merged-base or a pr first runs the docs_check projects.toml names for the project, read again at each such report, as bash -c in the worktree, for at most 60 seconds, with no stdin and GIT_TERMINAL_PROMPT=0; every other kind, a project with no docs_check and a server with neither option run nothing, and a report still on the unanswered list, sent again with the same kind and fields, is not checked again.\nThe check's exit 0 sends the report; exit 1 with something on its stdout refuses the report, sending nothing, with its stdout and stderr, cut at 8,000 characters.\nAny other end means the check did not run: another exit code, exit 1 with a blank stdout, a signal, the 60 seconds passed, a check that cannot start, a projects.toml that does not read or that holds no such project; the report is sent, and its answer ends with a line saying why the check did not run and, when the command is known, to run it by hand.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
@@ -130,58 +124,9 @@ enum Group {
         )]
         worktree: Option<PathBuf>,
     },
-    #[command(
-        name = "codegraph-mcp",
-        about = "Serve a stand-in CodeGraph MCP server over stdio for one worktree",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line, and writes MCP answers on stdout, one whole line at a time.\nServes one tool, codegraph_explore (query, maxFiles, projectPath), which runs CodeGraph afresh for each call so that it keeps no CodeGraph process between calls.\nA call runs --program's sync on the root (projectPath, a relative one taken from --worktree, else --worktree) when the root is --worktree or inside it, for at most --sync-seconds and at most the call's time left less 15 seconds, then its explore -p <root> [--max-files <n>] -- <query>, for at most --explore-seconds and at most the time left, at least 1 second; each step runs in --worktree with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1 and no stdin, and a root outside --worktree is never synced.\nA call answers CodeGraph's explore text, cut at 200,000 bytes; a sync that fails or ends late puts a note before it, and an explore that fails, ends late or cannot be started is an error result that says to go on with grep and reads.\nCalls run one at a time, in the order they arrived; one that waited so long behind others that fewer than 5 seconds of its --call-seconds are left, after a wait of at least 1 second, answers an error asking for the call again, and runs nothing.\nA notifications/cancelled for a call drops it unanswered, queued or running, and stops its running step; the end of stdin stops the running step and ends the server with exit 0.\nA missing or blank query is an error result and runs nothing.\nRefuses, exiting 1 with one line on stderr and nothing on stdout: a --worktree or --program that is not an absolute path, and a --worktree that is not a directory.\nExits 2 for a malformed command line."
-    )]
-    CodegraphMcp {
-        #[arg(
-            long,
-            value_name = "DIR",
-            help = "The worktree CodeGraph is run in, an absolute path"
-        )]
-        worktree: PathBuf,
-        #[arg(
-            long,
-            value_name = "PATH",
-            help = "The codegraph program, an absolute path"
-        )]
-        program: PathBuf,
-        #[arg(
-            long = "call-seconds",
-            value_name = "SECONDS",
-            default_value_t = 110,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The time one call has from its arrival, in whole seconds from 1; 110 when not given"
-        )]
-        call_seconds: u64,
-        #[arg(
-            long = "sync-seconds",
-            value_name = "SECONDS",
-            default_value_t = 40,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The most a call's sync runs, in whole seconds from 1; 40 when not given"
-        )]
-        sync_seconds: u64,
-        #[arg(
-            long = "explore-seconds",
-            value_name = "SECONDS",
-            default_value_t = 60,
-            value_parser = clap::value_parser!(u64).range(1..),
-            help = "The most a call's explore runs, in whole seconds from 1; 60 when not given"
-        )]
-        explore_seconds: u64,
-    },
-    #[command(
-        subcommand,
-        about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
-    )]
+    #[command(subcommand, about = "Run a guard hook over the hook's JSON on stdin")]
     Guard(GuardCommand),
-    #[command(
-        subcommand,
-        about = "Run a PreToolUse hook that only informs: it adds context and never blocks"
-    )]
+    #[command(subcommand, about = "Run a hook that records and never blocks")]
     Hook(HookCommand),
     #[command(
         name = "render-config",
@@ -191,7 +136,7 @@ enum Group {
     RenderConfig(RenderCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
-        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nA question's Recommended: lines each need a Consult: line after them naming a consult's ref and what it recommends, and a plan ask (id plan, plan<digits> or plan-<word>) needs an audit consult that recommends the claim and is no older than the plan's files; the question is checked before anything is posted, every problem is refused together, each cited record file is attached once after the images, and a consult-cited line per citation is logged in the same batch as the asked line.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or teamd misses three checks in a row, or an hour passes with no answer), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits as long as the first before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a question whose consult lines the check refuses, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\nA line of a task's ask that starts Pictures: or **Pictures:**, after blanks and an optional \"- \", names image files, separated by commas, each an absolute path or one under ~/, teamd's home. The text before the first **Q<n>** line and each question take one such line at most. A line inside a code fence is read neither as such a line nor as a **Q<n>** line. An ask with such a line goes as one post, each of its parts starting a message of its own: the text before the first **Q<n>** line, when there is any, then each **Q<n>** line with the lines under it, each with its own pictures, the --attach images with the first and the cited consult records on a message of their own after the last. Each such line is posted as Pictures: and the pictures' names, a name being the file's name up to its first \"-\". One question takes 10 pictures at most, and one name stands under one question alone. asked carries the first message, item-surfaced names them all and each attachment-posted the message its image stands on. An ask with no such line is one text.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and what runs it, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\nA script's ask recommends running it: each line of its question that starts \"recommend\", in any letter case and after marks, blanks and a list number, is a Recommended: line, read as the consult check reads one, that holds \"run it\" alone, or followed by \"since\" or \"because\" and the reason, a comma between them or not; a question with no such line may stand, and any other such line is refused with \"a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own\".\n--tickets NN,... holds only those tickets until the ask is answered.\nA question's Recommended: lines each need a Consult: line after them naming a consult's ref and what it recommends, and a plan ask (id plan, plan<digits> or plan-<word>) needs an audit consult that recommends the claim and is no older than the plan's files; the question is checked before anything is posted, every problem is refused together, each cited record file is attached once, after the images or, in an ask with Pictures: lines, together with the other records on a message of their own after the last question, and a consult-cited line per citation is logged in the same batch as the asked line.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or teamd misses three checks in a row, or an hour passes with no answer), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits as long as the first before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a question whose consult lines the check refuses, a Pictures: line naming no file or standing after a code fence that never closes, a second Pictures: line under one question or before the first one, more than 10 pictures under one question, one name under two questions, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a script's question that recommends anything but running it, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted whole, as when a door-discord older than asks of several parts posts the first part alone, logs only the post's failed settle, with the ids of the messages that did go, and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
     )]
     Ask {
         #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>, or team for a question of the team's own")]
@@ -256,7 +201,10 @@ enum Group {
         #[arg(long, value_name = "N", value_parser = ask::item, help = "The inbox's number of the ask")]
         item: Option<u32>,
     },
-    #[command(subcommand, about = "Read and log Daniel's words through the verifier")]
+    #[command(
+        subcommand,
+        about = "Read, log and judge Daniel's words: the verifier and the approval rule"
+    )]
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
@@ -397,7 +345,7 @@ enum Group {
     Queue(queue::Command),
     #[command(
         subcommand,
-        about = "Record, triage, list and count the findings reviews left as notes"
+        about = "Record, triage, list and count the findings reviews left as notes, and say when a look at them is due"
     )]
     Findings(findings::Command),
     #[command(
@@ -585,7 +533,7 @@ enum RenderCommand {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -605,22 +553,26 @@ enum WordCommand {
     },
     #[command(
         about = "Log a granting word of Daniel's after reading it back and verifying it",
-        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "bin/team-log's way to log a granting word: Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a plan-approved's message sent no earlier than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: a kind that is retired, by name, any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Log {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
         line: String,
     },
+    #[command(
+        about = "Judge whether an answer on stdin plainly approves running an ask's script",
+        after_long_help = "Reads Daniel's answer to the ask, at most 64 KiB of UTF-8, on stdin, and judges it by the rule team-run-approved runs a script on. Needs no teamd, reads nothing else and writes nothing to stdout.\nAn answer approves when a line starts with the word yes, after a list marker and the task's own T<n> at most, or when it is a plain approval and nothing else (ok, okay, approved, go ahead, permission granted, do it, run it or as recommended, with no more than to, this, that, please, thanks, now, the, script, yes and those words beside it), or when it starts with fix it, do it or run it as recommended, its first sentence adds nothing, the answer holds no question mark and no sentence holds one of the rule's listed words of doubt or delay (not, but, if, later, tomorrow, wait, a weekday, hours, days, weeks and the like).\nWith --item, the answer must have a numbered part of that number, and every such part must approve, each read as an answer of its own.\nUnless every such part is a yes, the whole answer must then be numbered parts: text before a line's first number, or a line with no numbered part, refuses it, a list marker and the task's T<n> aside.\nExits 0 when it approves; 1 when it does not, saying why on stderr as \"team word approves: <why>\": neither a yes nor a plain approval, no part of that number, a part that does not approve, text outside the numbered parts, or an answer that is over 64 KiB, is not UTF-8 or cannot be read; 2 a malformed command line."
+    )]
+    Approves {
+        #[arg(value_name = "TASK", value_parser = ask::task, help = "The ask's task, as T<n>")]
+        task: String,
+        #[arg(long, value_name = "N", value_parser = ask::item, help = "Judge the answer's parts numbered N")]
+        item: Option<u32>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 enum HookCommand {
-    #[command(
-        name = "codegraph-reminder",
-        about = "Remind a worker's recursive search of an indexed worktree of CodeGraph",
-        after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
-    )]
-    CodegraphReminder,
     #[command(
         name = "consult-record",
         about = "Record a finished consultant's consult through teamd",
@@ -823,19 +775,33 @@ enum GuardCommand {
         #[arg(long, help = "Judge the assistant's calls")]
         assistant: bool,
     },
+    #[command(
+        about = "Hold a lead's session to helpers that write: exit 2 blocks the tool call",
+        after_long_help = LEAD_HELP
+    )]
+    Lead {
+        #[arg(
+            long,
+            value_name = "DIRECTORY",
+            help = "The launch's confinement directory, which holds session.json and calls/"
+        )]
+        dir: PathBuf,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The launch's generated prompt file, which a helper is told to read as it starts"
+        )]
+        prompt: Option<PathBuf>,
+    },
 }
 
-impl GuardCommand {
-    fn role(&self) -> Role {
-        match self {
-            GuardCommand::Fence {
-                coordinator: true, ..
-            } => Role::Coordinator,
-            GuardCommand::Fence {
-                assistant: true, ..
-            } => Role::Assistant,
-            GuardCommand::Fence { .. } => Role::Worker,
-        }
+const LEAD_HELP: &str = "Reads the JSON of a PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart or SubagentStop hook on stdin, and in --dir session.json (the lead's write set), lead.json (which helper is live and what each holds) and the calls not yet settled.\nA helper is a subagent of the type lead:helper; any other caller is judged as the lead.\nRefuses the lead's Edit, Write, MultiEdit or NotebookEdit outside the worktree's .scratch/ with links resolved, its shell command that holds a helper's mark, every caller's Agent call but one for lead:helper with no model and no isolation, and every Monitor call.\nA helper's file write takes a hold on the file, and is refused while another helper holds it or the whole tree, naming the holder, or under --dir.\nA helper's shell call gets a write set of its own: alone and in the foreground the lead's set, the worktree and its git directory, and it holds the whole tree until it ends; beside another helper or in the background the lead's set, the files the helper holds and the directories git ignores; while another has the whole tree the lead's set alone.\nA call ends once its shell returned, or its helper ended, and no process has its lock, but a background call never seen running only 30 seconds after its return, unless its helper ended; a helper then holds each file its whole-tree call changed or deleted, ignored files aside.\nA helper's holds end with its SubagentStop, or a TaskStop of the lead's that stopped it; a process it left running keeps them until that process ends, and the refusal names it.\nWhen session.json names another session than lead.json does, as after a relaunch, every helper of the earlier session has ended, with the same rule for a process it left running.\nWrites lead.json under lead.lock, and for each shell call calls/<tool_use_id>.json (session.json with the call's paths added to its writes, no calls key and no GH_CONFIG_DIR or GH_TOKEN in env), the empty calls/<tool_use_id>.lock and, for the whole tree, calls/<tool_use_id>.files, all removed once the call is settled.\nPrints on stdout, for a helper's shell call, the call's input with the line \"# team-agent <tool_use_id>\" added to its command and, as a helper starts, the line that names the --prompt file; else nothing.\nExits 0 on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard lead checks: ...\" on stderr and exits 2, but 1 for a SubagentStop, where 2 would keep the helper from stopping.\nCannot decide on input it cannot read, a session.json or lead.json it cannot read, a lead.lock not free within 10 seconds, a git call failing or taking over 10 seconds, a helper's start with no --prompt, and at arguments when the guard itself panics.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run.";
+
+fn fence_role(coordinator: bool, assistant: bool) -> Role {
+    match (coordinator, assistant) {
+        (true, _) => Role::Coordinator,
+        (false, true) => Role::Assistant,
+        (false, false) => Role::Worker,
     }
 }
 
@@ -913,30 +879,6 @@ enum ReportCommand {
         #[arg(value_name = "ID", help = "The report's id")]
         id: String,
         #[arg(long, help = "Print one JSON object")]
-        json: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum UptakeCommand {
-    #[command(
-        about = "Print the share of sessions that called CodeGraph, by role, period and arm, and whether the stop rule holds",
-        after_long_help = "Reads teamd's uptake answer: the ledger's planner, builder and reviewer launches from --since, or the first, to before --until, or now, with --project's alone when given, and each launch's transcript.\nGroups them by role, by period (before or after --split, or all with no split) and by arm (codegraph when the launch listed the codegraph toolkit, else -).\nPrints a header line, one row per group, the stop rule's line over the after period's read sessions, or all of them with no split, and a line saying the query calls exclude codegraph sync, status, init and index; first is the first call's position among the session's calls as median/min/max, and - is a rate or value with nothing to count.\nTakes RFC 3339 times with an offset, in whole seconds, and sends them in UTC; refuses another time, exiting 2.\nWrites nothing but stdout.\nRefuses a split not strictly between --since and --until, exiting 1, and exits 75 when no teamd serves the team home."
-    )]
-    Codegraph {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Count only launches for this project"
-        )]
-        project: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches from this time on")]
-        since: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches before this time; now when not given")]
-        until: Option<String>,
-        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Split the launches into before and after this time")]
-        split: Option<String>,
-        #[arg(long, help = "Print one JSON object, the API's uptake answer")]
         json: bool,
     },
 }
@@ -1166,52 +1108,6 @@ fn run(
             let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
             write_out(out, &text)
         }
-        Group::Uptake(UptakeCommand::Codegraph {
-            project,
-            since,
-            until,
-            split,
-            json,
-        }) => {
-            let query = UptakeQuery {
-                tool: UptakeTool::Codegraph,
-                project,
-                since,
-                until,
-                split,
-            };
-            let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
-            write_out(out, &text)
-        }
-        Group::CodegraphMcp {
-            worktree,
-            program,
-            call_seconds,
-            sync_seconds,
-            explore_seconds,
-        } => {
-            let settings = codegraph_mcp::Settings::checked(
-                worktree,
-                program,
-                std::time::Duration::from_secs(call_seconds),
-                std::time::Duration::from_secs(sync_seconds),
-                std::time::Duration::from_secs(explore_seconds),
-            )?;
-            let platform = shared_platform(os)?;
-            let own_stdout_for_the_worker_thread = io::stdout()
-                .as_fd()
-                .try_clone_to_owned()
-                .map(std::fs::File::from)
-                .map_err(|error| output_failed(&error))?;
-            codegraph_mcp::serve(
-                platform.as_ref(),
-                &settings,
-                &mut io::BufReader::new(stdin),
-                own_stdout_for_the_worker_thread,
-            )
-            .map(|()| 0)
-            .map_err(ClientError::from)
-        }
         Group::Mcp {
             task,
             session,
@@ -1315,6 +1211,15 @@ fn run(
             let platform = platform(os)?;
             let text = word::log(platform.as_ref(), &line, out.stderr)?;
             write_out(out, &text)
+        }
+        Group::Word(WordCommand::Approves { task, item }) => {
+            match word::approves(stdin, &TaskId::new(task)?, item) {
+                Ok(()) => Ok(0),
+                Err(why) => {
+                    let _ignored = writeln!(out.stderr, "team word approves: {why}");
+                    Ok(1)
+                }
+            }
         }
         Group::Post {
             task,
@@ -1487,8 +1392,8 @@ fn run(
         }
         Group::Findings(command) => {
             let platform = platform(os)?;
-            let text = findings::run(platform.as_ref(), command)?;
-            write_out(out, &text)
+            let (text, code) = findings::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Consult(command) => {
             let platform = platform(os)?;
@@ -1510,16 +1415,24 @@ fn run(
             let (text, code) = preference::run(platform.as_ref(), command, out.stderr)?;
             write_out(out, &text).map(|written| written.max(code))
         }
-        Group::Guard(guard) => Ok(guard::fence(
-            guard.role(),
+        Group::Guard(GuardCommand::Fence {
+            coordinator,
+            assistant,
+        }) => Ok(guard::fence(
+            fence_role(coordinator, assistant),
             platform(os),
             &env.guard,
             stdin,
             out.stderr,
         )),
-        Group::Hook(HookCommand::CodegraphReminder) => {
-            Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
-        }
+        Group::Guard(GuardCommand::Lead { dir, prompt }) => Ok(guard::lead::lead(
+            &guard::lead::Options::new(dir, prompt),
+            platform(os),
+            &env.guard,
+            stdin,
+            out.stdout,
+            out.stderr,
+        )),
         Group::Hook(HookCommand::ConsultRecord) => Ok(hook::consult_record(
             &env.hook,
             || platform(os),
@@ -1591,7 +1504,7 @@ fn answer_line(
     }
     let guarded = guard::named(arguments);
     let informing = hook::named(arguments);
-    let parsed = if guarded || informing {
+    let parsed = if guarded.is_some() || informing {
         parse(arguments, &mut Vec::new())
     } else {
         parse(arguments, out.stderr)
@@ -1599,8 +1512,11 @@ fn answer_line(
     let command = match parsed {
         Ok(command) => command,
         Err(_) if informing => return 0,
-        Err(_) if guarded => return guard::refuse_arguments(&env.guard, out.stderr),
-        Err(code) => return code,
+        Err(code) => {
+            return guarded.map_or(code, |guard| {
+                guard::refuse_arguments(guard, &env.guard, out.stderr)
+            });
+        }
     };
     run(command, os, env, stdin, out).unwrap_or_else(|error| {
         let _ignored = writeln!(out.stderr, "{error}");
@@ -1615,11 +1531,11 @@ fn invoke(
     stdin: &mut dyn Read,
     out: &mut Out<'_>,
 ) -> u8 {
-    if !guard::named(arguments) {
+    let Some(guard) = guard::named(arguments) else {
         return answer_line(arguments, os, env, stdin, out);
-    }
+    };
     let stdout = &mut *out.stdout;
-    guard::held(&env.guard, out.stderr, |stderr| {
+    guard::held(guard, &env.guard, stdin, out.stderr, |stdin, stderr| {
         answer_line(arguments, os, env, stdin, &mut Out { stdout, stderr })
     })
 }
@@ -1718,14 +1634,11 @@ mod tests {
                 &["team", "sessions"],
                 &["team", "report"],
                 &["team", "report", "show"],
-                &["team", "uptake"],
-                &["team", "uptake", "codegraph"],
                 &["team", "mcp"],
-                &["team", "codegraph-mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "guard", "lead"],
                 &["team", "hook"],
-                &["team", "hook", "codegraph-reminder"],
                 &["team", "hook", "consult-record"],
                 &["team", "render-config"],
                 &["team", "render-config", "mcp"],
@@ -1734,6 +1647,7 @@ mod tests {
                 &["team", "word"],
                 &["team", "word", "read"],
                 &["team", "word", "log"],
+                &["team", "word", "approves"],
                 &["team", "post"],
                 &["team", "conversation"],
                 &["team", "conversation", "open"],
@@ -1771,6 +1685,7 @@ mod tests {
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
                 &["team", "findings", "numbers"],
+                &["team", "findings", "look"],
                 &["team", "consult"],
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
@@ -1882,16 +1797,6 @@ mod tests {
             &["team", "fetch", "--install", "--stats"],
             &["team", "fetch", "--install", "--json"],
             &["team", "report", "show", "T1"],
-            &["team", "uptake"],
-            &["team", "uptake", "serena"],
-            &["team", "uptake", "codegraph", "--since", "yesterday"],
-            &[
-                "team",
-                "uptake",
-                "codegraph",
-                "--split",
-                "2026-12-01T00:00:00.5Z",
-            ],
             &["team", "mcp", "--task", "T1"],
             &[
                 "team",
@@ -1941,8 +1846,10 @@ mod tests {
             &["team", "guard"],
             &["team", "guard", "fence", "--coordinator", "--assistant"],
             &["team", "guard", "fence", "--worker"],
+            &["team", "guard", "lead"],
+            &["team", "guard", "lead", "--dir"],
             &["team", "hook"],
-            &["team", "hook", "codegraph-reminder", "--json"],
+            &["team", "hook", "consult-record", "--json"],
             &["team", "render-config"],
             &["team", "render-config", "settings"],
             &["team", "render-config", "mcp", "--role", "builder"],
@@ -1951,71 +1858,6 @@ mod tests {
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
             assert_eq!(code, 2, "{line:?}");
             assert!(!stderr.is_empty(), "{line:?}");
-        }
-    }
-
-    #[test]
-    fn codegraph_mcp_takes_its_seconds_whole_from_1_with_110_40_60_when_not_given() {
-        let base = [
-            "team",
-            "codegraph-mcp",
-            "--worktree",
-            "/w",
-            "--program",
-            "/p",
-        ];
-        let command = parse(&words(&base), &mut Vec::new()).expect("parses");
-        assert!(
-            matches!(
-                command.group,
-                Group::CodegraphMcp {
-                    call_seconds: 110,
-                    sync_seconds: 40,
-                    explore_seconds: 60,
-                    ..
-                }
-            ),
-            "{command:?}"
-        );
-        let mut line = base.to_vec();
-        line.extend([
-            "--call-seconds",
-            "7",
-            "--sync-seconds",
-            "3",
-            "--explore-seconds",
-            "9",
-        ]);
-        let command = parse(&words(&line), &mut Vec::new()).expect("parses");
-        assert!(
-            matches!(
-                command.group,
-                Group::CodegraphMcp {
-                    call_seconds: 7,
-                    sync_seconds: 3,
-                    explore_seconds: 9,
-                    ..
-                }
-            ),
-            "{command:?}"
-        );
-        for option in ["--call-seconds", "--sync-seconds", "--explore-seconds"] {
-            for bad in ["0", "-1", "1.5", "soon"] {
-                let mut line = base.to_vec();
-                line.extend([option, bad]);
-                let mut stderr = Vec::new();
-                let code = parse(&words(&line), &mut stderr).expect_err("refused");
-                assert_eq!(code, 2, "{option} {bad}");
-            }
-        }
-        for level in ["--help", "--help=full"] {
-            let line = ["team", "codegraph-mcp", level].map(str::to_owned);
-            let (code, stdout, _) = helped(&line);
-            assert_eq!(code, Some(0));
-            assert!(
-                stdout.contains("--explore-seconds <SECONDS>"),
-                "{level}: {stdout}"
-            );
         }
     }
 
@@ -2122,6 +1964,37 @@ mod tests {
             std::fs::read_to_string(report).expect("the report"),
             "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
         );
+    }
+
+    struct BrokenAfter(&'static [u8]);
+
+    impl Read for BrokenAfter {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            assert!(!self.0.is_empty(), "stdin broke");
+            self.0.read(buffer)
+        }
+    }
+
+    #[test]
+    fn a_panic_in_the_leads_guard_lets_a_helper_stop() {
+        let line = ["team", "guard", "lead", "--dir", "/nonexistent"];
+        for (event, expected) in [
+            (
+                &br#"{"hook_event_name":"SubagentStop","agent_id":"a1"}"#[..],
+                1,
+            ),
+            (
+                &br#"{"hook_event_name":"SubagentStart","agent_id":"a1"}"#[..],
+                2,
+            ),
+        ] {
+            let (code, said) = invoked(&line, guard::Settings::default(), &mut BrokenAfter(event));
+            assert!(
+                said.starts_with("Blocked: team guard lead stopped on a bug (stdin broke); "),
+                "{said}"
+            );
+            assert_eq!(code, expected, "{said}");
+        }
     }
 
     #[test]
@@ -2446,6 +2319,10 @@ mod tests {
             "team findings triage T680/2026-12-10T09:30:00Z/3",
             "team findings triage T680/2026-12-10T09:30:00Z/3 patch",
             "team findings triage T680/2026-12-10T09:30:00Z/3 drop a-slug",
+            "team findings look proj --apply dir",
+            "team findings look proj --task T1",
+            "team findings look proj --apply dir --check dir --task T1",
+            "team findings look proj --apply dir --list --task T1",
             "team consult list --task 7",
             "team consult list --json --mine yes",
             "team consult show",
@@ -2502,7 +2379,7 @@ mod tests {
             ("windows", &["team", "sessions"]),
             ("freebsd", &["team", "sessions", "--json"]),
             ("windows", &["team", "report", "show", "T1", "r1"]),
-            ("freebsd", &["team", "uptake", "codegraph", "--json"]),
+            ("freebsd", &["team", "report", "show", "T1", "r1", "--json"]),
             ("windows", &["team", "fetch", "https://example.com/"]),
             ("freebsd", &["team", "fetch", "--capabilities"]),
             (

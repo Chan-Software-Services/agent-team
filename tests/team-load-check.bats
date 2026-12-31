@@ -2947,22 +2947,6 @@ error line>"
   left_nothing
 }
 
-@test "--codegraph is refused as an unknown argument is, before the doctor runs" {
-  printf '%s\n' '#!/usr/bin/env bash' 'touch "$BATS_TEST_TMPDIR/doctor-ran"' 'exit 1' >"$TEAM_DOCTOR"
-  local form unknown
-  for form in '' --context; do
-    # shellcheck disable=SC2086 # no form is no argument
-    run_bin -2 team-load-check $form --made-up
-    unknown=$output
-    # shellcheck disable=SC2086 # no form is no argument
-    run_bin -2 team-load-check $form --codegraph
-    assert_equal "$output" "$unknown"
-    assert_contains "$output" "usage: team-load-check [--toolkit <name>]..."
-  done
-  [[ ! -e $BATS_TEST_TMPDIR/doctor-ran ]]
-  assert_equal "$(stub_calls claude)" ""
-}
-
 @test "the planner's refused write reads as blocked when the request's copy of its result follows it" {
   as_one_message "$STUB_FIXTURES/planner.jsonl"
   inventory --- tdd

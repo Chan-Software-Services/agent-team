@@ -17,7 +17,7 @@ All of these hold; for way 5 they are asked of the command as it runs again:
   A refusal whose words name data, a secret, a credential, production, the network, oversight, scope, deletion or harm is never covered, since auto mode judged the act and not its shape.
 - It is the first refusal of that act: never a redo of a redo.
 - Every part of the call was one of the acts the ways below cover: a change to files, a read or search of files, a `git add` or `git commit` on the task's branch, a run of the project's own tests or build, or, for way 5 alone, what else it covers.
-- Every file it wrote is in your write set: for a builder the task's worktree, never its `.git`, and its task directory; for a planner or a reviewer what `~/agent-team/sops/confinement.md` names, the file tools holding to the worktree's `.scratch` and, for a planner, the task directories of its task's other worktrees.
+- Every file it wrote is in your write set: for a builder the task's worktree, never its `.git`, and its task directory, or, for a lead (a builder with the toolkit `lead`), the task directory alone; for a planner or a reviewer what `~/agent-team/sops/confinement.md` names, the file tools holding to the worktree's `.scratch` and, for a planner, the task directories of its task's other worktrees.
 - It read or wrote no guarded path:
   - nothing under `~/.claude/` or `~/.config/`;
   - no path a Read, Edit or Bash deny rule of yours names (a path a Bash rule names is guarded for what writing or reading it does, whatever tool does it);

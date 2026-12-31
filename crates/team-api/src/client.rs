@@ -27,7 +27,8 @@ use crate::wire::{
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
-    ErrorEnvelope, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    ErrorEnvelope, FindingsApplyAnswer, FindingsApplyRequest, FindingsListAnswer,
+    FindingsLookAnswer, FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
     LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
@@ -41,9 +42,8 @@ use crate::wire::{
     PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest, QueueAnswer,
     QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery,
-    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home,
-    socket_path,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UnreadJob, UptimeRunAnswer,
+    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,10 +248,6 @@ impl Client {
         )
     }
 
-    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, ClientError> {
-        self.call(&Target::Of(Verb::Uptake), Some(body(query, &self.socket)?))
-    }
-
     pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {
         self.call_within(
             &Target::Of(Verb::Report),
@@ -403,6 +399,23 @@ impl Client {
         query: &FindingsNumbersQuery,
     ) -> Result<FindingsNumbersAnswer, ClientError> {
         self.call_at(&Target::Of(Verb::FindingsNumbers), &query.to_query(), None)
+    }
+
+    pub fn findings_look(
+        &self,
+        query: &FindingsLookQuery,
+    ) -> Result<FindingsLookAnswer, ClientError> {
+        self.call_at(&Target::Of(Verb::FindingsLook), &query.to_query(), None)
+    }
+
+    pub fn findings_apply(
+        &self,
+        request: &FindingsApplyRequest,
+    ) -> Result<FindingsApplyAnswer, ClientError> {
+        self.call(
+            &Target::Of(Verb::FindingsApply),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn consult_record(

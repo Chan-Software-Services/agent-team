@@ -13,7 +13,6 @@ pub mod socket;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use team_model::error::Error;
@@ -76,14 +75,6 @@ pub trait Platform {
     fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
     fn reap(&self, child: Child) -> Result<ExitStatus, Error>;
     fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
-        self.finish_or_stop(child, limit, &AtomicBool::new(false))
-    }
-    fn finish_or_stop(
-        &self,
-        child: Child,
-        limit: Option<Duration>,
-        stop: &AtomicBool,
-    ) -> Result<Finished, Error> {
-        process::finish_or_stop(self, child, limit, stop)
+        process::finish(self, child, limit)
     }
 }

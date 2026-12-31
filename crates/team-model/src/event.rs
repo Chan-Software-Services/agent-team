@@ -9,11 +9,14 @@ use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
 use crate::lifecycle::TABLE;
 use crate::role::Role;
+use crate::setting::MachineSetting;
 
 mod line;
+mod reported;
 mod required;
 
 pub use line::{NewEvent, compact};
+pub use reported::{GatePairs, ReportEvent, ReportStamp, Reported};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -409,6 +412,18 @@ one_of! {
         Default = "default",
         Carried = "carried",
     },
+    BuilderSetup {
+        Sonnet = "sonnet",
+        Opus = "opus",
+        Lead = "lead",
+    },
+    TrialAct {
+        Started = "started",
+        Dropped = "dropped",
+        Extended = "extended",
+        Ended = "ended",
+        Cause = "cause",
+    },
     TrialUnmarkedChecks {
         Passed = "passed",
         Pending = "pending",
@@ -506,6 +521,25 @@ one_of! {
         Asking = "asking",
         ToolsAndCost = "tools-and-cost",
         Safety = "safety",
+    },
+    SettingState {
+        Good = "good",
+        Broken = "broken",
+        Repaired = "repaired",
+    },
+    SettingSettled {
+        First = "first",
+        Answer = "answer",
+        Back = "back",
+    },
+    SettingWhy {
+        NoGood = "no-good",
+        Refused = "refused",
+        Twice = "twice",
+        Failed = "failed",
+        CopyLost = "copy-lost",
+        Unread = "unread",
+        Still = "still",
     },
     HeldCause {
         DanielHold = "daniel-hold",
@@ -638,6 +672,8 @@ events! {
         worktree: String = "worktree",
         story: Option<String> = "story",
         builder_model: Option<String> = "builder_model",
+        builder_setup: Option<BuilderSetup> = "builder_setup",
+        caused_by: Option<String> = "caused_by",
         message: Option<DoorRef> = "message",
         channel: Option<DoorRef> = "channel",
         note: Option<String> = "note",
@@ -683,6 +719,8 @@ events! {
         ticket: Option<String> = "ticket",
         autocompact: Option<String> = "autocompact",
         autocompact_arm: Option<String> = "autocompact_arm",
+        rescue: Option<bool> = "rescue",
+        tickets: Option<Number> = "tickets",
         note: Option<String> = "note",
     },
     WorktreeReturned = "worktree-returned" {
@@ -743,6 +781,14 @@ events! {
         url: String = "url",
         head: String = "head",
         trial: String = "trial",
+        note: Option<String> = "note",
+    },
+    Trial = "trial" {
+        act: TrialAct = "act",
+        message: Option<DoorRef> = "message",
+        setup: Option<BuilderSetup> = "setup",
+        bug: Option<String> = "bug",
+        cause: Option<String> = "cause",
         note: Option<String> = "note",
     },
     HistoryRewritten = "history-rewritten" {
@@ -912,6 +958,7 @@ events! {
     Pr = "pr" {
         url: String = "url",
         head: String = "head",
+        on_pass: Option<bool> = "on_pass",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",
@@ -1316,6 +1363,7 @@ events! {
         finding: FindingId = "finding",
         fate: FindingFate = "fate",
         proposal: Option<ProposalId> = "proposal",
+        pattern: Option<String> = "pattern",
         note: Option<String> = "note",
     },
     FindingExpired = "finding-expired" {
@@ -1362,6 +1410,17 @@ events! {
         replaces: Option<String> = "replaces",
         retires: Option<String> = "retires",
         message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    Setting = "setting" {
+        name: MachineSetting = "name",
+        machine: String = "machine",
+        state: SettingState = "state",
+        sha: String = "sha",
+        was: Option<String> = "was",
+        settled: Option<SettingSettled> = "settled",
+        problem: Option<String> = "problem",
+        why: Option<SettingWhy> = "why",
         note: Option<String> = "note",
     },
 }

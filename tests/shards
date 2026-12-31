@@ -30,14 +30,15 @@
 #                                         shard still over at 8 is named there too, as a warning
 #                                         annotation under GitHub Actions, and the plan passes.
 #                                         With --files <file>, a list of bats files, one
-#                                         tests/<name>.bats a line (what tests/run bats
-#                                         --clock-ahead <days> --touched <base> --list prints,
-#                                         CI's future-clock job's own), the plan counts only
-#                                         those files toward each shard's end, of the shards
-#                                         that tests/shards <n> splits the whole suite into,
-#                                         which is what the job's shards run, and the fewest are
-#                                         from 1: a list of light files, or none, plans 1 shard,
-#                                         and a name that is no file of tests/ counts for nothing
+#                                         tests/<name>.bats a line (what tests/run bats --changed
+#                                         <base> --list prints for CI's test-shards, and
+#                                         --clock-ahead <days> --touched <base> --list for its
+#                                         future-clock job), the plan counts only those files toward
+#                                         each shard's end, of the shards that tests/shards <n>
+#                                         splits the whole suite into, which is what the job's
+#                                         shards run, and the fewest are from 1: a list of light
+#                                         files, or none, plans 1 shard, and a name that is no file
+#                                         of tests/ counts for nothing
 #        tests/shards update [--to <file>] [<run id>]
 #                                         rewrite tests/timings.tsv, or write <file>, from the
 #                                         per-file seconds that a CI run's shard jobs printed

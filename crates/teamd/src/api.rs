@@ -32,6 +32,7 @@ use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
 use team_core::sessions::{self, Listed, NamedView, Need, Poll, View};
+use team_core::settings::Settings;
 use team_core::words::Words;
 use team_core::writer::{self, Answer, Batch, Batched, Mark, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
@@ -57,7 +58,6 @@ use crate::post_sender;
 use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
-use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
@@ -91,6 +91,7 @@ pub enum Job {
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
     },
     Todos(oneshot::Sender<Result<Todos, Error>>),
+    Settings(oneshot::Sender<Result<Settings, Error>>),
     Inbox(
         inbox::Planning,
         oneshot::Sender<Result<inbox::Planned, Error>>,
@@ -469,9 +470,6 @@ async fn answer(
         }
         Target::Of(Verb::Sessions) => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
-        Target::Of(Verb::Uptake) => {
-            json(&uptake::answer(shared, read(request.into_body()).await?).await?)
-        }
         Target::Of(Verb::Report) => {
             let report = read(request.into_body()).await?;
             json(&reports::take(shared, caller.pid, report).await?)
@@ -610,6 +608,19 @@ async fn answer(
             json(&detached(shared, |shared| findings::triage(shared, request)).await?)
         }
         Target::Of(Verb::FindingsList) => json(&detached(shared, findings::list).await?),
+        Target::Of(Verb::FindingsLook) => {
+            let query =
+                team_api::wire::FindingsLookQuery::parse(request.uri().query()).map_err(|why| {
+                    Error::from(team_model::error::ItemReason::FindingsRefused(
+                        why.to_string(),
+                    ))
+                })?;
+            json(&detached(shared, |shared| findings::look(shared, query)).await?)
+        }
+        Target::Of(Verb::FindingsApply) => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::apply(shared, request)).await?)
+        }
         Target::Of(Verb::FindingsNumbers) => {
             let query = team_api::wire::FindingsNumbersQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;

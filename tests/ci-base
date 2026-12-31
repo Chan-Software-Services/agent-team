@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Print the base of a CI run, the commit the run reads its changes from, as a full sha. Nothing
+# printed means that the run has no base and everything runs: a job that gets nothing checks
+# everything, and nothing narrower is ever a fallback.
+#
+# Usage: tests/ci-base
+#
+# It reads the event from GITHUB_EVENT_NAME, the branch a pull request goes to from
+# GITHUB_BASE_REF, WHOLE, and the checkout it is in:
+#   pull_request to dev   the first parent of HEAD, the merge commit GitHub makes of dev and the
+#                         branch
+#   workflow_dispatch     the merge base of origin/dev and HEAD; nothing when WHOLE is `true`, or
+#                         when that is HEAD itself, as on dev, since a run that compares a commit
+#                         with itself would check nothing and pass
+#   anything else         nothing: the merge queue's trial commit, a pull request to another
+#                         branch and an event it does not know among them
+# WHOLE counts for a run by hand alone.
+#
+# A base needs the whole history (actions/checkout's fetch-depth: 0), so a shallow checkout is
+# refused where one is read. It writes nothing and needs no team home.
+#
+# Exit 0 a base or nothing printed; 1 git could not read the base (a shallow checkout, a HEAD that
+# is no merge of two parents, no origin/dev, no merge base), the reason on stderr and no base
+# printed, so the job fails; 2 a malformed command line.
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+  exit 0
+fi
+(($# == 0)) || { echo "usage: tests/ci-base" >&2; exit 2; }
+
+fail() {
+  echo "ci-base: $*" >&2
+  exit 1
+}
+
+case ${GITHUB_EVENT_NAME:-} in
+  pull_request) [[ ${GITHUB_BASE_REF:-} == dev ]] || exit 0 ;;
+  workflow_dispatch) [[ ${WHOLE:-} != true ]] || exit 0 ;;
+  *) exit 0 ;;
+esac
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# git answers from what a shallow checkout holds, which may be no answer or a wrong one.
+shallow=$(git rev-parse --is-shallow-repository) || fail "git could not read the checkout"
+[[ $shallow == false ]] ||
+  fail "the checkout is shallow, so its history gives no base: check out with fetch-depth: 0"
+line=$(git rev-list --parents --max-count=1 HEAD --) || fail "git could not read HEAD"
+read -ra commits <<<"$line"
+head=${commits[0]} parents=("${commits[@]:1}")
+
+if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+  ((${#parents[@]} == 2)) ||
+    fail "HEAD, $head, is no pull request's merge commit: it has ${#parents[@]} parents, not 2"
+  base=${parents[0]}
+else
+  # git says nothing when two commits share no history, and exits 1; any other failure it explains.
+  rc=0
+  base=$(git merge-base refs/remotes/origin/dev HEAD) || rc=$?
+  ((rc != 1)) || fail "origin/dev and HEAD, $head, have no merge base"
+  ((rc == 0)) || fail "git could not read the merge base of origin/dev and HEAD, $head"
+  [[ $base != "$head" ]] || exit 0
+fi
+echo "$base"

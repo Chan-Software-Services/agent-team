@@ -2,13 +2,14 @@
 #![cfg(target_os = "macos")]
 
 mod answers;
+mod home;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use home::Home;
 use serde_json::Value;
 
 const LAUNCHCTL: &str = r#"#!/bin/sh
@@ -39,68 +40,42 @@ echo "$*" >> "$(dirname "$0")/ps-calls"
 printf 'Thu Dec  4 10:22:33 2026\n'
 "#;
 
-struct Root(PathBuf);
-
-impl Drop for Root {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.0);
-    }
+fn launchd_home() -> Home {
+    let home = Home::new();
+    home.stub("launchctl", LAUNCHCTL);
+    home.stub("ps", PS);
+    fs::create_dir_all(home.agents()).expect("the agents directory");
+    home
 }
 
-impl Root {
-    fn new() -> Root {
-        Root::loaded("loaded")
-    }
+fn loaded_home() -> Home {
+    let home = launchd_home();
+    fs::write(home.agents().join("agent-team-teamd.plist"), "<plist/>\n").expect("the plist");
+    fs::write(home.bin().join("loaded-agent-team-teamd"), "").expect("the job is loaded");
+    home
+}
 
-    fn loaded(name: &str) -> Root {
-        let root = Root::empty(name);
-        fs::write(
-            root.0.join("Library/LaunchAgents/agent-team-teamd.plist"),
-            "<plist/>\n",
-        )
-        .expect("the plist");
-        fs::write(root.0.join("stubs/loaded-agent-team-teamd"), "").expect("the job is loaded");
-        root
-    }
-
-    fn empty(name: &str) -> Root {
-        let path = Path::new("/tmp").join(format!("teamd-launchd-{name}-{}", std::process::id()));
-        let _ignored = fs::remove_dir_all(&path);
-        fs::create_dir_all(path.join("records")).expect("the team home");
-        fs::create_dir_all(path.join("stubs")).expect("the stubs");
-        fs::create_dir_all(path.join("Library/LaunchAgents")).expect("the agents directory");
-        for (name, body) in [("launchctl", LAUNCHCTL), ("ps", PS)] {
-            let stub = path.join("stubs").join(name);
-            fs::write(&stub, body).expect("the stub is written");
-            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
-        }
-        Root(path)
+impl Home {
+    fn agents(&self) -> PathBuf {
+        self.root().join("home/Library/LaunchAgents")
     }
 
     fn teamd(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_teamd"))
-            .args(arguments)
-            .env_clear()
-            .env("HOME", &self.0)
-            .env("TEAM_HOME", self.0.join("records"))
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", self.0.join("stubs").display()),
-            )
+        self.program()
+            .command(arguments)
             .output()
             .expect("teamd runs")
     }
 
     fn calls(&self, program: &str) -> String {
-        fs::read_to_string(self.0.join("stubs").join(format!("{program}-calls")))
-            .unwrap_or_default()
+        fs::read_to_string(self.bin().join(format!("{program}-calls"))).unwrap_or_default()
     }
 }
 
 #[test]
 fn teamd_reaches_launchctl_and_ps_on_its_path() {
-    let root = Root::new();
-    let status = root.teamd(&["service", "status", "--json"]);
+    let home = loaded_home();
+    let status = home.teamd(&["service", "status", "--json"]);
     assert!(status.status.success(), "{status:?}");
     let report: Value = serde_json::from_slice(&status.stdout).expect("a JSON report");
     assert_eq!(report["active"], Value::Bool(true), "{report}");
@@ -110,8 +85,8 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
         Value::from("2026-12-04T10:22:33Z"),
         "{report}"
     );
-    assert_eq!(root.calls("ps"), "-o lstart= -p 4242\n");
-    let stop = root.teamd(&["service", "stop"]);
+    assert_eq!(home.calls("ps"), "-o lstart= -p 4242\n");
+    let stop = home.teamd(&["service", "stop"]);
     assert!(stop.status.success(), "{stop:?}");
     let uid = String::from_utf8(
         Command::new("id")
@@ -122,29 +97,29 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
     )
     .expect("a uid");
     assert!(
-        root.calls("launchctl")
+        home.calls("launchctl")
             .lines()
             .any(|line| line == format!("bootout gui/{}/agent-team-teamd", uid.trim())),
         "{}",
-        root.calls("launchctl")
+        home.calls("launchctl")
     );
 }
 
 #[test]
 fn a_restart_whose_bootout_outlasts_one_commands_limit_still_ends_in_a_bootstrap() {
-    let root = Root::loaded("hangs");
-    fs::write(root.0.join("stubs/bootout-hangs"), "").expect("a bootout that hangs");
+    let home = loaded_home();
+    fs::write(home.bin().join("bootout-hangs"), "").expect("a bootout that hangs");
     let began = Instant::now();
     let restart = answers::while_answering(
-        &root.0.join(".local/state/agent-team/run"),
-        &root.0.join("records"),
+        &home.program().runtime(),
+        &home.records(),
         Duration::ZERO,
-        || answers::hello(&root.0.join("records"), 4242),
-        || root.teamd(&["service", "restart"]),
+        || answers::hello(&home.records(), 4242),
+        || home.teamd(&["service", "restart"]),
     );
     assert!(restart.status.success(), "{restart:?}");
     assert!(began.elapsed() >= Duration::from_secs(12), "{restart:?}");
-    let calls = root.calls("launchctl");
+    let calls = home.calls("launchctl");
     let verbs: Vec<&str> = calls
         .lines()
         .filter_map(|line| line.split_whitespace().next())
@@ -156,20 +131,25 @@ fn a_restart_whose_bootout_outlasts_one_commands_limit_still_ends_in_a_bootstrap
 #[test]
 fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_and_status_names_both()
  {
-    let root = Root::empty("ensure");
-    let release = root.0.join("target/release");
+    let home = launchd_home();
+    let token_file = home
+        .root()
+        .join("home/.local/state/agent-team/doors/discord.token");
+    fs::remove_dir_all(home.state()).expect("the state the home made");
+    let release = home.code().join("target/release");
     fs::create_dir_all(&release).expect("the checkout's release directory");
     for binary in ["teamd", "door-discord"] {
         fs::write(release.join(binary), "").expect("a built binary");
     }
-    let code = root.0.to_str().expect("a UTF-8 path");
+    let code = home.code();
+    let code = code.to_str().expect("a UTF-8 path");
     let began = Instant::now();
     let ensure = answers::while_answering(
-        &root.0.join(".local/state/agent-team/run"),
-        &root.0.join("records"),
+        &home.program().runtime(),
+        &home.records(),
         LATE,
-        || answers::hello(&root.0.join("records"), 4242),
-        || root.teamd(&["service", "ensure", "--code", code]),
+        || answers::hello(&home.records(), 4242),
+        || home.teamd(&["service", "ensure", "--code", code]),
     );
     assert!(began.elapsed() >= LATE, "{ensure:?}");
     assert!(ensure.status.success(), "{ensure:?}");
@@ -178,15 +158,11 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
         "teamd installed and started as agent-team-teamd\n\
          door-discord installed and started as agent-team-door-discord\n"
     );
-    let token = fs::read_to_string(root.0.join(".local/state/agent-team/doors/discord.token"))
-        .expect("the door's token");
+    let token = fs::read_to_string(&token_file).expect("the door's token");
     assert_eq!(token.trim_end().len(), 64, "{token:?}");
-    let calls = root.calls("launchctl");
+    let calls = home.calls("launchctl");
     for label in ["agent-team-teamd", "agent-team-door-discord"] {
-        let plist = root
-            .0
-            .join("Library/LaunchAgents")
-            .join(format!("{label}.plist"));
+        let plist = home.agents().join(format!("{label}.plist"));
         assert!(plist.is_file(), "{plist:?}");
         assert!(
             calls.lines().any(|line| line.starts_with("bootstrap gui/")
@@ -194,24 +170,21 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
             "{calls}"
         );
     }
-    let door = fs::read_to_string(
-        root.0
-            .join("Library/LaunchAgents/agent-team-door-discord.plist"),
-    )
-    .expect("the door's plist");
+    let door = fs::read_to_string(home.agents().join("agent-team-door-discord.plist"))
+        .expect("the door's plist");
     assert!(
         door.contains("/target/release/door-discord</string>"),
         "{door}"
     );
     assert!(door.contains("<string>serve</string>"), "{door}");
     assert!(!door.contains("ExitTimeOut"), "{door}");
-    let teamd = fs::read_to_string(root.0.join("Library/LaunchAgents/agent-team-teamd.plist"))
-        .expect("teamd's plist");
+    let teamd =
+        fs::read_to_string(home.agents().join("agent-team-teamd.plist")).expect("teamd's plist");
     assert!(
         teamd.contains("\t<key>ExitTimeOut</key>\n\t<integer>330</integer>\n"),
         "{teamd}"
     );
-    let status = root.teamd(&["service", "status", "--json"]);
+    let status = home.teamd(&["service", "status", "--json"]);
     assert!(status.status.success(), "{status:?}");
     let report: Value = serde_json::from_slice(&status.stdout).expect("a JSON report");
     assert_eq!(

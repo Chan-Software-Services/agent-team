@@ -353,85 +353,6 @@ pub struct ReportShowAnswer {
     pub next: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum UptakeTool {
-    Codegraph,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct UptakeQuery {
-    pub tool: UptakeTool,
-    #[serde(default)]
-    pub project: Option<String>,
-    #[serde(default)]
-    pub since: Option<String>,
-    #[serde(default)]
-    pub until: Option<String>,
-    #[serde(default)]
-    pub split: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum UptakePeriod {
-    Before,
-    After,
-    All,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub enum UptakeArm {
-    #[serde(rename = "-")]
-    Without,
-    #[serde(rename = "codegraph")]
-    Codegraph,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct UptakeSpread {
-    pub median: u64,
-    pub min: u64,
-    pub max: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct UptakeGroup {
-    pub role: String,
-    pub period: UptakePeriod,
-    pub arm: UptakeArm,
-    pub sessions: u64,
-    pub read: u64,
-    pub missing: u64,
-    pub using: u64,
-    pub share: Option<String>,
-    pub calls: u64,
-    pub mcp: u64,
-    pub cli: u64,
-    pub calls_per_session: Option<String>,
-    pub calls_per_using: Option<String>,
-    pub first: Option<UptakeSpread>,
-    pub after_search: u64,
-    pub searches_per_session: Option<String>,
-    pub reads_per_session: Option<String>,
-    pub end_context: Option<u64>,
-    pub subagent_calls: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct UptakeStopRule {
-    pub read: u64,
-    pub using: u64,
-    pub share: Option<String>,
-    pub under_a_third: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct UptakeAnswer {
-    pub groups: Vec<UptakeGroup>,
-    pub stop_rule: UptakeStopRule,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionRow {
     pub task: String,
@@ -1170,6 +1091,15 @@ pub struct QueueAudit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueLook {
+    pub project: String,
+    pub looks: Vec<QueueAudit>,
+    pub waiting: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1185,6 +1115,8 @@ pub struct QueueAnswer {
     pub roots: Vec<QueueRoot>,
     #[serde(default)]
     pub audits: Vec<QueueAudit>,
+    #[serde(default)]
+    pub looks: Vec<QueueLook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -1305,6 +1237,8 @@ pub struct FindingsTriageRequest {
     pub fate: FindingsFate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1334,6 +1268,8 @@ pub struct FindingListed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -1342,6 +1278,87 @@ pub struct FindingListed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FindingsListAnswer {
     pub findings: Vec<FindingListed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookQuery {
+    pub project: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub list: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingsLookQueryError {
+    NotAProjectAndList,
+}
+
+impl fmt::Display for FindingsLookQueryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FindingsLookQueryError::NotAProjectAndList => {
+                formatter.write_str("findings look takes a project= and list=true and no more")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FindingsLookQueryError {}
+
+impl FindingsLookQuery {
+    #[must_use]
+    pub fn to_query(&self) -> String {
+        let list = if self.list { "&list=true" } else { "" };
+        format!("?project={}{list}", self.project)
+    }
+
+    pub fn parse(query: Option<&str>) -> Result<FindingsLookQuery, FindingsLookQueryError> {
+        let asked = query.unwrap_or("");
+        let (asked, list) = match asked.strip_suffix("&list=true") {
+            Some(rest) => (rest, true),
+            None => (asked, false),
+        };
+        match asked.split_once('=') {
+            Some(("project", name)) if valid_name(name) => Ok(FindingsLookQuery {
+                project: name.to_owned(),
+                list,
+            }),
+            Some(_) | None => Err(FindingsLookQueryError::NotAProjectAndList),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookAnswer {
+    pub look: QueueLook,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsApplyRequest {
+    pub project: String,
+    pub task: String,
+    pub list: String,
+    pub rows: String,
+    pub causes: String,
+    pub bodies: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "step", rename_all = "kebab-case")]
+pub enum FindingsApplyStep {
+    Propose(QueueProposeRequest),
+    Triage(FindingsTriageRequest),
+    Amend(QueueAmendRequest),
+    Approve(QueueApproveRequest),
+    Drop(QueueDropRequest),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsApplyAnswer {
+    pub steps: Vec<FindingsApplyStep>,
+    pub left: Vec<String>,
+    pub report: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1415,6 +1432,17 @@ pub struct FindingsNumbersAnswer {
     pub notes_left_by_their_reviews: usize,
     pub tasks_merged: usize,
     pub reviews: usize,
+    #[serde(default)]
+    pub looks: Vec<FindingsLookNumbers>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FindingsLookNumbers {
+    pub task: String,
+    pub opened: String,
+    pub causes: usize,
+    pub tasks_opened: usize,
+    pub notes_left: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

@@ -53,6 +53,16 @@ One look a prototype offers, named by a letter, or a letter and a number, that n
 **Pick**:
 The option Daniel chose, kept with the plan as the target of the build.
 
+**Setup**:
+How a build task's builder works in the trial of builder setups: `sonnet`, a Sonnet builder, `opus`, an Opus one, or `lead`, an Opus lead with its helpers.
+Its role is `builder` in all three.
+
+**Draw**:
+The pick that gives a task its setup when it is opened.
+
+**Rescue**:
+The fresh Opus builder that takes a task over after two failed fix rounds.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the post on the task's merge, the close post and the digest unless trivial.
 
@@ -77,6 +87,15 @@ What one session is started with.
 **Session**:
 One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation).
 It has a team session id, and its harness's own id is an attribute.
+
+**Lead**:
+The main session of a `lead` task's builder, which writes no code itself and gives each change to a helper.
+
+**Helper**:
+A Haiku subagent of a lead.
+
+**Hold**:
+A helper's sole claim on a file, from its first write there, by a tool or by its shell, until it and every process its calls left running have ended.
 
 **Report**:
 A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
@@ -165,6 +184,21 @@ The merge stop `team-merge` logs for the team's own project when a revert of an 
 **Grant**:
 Access a session is given for one launch by Daniel's word, apart from any toolkit.
 
+**Machine setting**:
+A file of a machine's own that the team reads and Daniel sets, `capacity.json` or `stack.json`.
+
+**Good copy**:
+The last text of a machine setting that was valid and in force, kept byte for byte, whoever wrote it.
+
+**Repair target**:
+The text a repair writes: the good copy, or the settled text when Daniel did not confirm the good copy's settings.
+
+**Settled text**:
+The last text of a machine setting that Daniel stands behind: the first one seen, or one they answered for.
+
+**Repair**:
+Putting a machine setting or a service of the team's back to a state that held before, without asking, told to Daniel afterwards; it never sets a new value.
+
 **Tier**:
 How freely an action may be taken: free, approve each time, or banned even when approved.
 
@@ -175,7 +209,7 @@ A mark on a session that has read outside text, which narrows what it may do.
 A check run before a tool call or a git operation, which can refuse it.
 
 **Write set**:
-The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold; in a lead's session a shell call has its own, by who makes it.
 
 **Standing way**:
 The same act, refused in one form, taken in a form the guards read structurally, or, after a refusal that gives no reason, once more without what it does not need.
@@ -296,6 +330,17 @@ A memory file, `topic-<name>.md`, that lists the memories of one area, one line 
 
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
+
+**Notes look**:
+The weekly task that reads a project's held review notes, sorts them by cause, drops those not worth fixing within Daniel's limits, and ends in one proposal for each cause.
+It runs for a project that sets `notes_look`.
+
+**Cause**:
+What several notes of a notes look share, which one proposal fixes.
+
+**Pattern**:
+A kind of code problem that notes of several tasks show, named by a slug.
+One seen in the notes of three tasks within 28 days starts a search of the whole code.
 
 **Memory review**:
 The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.

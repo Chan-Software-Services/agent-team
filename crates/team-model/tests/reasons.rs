@@ -10,6 +10,7 @@ use team_model::error::{
 };
 use team_model::ids::{Adapter, BodyHash, DoorKind};
 use team_model::lease::{Anchor, NotHolding};
+use team_model::upcast::CURRENT_VERSION;
 
 fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
     vec![
@@ -185,11 +186,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         (
             Reason::from(LedgerReason::NewerSchema {
                     line: 3,
-                    version: 4,
+                    version: 999,
                 }),
             "newer_schema",
             Class::Unavailable,
-            "line 3 is schema version 4, newer than this team-model's 3: build the current teamd",
+            format!(
+                "line 3 is schema version 999, newer than this team-model's {CURRENT_VERSION}: \
+                 build the current teamd"
+            )
+            .leak(),
         ),
         (
             Reason::from(LedgerReason::UnreadableLine {
@@ -590,6 +595,18 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "service_binary_missing",
             Class::Refused,
             "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /home/you/agent-team",
+        ),
+        (
+            Reason::from(TeamdReason::ServiceRoleRefused("ops".to_owned())),
+            "service_role_refused",
+            Class::Refused,
+            "an ops session starts no service of the team's: that is the coordinator's; send it your message",
+        ),
+        (
+            Reason::from(TeamdReason::ServiceNeedsInstall("door-discord".to_owned())),
+            "service_needs_install",
+            Class::Refused,
+            "door-discord is not installed, and an install is Daniel's to allow",
         ),
         (
             Reason::from(PlatformReason::UnitPathUnwritable(PathBuf::from("opt/teamd"))),
@@ -1047,32 +1064,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "--worktree names work/tree, which is not an absolute path",
         ),
         (
-            Reason::from(HarnessReason::WorktreeNotADirectory(PathBuf::from("/work/tree"))),
-            "worktree_not_a_directory",
-            Class::Refused,
-            "the worktree /work/tree is not a directory",
-        ),
-        (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-01T00:00:00Z".to_owned(),
-                    since: Some("2026-12-02T00:00:00Z".to_owned()),
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
-        ),
-        (
-            Reason::from(ClockReason::SplitOutsideWindow {
-                    split: "2026-12-04T00:00:00Z".to_owned(),
-                    since: None,
-                    until: "2026-12-03T00:00:00Z".to_owned(),
-                }),
-            "split_outside_window",
-            Class::Refused,
-            "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
-        ),
-        (
             Reason::from(IdReason::InvalidProposalId("x".to_owned())),
             "invalid_proposal_id",
             Class::Refused,
@@ -1437,12 +1428,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             Reason::from(WordReason::WordOutOfPlace {
                     message: "2".to_owned(),
                     place: "conversation 9 (another channel)".to_owned(),
-                    kind: "a merge word".to_owned(),
+                    kind: "a plan approval".to_owned(),
                     places: "#coordinator".to_owned(),
                 }),
             "word_out_of_place",
             Class::Refused,
-            "message 2 is in conversation 9 (another channel), and a merge word counts only in #coordinator",
+            "message 2 is in conversation 9 (another channel), and a plan approval counts only in #coordinator",
         ),
         (
             Reason::from(WordReason::WordHasNoText("2".to_owned())),
@@ -1594,11 +1585,11 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         ),
         (
             Reason::from(WordReason::WordRefused(
-                    "a merge word counts only in #coordinator, so no --place names another place for it".to_owned(),
+                    "a plan approval counts only in #coordinator, so no --place names another place for it".to_owned(),
                 )),
             "word_refused",
             Class::Refused,
-            "a merge word counts only in #coordinator, so no --place names another place for it",
+            "a plan approval counts only in #coordinator, so no --place names another place for it",
         ),
         (
             Reason::from(DoorReason::DoorFailed {

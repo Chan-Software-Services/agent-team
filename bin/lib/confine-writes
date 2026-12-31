@@ -9,7 +9,7 @@
 # guarded path changed.
 #
 # One row per line: <roles> <kind> <path>, or <roles> env <NAME> <value>.
-#   <roles>  a comma-joined list of topic, planner and reviewer.
+#   <roles>  a comma-joined list of topic, planner, reviewer and lead.
 #   <kind>   dir (every write right beneath it), file (a regular file or device, written and
 #            truncated, its directory gaining nothing) or tree (/proc alone, written beneath it).
 #   <path>   absolute, ~/ for the session file's home, or holding a placeholder; no blank.
@@ -28,32 +28,34 @@
 #   @UI@           the team home's tasks/<task>/ui (--ui), made mode 700 when missing
 #   @AXI@          ~/.chrome-devtools-axi/sessions/<session name> (--axi-session), made mode 700
 #                  when missing
-# A path still missing once those and the team state's rows below are made is left out of the
-# session's write set, which confine-session says on stderr.
+# A path still missing once those, the team state's rows and the lead's caches below are made is
+# left out of the session's write set, which confine-session says on stderr.
 # A topic session has no worktree, git or stack row: a read-only conversation writes its task
 # directory, its tmps, the task's ui/, chrome-devtools-axi's state, /dev/null and /proc alone.
+# The lead has no worktree or git row: a call with no mark writes no tracked file, and a helper's
+# call gets its files from a call file (confine.py's "Calls").
 
 # The task directory, as the scratch hook's .scratch/.
-topic,planner,reviewer dir @SCRATCH@
+topic,planner,reviewer,lead dir @SCRATCH@
 # TMPDIR, Claude Code's CLAUDE_CODE_TMPDIR (each call's cwd file) and the ledger relay's spool.
-topic,planner,reviewer dir @SESSION_TMP@
+topic,planner,reviewer,lead dir @SESSION_TMP@
 # A topic's settings put these tools' caches on disk, outside its write set, so its shell's stay
 # in its session tmp.
 topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
 topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
 topic env PUPPETEER_TMP_DIR @SESSION_TMP@
 # The job's own tmp.
-topic,planner,reviewer dir @JOB_TMP@
+topic,planner,reviewer,lead dir @JOB_TMP@
 # Every 2>/dev/null.
-topic,planner,reviewer file /dev/null
+topic,planner,reviewer,lead file /dev/null
 # A new namespace's maps (Chrome's sandbox, unshare), procfs alone.
-topic,planner,reviewer tree /proc
+topic,planner,reviewer,lead tree /proc
 # chrome-devtools-axi's own session state.
-topic,planner,reviewer dir @AXI@
+topic,planner,reviewer,lead dir @AXI@
 # A two-repository task's other task directories.
 planner dir @TASK_DIRS@
 # Daniel's images and team-ui --capture for the task, never committed (tasks/*/ui/ is ignored).
-planner,topic dir @UI@
+planner,topic,lead dir @UI@
 # The app, its tests and its checks write in the worktree.
 planner,reviewer dir @WORKTREE@
 # team-stack's records and lock, the team-capacity admission and cost samples it runs, and
@@ -82,16 +84,34 @@ planner,reviewer env PUPPETEER_TMP_DIR @SESSION_CACHE@
 # Empty, so neither tests/run rust (which sets sccache only when it is unset) nor cargo hands a
 # compile to the machine's sccache server, which runs outside the domain and would write the shared
 # ~/.cache/sccache for the session.
-planner,reviewer env RUSTC_WRAPPER
+planner,reviewer,lead env RUSTC_WRAPPER
 # A by-hand sccache call that starts a server (a compile through it, or --start-server) runs it on
 # this socket, in its own confinement and cache, never on the machine's TCP port, where a builder's
 # compile would reach it and have a confined session's server serve and cache it.
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
-# A by-hand codegraph call writes no telemetry or cache under ~/.codegraph/.
-planner,reviewer env CODEGRAPH_TELEMETRY 0
+# A tool that honours it sends no usage data off the machine.
 planner,reviewer env DO_NOT_TRACK 1
 # The installed browsers are still read from the real cache, and the toolchain from the real
 # ~/.rustup once CARGO_HOME has moved. On macOS, once its Seatbelt switch is on, confine.py
 # gives Playwright's own cache there, ~/Library/Caches/ms-playwright, in this value's place.
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup
+# The lead builds, so of the variables above it has the empty RUSTC_WRAPPER alone: its compiles skip
+# sccache, and cargo, npm, pnpm and the other tools that keep their caches under ~/.cache use the
+# shared ones, as an unconfined builder does, each made mode 700 when missing. ~/.cache holds the
+# other sessions' tool folders too (~/.cache/agent-team/sessions/<name>/tools), so a lead's shell can
+# write them, as an unconfined builder's can; a lead's own settings name none (bin/team-worker).
+lead dir ~/.cargo
+lead dir ~/.cache
+lead dir ~/.npm
+lead dir ~/.local/share/pnpm
+# The whole team state, for the stacks, admissions and heavy runs of the lead's checks.
+lead dir ~/.local/state/agent-team
+# git status writes no refreshed index, which would be a write in the git directory.
+lead env GIT_OPTIONAL_LOCKS 0
+# An empty directory, which hides the login that gh keeps in a file, but not one in a system keyring;
+# a call file leaves it out.
+lead env GH_CONFIG_DIR @SESSION_TMP@/gh
+# A word that is no token: gh and its credential helper take it before a login in a file or a keyring.
+# A script that clears it is not held. A call file leaves it out.
+lead env GH_TOKEN not-a-token
