@@ -65,7 +65,7 @@
 <li>A notice tells Daniel of a standing problem, and a hand-off is an item between the assistant and the coordinator. <cite>CONTEXT.md:110-115</cite></li>
 <li>A to-do is an item Daniel keeps for themself on their day list. <cite>CONTEXT.md:117-118</cite></li>
 </ul>
-<p>The lifecycle's inputs are to surface an item, remind of it, answer it, expire it and close it. <cite>crates/team-model/src/item.rs:18-23</cite></p>
+<p>The lifecycle's inputs are to open an item, surface it, remind of it, answer it, expire it and close it. <cite>crates/team-model/src/item.rs:16-22</cite></p>
 </details>
 </section>
 <section id="inbox">
@@ -125,7 +125,7 @@
 <p>Each to-do is opened in the ledger as an item of the kind to-do that Daniel owes. <cite>crates/teamd/src/day.rs:355-362</cite></p>
 <p><code>teamd</code> tells who calls a day verb from the calling process: a process under no named session counts as Daniel at the command line, and the assistant and the coordinator are told by their sessions' names. <cite>crates/teamd/src/day.rs:474-483</cite></p>
 <p><code>team day</code> prints the day list through <code>teamd</code>: the day in Daniel's zone, the day's thread when it is open, each open to-do, what was finished today and each roll-over step still unsettled. <cite>crates/team-cli/src/day.rs:20-25</cite></p>
-<p>Its other forms add a to-do, or finish, keep or drop one by its number, and each can name the message of Daniel's it came from. <cite>crates/team-cli/src/day.rs:26-34</cite></p>
+<p>Among its other forms are ones that add a to-do, finish, keep or drop one by its number, or put one off to a date, and each of these can name the message of Daniel's it came from. <cite>crates/team-cli/src/day.rs:26-34</cite> <cite>crates/team-cli/src/day.rs:37-39</cite></p>
 <p>The assistant changes the list only on Daniel's own message, whose id it passes. <cite>crates/teamd/src/day.rs:152-156</cite></p>
 <p>A read of the list holds the day's lock and rolls the day first, so the list read is today's. <cite>crates/teamd/src/day.rs:74-81</cite></p>
 <p>The day's rule runs at each heartbeat mark on the machine that holds the lease, and first in every day verb: it archives the ended day's thread, posts today's head and opens its thread. <cite>LAYOUT.md:208</cite> The post of a day's head is claimed as an effect under a key that holds the day, so one day's head is not posted twice. <cite>crates/teamd/src/day_roll.rs:206-212</cite></p>

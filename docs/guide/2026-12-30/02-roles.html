@@ -219,7 +219,7 @@
 <p>The <strong>context mark</strong>, the file <code>bin/lib/context-mark</code>, is the context at or past which <code>team-next</code> gives a fix round to a fresh builder instead of the holder. <cite>bin/lib/context-mark:1-2</cite></p>
 <p>The mark is not the window: a builder compacts under it, so a builder reaches the mark only when its auto-compaction did not run. <cite>bin/lib/context-mark:3-5</cite></p>
 <p>The mark is also the context past which the token report counts a session long. <cite>bin/lib/context-mark:8</cite></p>
-<p>The shell library is the one Bash reader of the mark, and it fails, printing nothing, when the file is missing, cannot be read or holds anything else. <cite>bin/lib/context-mark.sh:1-3</cite> <cite>bin/lib/context-mark.sh:9-13</cite></p>
+<p>The shell library is the one Bash reader of the mark, and it fails, printing no mark and one line on standard error that says the file is malformed, when the file is missing, cannot be read or holds anything else. <cite>bin/lib/context-mark.sh:1-3</cite> <cite>bin/lib/context-mark.sh:9-13</cite></p>
 <p>The <code>compact-hold</code> hook holds an automatic compaction of the coordinator's conversation until the coordinator has stowed, so no decision held only in the conversation is lost. <cite>bin/hooks/compact-hold:2-5</cite></p>
 <p>A failure of the hook's own never holds a compaction, so a broken hold lets the compaction run and never wedges the session. <cite>bin/hooks/compact-hold:52-53</cite></p>
 <p><code>bin/lib/compact-hold.sh</code> keeps the record of a held compaction, one JSON object for a session, with when it was held, told, stowed and released. <cite>bin/lib/compact-hold.sh:1-2</cite> <cite>bin/lib/compact-hold.sh:7-12</cite></p>
