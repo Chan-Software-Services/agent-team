@@ -45,7 +45,7 @@
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
 # `step_runs` runs in a row (the services step after `runs`), and a sweep finding seen at every look
 # for `unattended_minutes`, none of them out of usage, with no one attending logging a line since
-# alerts, and so does new work that has waited for full cores, or a full base, for
+# alerts, and so does new work that has waited for full cores, a full base or CPU allowance, for
 # `cores_minutes`; a host's limit that shrank the allowance alerts as soon as it is read, and so
 # does a run that has waited an hour for CPU allowance, whose alert stands until no run was read as
 # waiting so for `allowance_quiet_minutes`.
@@ -427,24 +427,27 @@ def health_problems($lease; $now; $limits):
                 + ". " + ($rec.models_out | health_remedy))}]
         end
     end) as $unattended
-  # The cores, or the team's base, full for the cores minutes, as the capacity step last read them:
-  # new work has waited that long. Alerting; no sweep kind, since there is nothing for the
-  # coordinator to fix. A read over the stale minutes old or ahead of $now, as a step that stopped
-  # working or a clock put back leaves one, raises nothing, nor does a record written before this
-  # holding began.
+  # The cores, or the team's base, full, or the team held to its base by the CPU allowance, for the
+  # cores minutes, as the capacity step last read them: new work has waited that long. Alerting; no
+  # sweep kind, since there is nothing for the coordinator to fix. A read over the stale minutes old
+  # or ahead of $now, as a step that stopped working or a clock put back leaves one, raises nothing,
+  # nor does a record written before this holding began.
   | ($rec.cores | if type == "object" then . else {} end) as $c
   | (if ($before | not) and $c.full == true and ($c.since | type) == "string"
         and ($c | health_read_fresh($now; $stale))
         and $now - ($c.since | health_epoch) >= $limits.cores_minutes * 60 then
-      ($c.why == "team") as $team
-      | (if $team then "team's base has been" else "cores have been" end) as $full
+      (if $c.why == "team" then "the team's base has been full"
+       elif $c.why == "allowance" then "the team has been held to its base"
+       else "the cores have been full" end) as $full
       | [{key: "cores", since: $c.since, alerting: true, sweep: null,
-        line: "the \($full) full since \($c.since | health_at)",
-        text: "the \($full) full since \($c.since)",
-        alert: (if $team then
+        line: "\($full) since \($c.since | health_at)",
+        text: "\($full) since \($c.since)",
+        alert: (if $c.why == "team" then
             "The team on \($rec.machine) has been at its base since \($c.since | health_clock), so new tasks and stowed ones wait while the work in flight goes on: \($c.says). "
             + "\($c.open) session\(if $c.open == 1 then " is" else "s are" end) open. "
             + "To let more in, raise session_share or base_cores in ~/.config/agent-team/capacity.json on \($rec.machine)."
+          elif $c.why == "allowance" then
+            "The team on \($rec.machine) has been held to its base since \($c.since | health_clock), so new tasks and stowed ones wait while the work in flight goes on: \($c.says)."
           else
             "The cores on \($rec.machine) have been full since \($c.since | health_clock), so new tasks and stowed ones wait while the work in flight goes on: \($c.says). "
             + "To let more in, raise load_per_core in ~/.config/agent-team/capacity.json on \($rec.machine)."

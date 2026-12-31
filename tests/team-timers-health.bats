@@ -2147,6 +2147,28 @@ waited_read() {
   assert_equal "$(problem_of cores | jq -r .text)" "the team's base has been full since $since"
 }
 
+# held_alert <says>: the load of a team that has waited for CPU allowance for an hour, with what
+# `load` says, and the one alert team-timers posts of it.
+held_alert() {
+  load_prints "{full: true, since: (now - 3660 | todate), says: \"$1\", why: \"allowance\"}"
+  run_bin -0 team-timers run
+  local since
+  since=$(jq -r .cores.since "$record")
+  jq -e --arg text "The team on home-pc has been held to its base since $(clock "$since"), so new tasks and stowed ones wait while the work in flight goes on: $1." \
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  view
+  assert_equal "$(problem_of cores | jq -r .text)" "the team has been held to its base since $since"
+}
+
+@test "a spent allowance that has held new sessions for an hour is told, without naming load_per_core" {
+  held_alert "the allowance is spent, so sessions and runs share the base"
+}
+
+@test "a host's limit back in the same episode that has held new sessions for an hour is told" {
+  stored_limit '.episode.shrunk = false'
+  held_alert "the host limits this machine since 10:00, so sessions and runs share the base"
+}
+
 # The host's limit: what the CPU allowance's record, team-level's, says of it, kept in the health
 # record as host.
 

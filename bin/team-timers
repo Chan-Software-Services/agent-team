@@ -116,9 +116,10 @@
 #                     used up.
 #              cores  new work waiting for cores (team-capacity load --help says when), since 60
 #                     minutes or more ago, as the capacity step last read them ("the cores have
-#                     been full since <t>", or "the team's base has been full since <t>" when it
-#                     is the team's base that is full); alerting; no sweep kind, since there is
-#                     nothing for the coordinator to fix; not raised once that read is over 15
+#                     been full since <t>", "the team's base has been full since <t>" when it is the
+#                     team's base that is full, or "the team has been held to its base since <t>"
+#                     for a spent allowance or a host's limit); alerting; no sweep kind, since there
+#                     is nothing for the coordinator to fix; not raised once that read is over 15
 #                     minutes old or is stamped ahead, nor while the record was written before this
 #                     holding began.
 #              host  the machine's host limiting it (team-level --help says when), since when, as
@@ -366,7 +367,7 @@
 #                         is.", two or more models joined as "<model>'s week (resets ...) and
 #                         <model>'s week (resets ...) are used up: if the coordinator runs on one of
 #                         them ...".
-#                       cores  the cores, or the team's base, full for 60 minutes: "The cores
+#                       cores  new work waiting for cores for 60 minutes: "The cores
 #                         on <machine> have been full since <HH:MM>, so new tasks and stowed ones
 #                         wait while the work in flight goes on: <team-capacity load's words>. To
 #                         let more in, raise load_per_core in
@@ -375,8 +376,11 @@
 #                         at its base since <HH:MM>, so new tasks and stowed ones wait while the
 #                         work in flight goes on: <team-capacity load's words>. <n> sessions are
 #                         open. To let more in, raise session_share or base_cores in
-#                         ~/.config/agent-team/capacity.json on <machine>." It is marked resolved
-#                         once new work no longer waits so, or the load can no longer be read.
+#                         ~/.config/agent-team/capacity.json on <machine>.", or for a spent
+#                         allowance or a host's limit: "The team on <machine> has been held to its
+#                         base since <HH:MM>, so new tasks and stowed ones wait while the work in
+#                         flight goes on: <team-capacity load's words>." It is marked resolved once
+#                         new work no longer waits so, or the load can no longer be read.
 #                       host  the host limiting the machine, at once: "The host of <machine> has
 #                         limited it since <HH:MM>, so nothing heavy starts there until that lifts:
 #                         <what was seen>. The CPU allowance is now <n> of its <figure> core-hours;
@@ -671,7 +675,7 @@
 # TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES,
 # TEAM_TIMERS_HEALTH_STEP_RUNS, TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES and
 # TEAM_TIMERS_HEALTH_CORES_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12 runs, 60
-# minutes unattended and 60 minutes of full cores or a full base, and TEAM_BOOT_TIME (seconds since
+# minutes unattended and 60 minutes of new work waiting for cores, and TEAM_BOOT_TIME (seconds since
 # the epoch) this boot's start (the tests' seams). The notices (the alerts, the offline notice, the
 # login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger (team
 # notice list).

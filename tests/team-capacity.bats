@@ -5055,6 +5055,9 @@ age_short() {
   assert_regex "$stderr" '^no room for test:shop:pytest: the host limits this machine since 14:05'
   assert_equal "$(jq -r '.short_since // "none"' "$STATE_DIR/runs/bbbbbbbbbbbb/entry.json")" none
   assert_equal "$(waited_says)" none
+  # The wait a new session has for the limit is dated from the limit.
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -c '[.why, .since]' <<<"$output")" '["allowance","2026-01-01T14:05:00Z"]'
 }
 
 @test "cpu: three runs and a gate run that use 5 cores together leave the team's base room for a session" {
@@ -5129,6 +5132,10 @@ age_short() {
   base_refuses "the allowance is spent, so sessions and runs share the base; room comes in about 5 minutes at the present use"
   run_bin -0 --separate-stderr team-level status --stored
   assert_regex "${lines[0]}" "; load [0-9.]+ per core; the team is held to its base, so new work waits$"
+  # And it is dated from the look that found the allowance spent.
+  allowance_record 0 0 '{}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -c '[.why, .since]' <<<"$output")" '["allowance","2026-01-01T13:00:00Z"]'
   plan_task T3 10:00 planner:aaaa0031 builder:aaaa0032
   goes session:reviewer T3
 }
@@ -6554,6 +6561,16 @@ run_cost() {
 0.25  {"on":false} true
 0.24  null         true
 DEFCASES
+  # off_since is the look from which it has been off, kept while it stays off.
+  allowance_record 0 -600 '{"workers": 0}' '.burst = {on: true}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.off_since == .at' <<<"$output" >/dev/null
+  allowance_record 0.24 -600 '{"workers": 0}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -r .allowance.record.burst.off_since <<<"$output")" 2026-01-01T13:00:00Z
+  allowance_record 0.25 -600 '{"workers": 0}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -r .allowance.record.burst.off_since <<<"$output")" null
   # The seconds at the base add up over the spells: when it turns off the spell's start is kept, and
   # when it turns on again its length is added.
   allowance_record 0 -600 '{"workers": 0}' '.burst = {on: true, base_seconds: 40}'

@@ -309,7 +309,9 @@
 #          of the earliest reading of the unbroken run of latest readings that are each full at
 #          today's figure, each at most 15 minutes after the one before and the newest at most 15
 #          minutes old, one stamped over 60 seconds ahead of the clock left out; for "team", since
-#          when the steady use has left no room; else null), error (the load's reason, else null),
+#          when the steady use has left no room; for "allowance", since when the allowance has been
+#          spent or the host has limited the machine; else null), error (the load's reason, else
+#          null),
 #          open (only while why is "team": the task sessions in the newest reading), says,
 #          allowance_wait (the run that has waited longest for allowance, at 60 minutes or more, as
 #          {run, says}, says naming what the last hour refilled, the steady use by part and the

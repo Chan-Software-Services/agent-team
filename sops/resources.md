@@ -788,6 +788,7 @@ To raise the figure, on Daniel's word, set `load_per_core` in the machine's `~/.
 - Once the cores have been full for 60 minutes, the heartbeat posts one alert in `#coordinator`, "The cores on <machine> have been full since <HH:MM>, so new tasks and stowed ones wait while the work in flight goes on: ...", which names `load_per_core`, and marks it resolved once they ease or the load cannot be read.
   It is no sweep finding, since there is nothing for the coordinator to fix.
 - A base full for 60 minutes raises the same alert in its own words, "The team on <machine> has been at its base since <HH:MM>, so new tasks and stowed ones wait ...", which names `session_share` and `base_cores`.
+- So does a team held to its base for 60 minutes, by a spent allowance or a host's limit: "The team on <machine> has been held to its base since <HH:MM>, so new tasks and stowed ones wait ...", which says which of the two holds it and names no figure to raise.
 - Each new episode of the host's limit raises its own alert ("The host's limit" above), and so does a run that waits an hour for allowance ("A test run's wait" above).
 - Of the load, `team-doctor` warns only when the average cannot be read, and fails when the cores cannot be counted ("What the doctor says" below).
 
@@ -880,7 +881,7 @@ macOS has no cgroups, so nothing is raised there.
 
 `team-doctor`'s `resources` line reads `team-capacity check --json`.
 Its reason starts with the level's words, as `team-level` acknowledges a change, the load's short form last.
-It warns when the load average cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), and fails when the cores cannot be counted, but never warns on full cores, which are the team at work; the doctor's `health` line passes too when the alert of full cores, or of a full base, is its only problem.
+It warns when the load average cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), and fails when the cores cannot be counted, but never warns on full cores, which are the team at work; the doctor's `health` line passes too when the alert that new work has waited for cores is its only problem.
 That `health` line warns while the host limits the machine ("The host's limit" above).
 It warns while `capacity.json` sets no `base_cores`.
 It warns, too, over a figure the file still sets that the budget no longer reads, naming it: `reserve_cores` with `base_cores` set, `reserve_gib` with `memory_gib` set, and `full_share` with both.

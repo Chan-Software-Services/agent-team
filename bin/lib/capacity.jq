@@ -1601,6 +1601,7 @@ def host_limit($s; $record; $host; $now):
 #   containers    the containers' mean use in cores between the record before and this one
 #   side          the coordinator's side's, likewise: teamd's service, the lead slice and the
 #                 processes counted by pid that are neither team's nor the gate's
+#   off_since     the look from which on has been false; null while on
 #   held          only after a look that could not set the quota (unset_quota)
 # With no record before, containers and side are 0; at one within a second of the record before,
 # they are that record's.
@@ -1654,6 +1655,7 @@ def capacity_allowance($s; $in):
                       or (startswith("proc:") and (IN($in.counted.worker_procs // [] | .[]) | not))) | shown)}
        end) as $means
     | {on: $on,
+       off_since: (if $on then null else $was.off_since // ($in.now | floor | todate) end),
        base_since: (if $lowered | not then null elif $since_lowered != null then $was.base_since
                     else $in.now | floor | todate end),
        base_seconds: ((($was.base_seconds | numbers) // 0)
@@ -1680,7 +1682,7 @@ def stored_burst:
 def unset_quota($was):
   ($was | stored_burst) as $then
   | if $then == null then .
-    else .burst += ($then | {base_since, base_seconds, containers, side}
+    else .burst += ($then | {off_since, base_since, base_seconds, containers, side}
                    + {held: {on: (.on != false), limited: .limited}})
     end;
 
@@ -1771,7 +1773,7 @@ def team_waits($s; $level; $in):
     elif $burst.limited != null then
       {why: "allowance",
        says: "the host limits this machine since \({at: $burst.limited} | capacity_clock), so sessions and runs share the base",
-       comes: "room comes when it lifts", since: null}
+       comes: "room comes when it lifts", since: $burst.limited}
     elif $burst.on == false then
       ((((try ($in.record | fromjson) catch null) | objects) // {})
        | {left, of: ($s.allowance_core_hours * (.shrink // 1))}) as $allowance
@@ -1783,7 +1785,7 @@ def team_waits($s; $level; $in):
                  elif $short <= 0 then "room comes once the level step raises the quota"
                  elif $team >= $base then "none refills while the team uses its whole base"
                  else "room comes in \(refill_time($short; $base - $team)) at the present use" end),
-         since: null}
+         since: $burst.off_since}
     else null end
   end;
 
