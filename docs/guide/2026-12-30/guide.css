@@ -217,11 +217,11 @@ th {
 }
 
 #parts th:nth-child(4) {
-  width: 17%;
+  width: 19%;
 }
 
 #parts td a {
-  display: inline-block;
+  display: inline;
   padding-block: 0.25rem;
 }
 
@@ -317,6 +317,13 @@ button[aria-pressed="true"] {
     align-items: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
+  }
+
+  #parts td:nth-child(4) a {
+    display: inline;
+    margin-inline: -0.25rem;
+    padding: calc((2.75rem - 1em) / 2) 0.25rem;
+    line-height: 2.75rem;
   }
 
   summary {
