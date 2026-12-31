@@ -5921,6 +5921,10 @@ cpu_reading() {
   run_bin -0 --separate-stderr team-capacity jobs --verbose
   assert_equal "$output" 2
   assert_equal "$stderr" "team-capacity: 2 at once, the floor of the workers' 2.5 cores, manual, full, the CPU allowance spent"
+  # The host's limit holds the workers to the base with allowance left.
+  allowance_record 3 0 '{}' '.limited = 100 | .burst = {on: true, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$stderr" "team-capacity: 2 at once, the floor of the workers' 2.5 cores, manual, full, while the host limits this machine"
 }
 
 # pressure <system>: what memory_pressure prints on a machine whose uname says <system>, which is

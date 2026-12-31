@@ -273,7 +273,7 @@
 #                  again (while new work waits for the CPU, only one whose first role is work in
 #                  flight, such as a reviewer) and that nothing holds (as for level-resume, after
 #                  its latest refusal), naming the first of those roles
-#                  alone, the one dry-run admitted:"level: T5 has room again: launch its
+#                  alone, the one dry-run admitted: "level: T5 has room again: launch its
 #                  reviewer, refused for room at <time>", or, when the latest refusal was for the
 #                  week, "level: T5 is under the week's reserve again: launch its reviewer,
 #                  refused for the week at <time>"

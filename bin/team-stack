@@ -19,8 +19,7 @@
 #           running containers' pids, memory_bytes and cpu_percent (docker stats' CPUPerc summed),
 #           the last two null when none runs, and memory_limit_bytes, the sum of its containers'
 #           memory limits (Compose's mem_limits), null when none has one. It changes nothing: it
-#           runs
-#           only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
+#           runs only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
 #           volume ls and network ls.
 #
 # The other subcommands act on one worktree's stack. The worktree is --worktree, else the linked

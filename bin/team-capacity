@@ -709,17 +709,17 @@
 #          memory alone. Text, its first line while load says new work waits its line as a sentence,
 #          such as "The machine's cores are full since 22:19: ...", next, while the week is held, a
 #          line of its own, "The week is at 96%, at its 95% reserve; it resets Thu 09:00.", then:
-#          "Over budget at minor (30%): 14.5 GiB reserved of 9.6 GiB.", then " stop T1-reviewer
-#          aaaa0012, its work handed on: frees 1.0 GiB", " stop conventioner-3 of T3, no busy
-#          session in its worktree: frees 3.0 GiB", " stow T3: frees 4.0 GiB", then "Stowed, waiting
-#          to resume, oldest stow first:" and " T6 (planner): needs 0.5 GiB, fits", a held one's
-#          line ending ", on hold, not relaunched: waiting on Daniel: <reason>", then "Refused for
-#          room or for the week, waiting to launch, oldest refusal first:" and its lines alike, a
-#          held one's ending ", on hold, not launched: <what holds it>". With --json {schema:
-#          "team-capacity-plan/1", mode, level, share, budget (bytes, null with no reading above
-#          none), reserved, over, confirmed, cpu_load (load --json's object), week: {used, reserve,
-#          resets_at, reset_text, held, error (why the week is not known, else null), says} (at a
-#          quota_reserve of 100 nothing is read, so used, resets_at and reset_text are null),
+#          "Over budget at minor (30%): 14.5 GiB reserved of 9.6 GiB.", then "  stop T1-reviewer
+#          aaaa0012, its work handed on: frees 1.0 GiB", "  stop conventioner-3 of T3, no busy
+#          session in its worktree: frees 3.0 GiB", "  stow T3: frees 4.0 GiB", then "Stowed,
+#          waiting to resume, oldest stow first:" and "  T6 (planner): needs 0.5 GiB, fits", a held
+#          one's line ending ", on hold, not relaunched: waiting on Daniel: <reason>", then
+#          "Refused for room or for the week, waiting to launch, oldest refusal first:" and its
+#          lines alike, a held one's ending ", on hold, not launched: <what holds it>". With --json
+#          {schema: "team-capacity-plan/1", mode, level, share, budget (bytes, null with no reading
+#          above none), reserved, over, confirmed, cpu_load (load --json's object), week: {used,
+#          reserve, resets_at, reset_text, held, error (why the week is not known, else null), says}
+#          (at a quota_reserve of 100 nothing is read, so used, resets_at and reset_text are null),
 #          stop_sessions: [{task, role, session, frees}], stop_stacks: [{task, name, worktree,
 #          frees}], stow: [{task, opened, frees}], resume: [{task, stowed, roles, needs, fits, hold
 #          (the text, or null)}], launch: [{task, refused, roles, cause, needs, fits, hold}]}, bytes
@@ -735,7 +735,8 @@
 #          exits 0; with --verbose it says on stderr where the number came from: "team-capacity: 3
 #          at once, the floor of manual, minor (30%)'s 3.6 cores", "7 at once, the floor of the
 #          workers' 7.5 cores, manual, full, with the CPU allowance" (or "..., the CPU allowance
-#          spent"), or "12 at once, nproc's: no team home". It needs no team home.
+#          spent", or "..., while the host limits this machine"), or "12 at once, nproc's: no team
+#          home". It needs no team home.
 #
 # The machine's settings, ~/.config/agent-team/capacity.json, beside stack.json: one JSON object
 # whose keys are all optional:
@@ -2013,7 +2014,7 @@ read_week() {
     'include "capacity"; include "stack"; capacity_week($given | capacity_settings; $quota.week; $error)')
 }
 
-# The present for capacity_allowance, under $GIVEN's settings: each sandbox's counter into
+# The present for capacity_allowance, under $GIVEN's settings: each control group's counter into
 # $work/counters and the boot time into $boot.
 read_present() {
   # Only the allowance reads the counters, and only macOS's, the boot time.
@@ -2525,9 +2526,11 @@ jobs_count() {
     | (map(select(.cpu != null)) | .[-1] // null) as $c
     | ($given | capacity_settings) as $s
     | if $s.base_cores != null then
-        burst_cores($s; $level[0].level; $allowance | stored_burst; $c.cpu.cpus // $cpus)
+        ($allowance | stored_burst) as $burst
+        | burst_cores($s; $level[0].level; $burst; $c.cpu.cpus // $cpus)
         | "\([(.workers | floor), 1] | max)\tthe workers\u0027 \(.workers | hundredths) cores, \($level[0].mode), \($level[0].level), "
-          + if .on then "with the CPU allowance" else "the CPU allowance spent" end
+          + if .on then "with the CPU allowance" elif $burst.limited != null then "while the host limits this machine"
+            else "the CPU allowance spent" end
       else
         capacity_budget($s; $level[0].level; .[-1]; $c; $cpus)
         | "\([(.cores | floor), 1] | max)\t\($level[0].mode), \($level[0].level)\(.share | percent_note)\u0027s \(.cores) cores"
