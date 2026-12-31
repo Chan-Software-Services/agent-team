@@ -70,8 +70,9 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
-6. Set the machine's figures, its CPU base and ceiling, its allowance and its memory: show Daniel the column for this machine under "Each machine's figures" in `sops/resources.md`, and on their word write it to `~/.config/agent-team/capacity.json`, keeping any key the file already has, as the laptop's:
-   `{"base_cores": 4.8, "ceiling_cores": 6, "allowance_core_hours": 2, "memory_gib": 7}`
+6. Set the machine's figures, its CPU base and ceiling, its allowance and its memory: show Daniel the column for this machine under "Each machine's figures" in `sops/resources.md`, and on their word write it to `~/.config/agent-team/capacity.json`, keeping every other key the file already has.
+   The four keys, each with the column's figure in place of `<n>`:
+   `{"base_cores": <n>, "ceiling_cores": <n>, "allowance_core_hours": <n>, "memory_gib": <n>}`
    For a machine with no column, ask Daniel for the four figures.
    Then run `~/agent-team/bin/team-capacity status`, which refuses a wrong key or figure, naming each.
    Like the name, the file is this machine's own and never moved, and the bootstrap does not write it.

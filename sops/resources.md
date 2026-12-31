@@ -61,7 +61,7 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 | `ceiling_cores` | 0.75 of the cores | the most cores the team may use at once, while there is allowance |
 | `allowance_core_hours` | 2 | the CPU time over the base the team may spend ("The allowance" below); a new figure undoes what the host's limit shrank |
 | `memory_gib` | none | the team's memory budget; with none it is the share's ("The budget" below) |
-| `session_share` | 0.7 | the share of the base the team's steady use may fill with sessions before a new one waits ("Admission" below), above 0 and at most 1 |
+| `session_share` | 0.7 | the share of the base the team's steady use may fill with sessions before a new one waits ("Full cores" below), above 0 and at most 1 |
 | `steal_share` | 0.25 | the share of the CPU asked that the host must take for the machine to count as limited ("The host's limit" below), above 0 and at most 1 |
 | `full_share` | 0.9 | full's share of memory and CPU |
 | `minor_share` | 0.3 | minor's share |
@@ -123,6 +123,8 @@ After two weeks on a machine's figures the coordinator reads what the team's wor
 | limited with allowance not empty | a lower `ceiling_cores` |
 | limited in a week whose mean use was at or under the base | a lower `base_cores` |
 
+More than one row can fit, and the coordinator puts each that does to Daniel.
+
 ## The budget
 
 With `T` the memory total, `C` the cores, `s` the level's share (0 for none), and `O_m` and `O_c` what the other programs use (Daniel's own and the claude daemon's spare sessions among them, and, without figures, the coordinator):
@@ -154,21 +156,22 @@ A quota slows work and never stops it.
 ### The allowance
 
 The allowance is a store of core-hours, `allowance_core_hours` when full: use over the base spends it and use under the base refills it, at the base, or at minor the lower of the base and `minor_share * C`.
-Only `team-level tick` writes its record, `~/.local/state/agent-team/level/allowance.json`, at each heartbeat, so it survives a reboot, and it does not move at a handoff.
+Only `team-level tick` writes its record, `~/.local/state/agent-team/level/allowance.json`, at each of its looks, one a heartbeat, so it survives a reboot, and it does not move at a handoff.
 With no record it starts half full.
 It may run up to five minutes' burst past empty between two looks, which is paid back: the floor is below 0, by the larger of a tenth of `allowance_core_hours` and five minutes at the ceiling over the base.
 Once a look finds it empty, `L` stays at the base until a look finds a twentieth of it back.
-`team-capacity status` says what is left of how much, the base it refills at, what live runs hold of it and the team's use.
+`team-capacity status` says what is left of how much and the base it refills at, and its `--json` adds `held`, what live runs hold of it.
 
 ### The host's limit
 
 A rented machine's host can give it less CPU than it asks for, which shows as steal.
 The machine counts as limited when, over at least four minutes, the steal averages half a core or more and `steal_share` or more of the CPU asked.
-While it is limited, `L` is the base, nothing heavy starts and new work waits ("Full cores" below).
+While it is limited, `L` is the base, no heavy run, test run or stack is admitted and new work waits ("Full cores" below).
+A gate run still starts, and on Linux it works within the base like all the team's work.
 The allowance in force shrinks by a quarter at each new episode, never under a quarter of `allowance_core_hours`, until that figure is changed.
 It lifts after a quiet half hour, or a longer one, up to four hours, when it came back within six hours of a lift.
 The doctor warns while it stands, and one alert names it; correct the figures as "Correcting a figure" says.
-`team-capacity status` and `team-level status` say it.
+`team-capacity status` says it in its `cores:` line, and `team-level status` in its line about the load, unless that line names a full machine or a full base.
 
 The team's memory use is its working set plus its swap, everywhere the team measures itself: each session's, task's, run's and gate's use, the learned costs, admission, the stow plan, `team-capacity status` and `team-level status`, while the reading's `team` total stays RAM with its swap beside it as `team_swap`.
 The budget is a figure of RAM, `memory_gib` or the level's share, so the team's whole footprint, in RAM or swapped out, must fit the RAM it is given, and work past it is refused at admission or named to stow, never quietly pushed to swap.
@@ -195,7 +198,7 @@ Daniel's programs' swap is not counted in what they use, since their swapped pag
 A heavy or test run also has expected cores ("Learned costs" below), and the pass admits runs only while their cores stay within a limit, but for a run that goes alone ("The pass" below).
 The limit is `cores_overbook` times a base of runs' cores:
 
-- with `base_cores` set, the base is the workers' cores ("The ceiling" above), on Linux and macOS alike;
+- with `base_cores` set, the base of runs' cores, which is not the machine's CPU base, is the workers' cores ("The ceiling" above), on Linux and macOS alike;
 - with none set, let `B_c` be the CPU budget above and `D` the mean of the team's stacks' cores over the readings of the last 15 minutes, a reading without the figure counting as 0: the workers' cores are `max(min_cores, B_c - D)`, since the stacks use the same machine's cores from outside the slice, and they are the base on Linux, while on macOS the base is the same with `B_c` counted without `reserve_cores`.
 
 macOS counts without the reserve because nothing there holds the runs to the budget: a reserve keeps cores free only through a quota, so there it would only narrow the line.
@@ -413,7 +416,7 @@ The floor of 0.5 is there because a run on a crowded machine gets fewer cores th
 
 A `test:` or `heavy:` kind also has a hold, the core-hours of the allowance a run of it needs ("The pass" below).
 From 5 lines with a `cpu_seconds` on, it is the 90th percentile of the last 20; before that, 0.02 for a test run and 0.15 for a heavy run.
-On Linux with `base_cores` set, a line also has `slowed` where the limit was the base for part of the run, how long that was.
+On Linux with `base_cores` set, the line of a run that had the limit at the base for part of its time also has `slowed`, how long that was.
 
 ## Admission
 
@@ -514,7 +517,7 @@ A run fits when its memory and its cores both fit and, with `base_cores` set, th
 The allowance covers it, however free the base is, when the limit is the ceiling and what is left, less what the live runs' holds have not used and the holds of those the walk admitted or held before it, is at least its hold.
 A run's hold is the core-hours it needs: 0.02 for a test run and 0.15 for a heavy one until its kind's is learned ("Learned costs"), and at most half the allowance in force.
 A live run's unused hold is its hold less the CPU time it has used.
-Only runs are held to the allowance: a session and a gate run ask it for none, and a stack holds none ("Admission" above).
+Only heavy and test runs hold allowance: a session and a gate run ask it for none, and a stack, which holds none, only waits while the allowance holds it back ("Admission" above).
 
 Its memory fits when its estimate is at most its room, the lower of two:
 
@@ -603,7 +606,10 @@ A high load on a machine with idle time is not full: it is the team's work queue
 
 With `base_cores` set, new work also waits for the team's own sake, whatever the load:
 
-- the team's base is full: its steady use and the new session's estimate pass `session_share` of the base ("The limits" above), and the refusal is `the team's base is full: its sessions, containers and coordinator use 1.6 cores, and new sessions stop at 1.68 of the base of 2.4; room comes when a session ends`;
+- the team's base is full: its steady use and the new session's estimate pass `session_share` of the base.
+  The steady use is what the team's sessions, containers and coordinator use, its heavy runs and gate apart, on average over the last 15 minutes.
+  A session's estimate is 0.15 core until five sessions of its role that ran 15 minutes or more have a line in the costs, then the 90th percentile of the average cores of the last 20 of those, and a session admitted in the last 15 minutes counts at the larger of its estimate and its use.
+  The refusal is `the team's base is full: its sessions, containers and coordinator use 1.6 cores, and new sessions stop at 1.68 of the base of 2.4; room comes when a session ends`;
 - the team is held to its base: the allowance is spent, `the allowance is spent, so sessions and runs share the base; room comes in about 12 minutes at the present use`, or the host limits the machine, `the host limits this machine since 22:19, so sessions and runs share the base; room comes when it lifts`.
 
 The same launches wait for each, those of the table below.
@@ -621,7 +627,7 @@ The same launches wait for each, those of the table below.
 A ticket's builder beside another in a parallel phase passes too, since the phase's cap of 3 bounds it.
 `launch_is_new` in `bin/lib/ledger.jq` is the one statement of which role of a task is new work, and `cpu_load` in `bin/lib/capacity.jq` the one judge of the load.
 
-`admit` judges level none, then memory, then a stack's allowance, then the CPU, and refuses new work on full cores with exit 75: `no room for session:builder: the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more; room comes when the running work eases`.
+`admit` judges level none, then memory, then a stack's allowance, then the CPU, and refuses new work on full cores with exit 75: `no room for session:builder: the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, 4% idle, and new work waits at 1.5 or more; room comes when the running work eases`.
 While new work waits, `team queue list` says there is no room, naming the reason unless the level is none, no reading gives a budget or the team is over budget, so no `queue-ready` finding names a proposal, and `plan` fits no stowed task and no refused launch of new work, so no `level-resume` or `level-launch` finding names one.
 Once the reason ends, `level-resume`, `level-launch` and `queue-ready` name what waited, as after any refusal for room.
 No bypass by time lets one in, since it would add load to what is still full; the work in flight may finish, so the team's own load drains.
@@ -761,7 +767,8 @@ macOS has no cgroups, so nothing is raised there.
 Its reason starts with the level's words, as `team-level` acknowledges a change, the load's short form last.
 It warns when the load average cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), and fails when the cores cannot be counted, but never warns on full cores, which are the team at work; the doctor's `health` line passes too when the alert of full cores, or of a full base, is its only problem.
 That `health` line warns while the host limits the machine ("The host's limit" above).
-It warns while `capacity.json` sets no `base_cores`, and names the `full_share` (with `base_cores` and `memory_gib` both set), `reserve_cores` (with `base_cores`) and `reserve_gib` (with `memory_gib`) it still sets, which the budget no longer reads.
+It warns while `capacity.json` sets no `base_cores`.
+It warns, too, over a figure the file still sets that the budget no longer reads, naming it: `reserve_cores` with `base_cores` set, `reserve_gib` with `memory_gib` set, and `full_share` with both.
 It fails when the user's systemd does not answer or its cgroup does not delegate `cpu` and `memory`, which only Daniel can change (a `user@.service` drop-in, with sudo), since the level's limits need the slice; `team-resume`, which stops on any FAIL, and `team-load-check`, which stops on every FAIL but the gate's and other projects', stop there too.
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
