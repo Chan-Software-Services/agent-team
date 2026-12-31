@@ -34,7 +34,8 @@ pub enum Fault {
         first: String,
         second: String,
     },
-    BoldNumber {
+    SecondLine {
+        place: String,
         line: String,
     },
     OpenFence {
@@ -72,9 +73,9 @@ impl fmt::Display for Fault {
                 f,
                 "{name} is named under both {first} and {second}, and a name means one look in the whole ask"
             ),
-            Fault::BoldNumber { line } => write!(
+            Fault::SecondLine { place, line } => write!(
                 f,
-                "the line \"{line}\" starts with a bold number, and in an ask with pictures a question starts **Q<n>** and no other line starts with a bold number"
+                "{place} has a second Pictures: line, \"{line}\": a question starts with a line **Q<n>**, and one question names all its pictures on one line"
             ),
             Fault::OpenFence { line } => write!(
                 f,
@@ -111,15 +112,16 @@ pub fn read(
             };
             chunks.push(std::mem::replace(&mut current, next));
         }
-        if !is_code && line.strip_prefix("**").and_then(bold_number).is_some() {
-            faults.push(Fault::BoldNumber {
-                line: line.trim_end().to_owned(),
-            });
-        }
         let Some(listed) = (!is_code).then(|| after_mark(line)).flatten() else {
             current.lines.push(line.to_owned());
             continue;
         };
+        if std::mem::replace(&mut current.listed, true) {
+            faults.push(Fault::SecondLine {
+                place: current.place(),
+                line: line.trim().to_owned(),
+            });
+        }
         let mut names: Vec<String> = Vec::new();
         for named in listed.split(',').map(str::trim) {
             let Some(path) = (!named.is_empty()).then(|| resolve(named)).flatten() else {
@@ -173,6 +175,7 @@ pub fn read(
 struct Chunk {
     question: Option<String>,
     lines: Vec<String>,
+    listed: bool,
     pictures: Vec<PathBuf>,
 }
 
@@ -185,12 +188,9 @@ impl Chunk {
 }
 
 fn question_of(line: &str) -> Option<String> {
-    bold_number(line.strip_prefix("**Q")?).map(|number| format!("Q{number}"))
-}
-
-fn bold_number(after_opening: &str) -> Option<&str> {
-    let (number, _) = after_opening.split_once("**")?;
-    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())).then_some(number)
+    let (number, _) = line.strip_prefix("**Q")?.split_once("**")?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("Q{number}"))
 }
 
 fn after_mark(line: &str) -> Option<&str> {

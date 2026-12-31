@@ -673,20 +673,20 @@ fn a_text_with_no_pictures_line_is_left_whole() {
 
 #[test]
 fn each_question_takes_its_own_pictures_and_their_lines_name_the_looks() {
-    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png\n  - **Pictures:** /a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
+    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\n  - **Pictures:** /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
     let pictured = pictures::read(text, 10, at_root)
         .expect("no fault")
         .expect("pictured");
     assert_eq!(
         pictured.text,
-        "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: 1A, 1B\nPictures: 1B\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\nPictures: red.png\n"
+        "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: 1A, 1B\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\nPictures: red.png\n"
     );
     assert_eq!(pictured.first, section("Two shapes.", &[]));
     assert_eq!(
         pictured.followed_by,
         [
             section(
-                "**Q1** - **Shape**: which one?\nPictures: 1A, 1B\nPictures: 1B",
+                "**Q1** - **Shape**: which one?\nPictures: 1A, 1B",
                 &["/a/1A-phone.png", "/a/1A-desk.png", "/a/1B-phone.png"]
             ),
             section("**Q2** - **Name**: which name?", &[]),
@@ -781,25 +781,61 @@ fn a_pictures_line_after_a_fence_that_never_closes_is_refused() {
     );
 }
 
+fn second_line(place: &str, line: &str) -> String {
+    format!(
+        "{place} has a second Pictures: line, \"{line}\": a question starts with a line **Q<n>**, and one question names all its pictures on one line"
+    )
+}
+
 #[test]
-fn a_bold_number_with_no_q_is_refused_in_a_text_with_pictures_alone() {
-    let numbered =
-        "**1** - Shape?\nPictures: /a/A-phone.png\n\n**2** - Colour?\nPictures: /a/A-desk.png";
-    let rule = "starts with a bold number, and in an ask with pictures a question starts **Q<n>** and no other line starts with a bold number";
+fn a_heading_that_starts_no_question_cannot_put_a_picture_on_another_questions_message() {
+    let headings = [
+        ("**1** - Shape?", "**2** - Colour?"),
+        ("**Q1. Shape?**", "**Q2. Colour?**"),
+        ("**Q1 - Shape?**", "**Q2 - Colour?**"),
+        ("**1. Shape?**", "**2. Colour?**"),
+        ("**1.** Shape?", "**2.** Colour?"),
+        ("### Q1. Shape?", "### Q2. Colour?"),
+    ];
+    let read: Vec<(&str, Result<(), Vec<String>>)> = headings
+        .iter()
+        .map(|(first, second)| {
+            let text =
+                format!("{first}\nPictures: /a/A-phone.png\n\n{second}\nPictures: /a/A-desk.png");
+            let faults = pictures::read(&text, 10, at_root)
+                .map(|_| ())
+                .map_err(|faults| faults.iter().map(ToString::to_string).collect());
+            (*first, faults)
+        })
+        .collect();
+    let refused: Vec<(&str, Result<(), Vec<String>>)> = headings
+        .iter()
+        .map(|(first, _)| {
+            (
+                *first,
+                Err(vec![second_line("the round", "Pictures: /a/A-desk.png")]),
+            )
+        })
+        .collect();
+    assert_eq!(read, refused);
+}
+
+#[test]
+fn a_part_takes_one_pictures_line_and_a_heading_alone_is_not_refused() {
     assert_eq!(
-        faults_of(numbered),
-        [
-            format!("the line \"**1** - Shape?\" {rule}"),
-            format!("the line \"**2** - Colour?\" {rule}"),
-        ]
+        faults_of("**Q1** - Shape?\nPictures: /a/A-phone.png\n  - **Pictures:** /a/B-phone.png  "),
+        [second_line("Q1", "- **Pictures:** /a/B-phone.png")]
     );
+    let text = "**1** - Shape?\n\n**Q2** - Colour?\nPictures: /a/A-desk.png\n\n**3** - Name?";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
     assert_eq!(
-        faults_of("**Q1** - Shape?\nPictures: /a/A-phone.png\n\n**2** - Colour?"),
-        [format!("the line \"**2** - Colour?\" {rule}")]
-    );
-    assert_eq!(
-        pictures::read("**1** - Shape?\n\n**2** - Colour?", 10, at_root),
-        Ok(None)
+        pictured.followed_by,
+        [section(
+            "**Q2** - Colour?\nPictures: A\n\n**3** - Name?",
+            &["/a/A-desk.png"]
+        )]
     );
 }
 

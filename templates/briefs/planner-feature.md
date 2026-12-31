@@ -22,7 +22,7 @@ The options are those of the question's consult packet, word for word and letter
 An option's name is its letter in a round of one question, and a round of several puts the question's number before the letter, as `1A` and `2B`, on the option's line, the `Recommended:` line, its picture and the picture's file, while the consult packet and the `Consult:` line keep the bare letter, as `Consult: <ref> recommends A`.
 A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none.
 Facts are yours to find, never Daniel's: look each one up in the code, the docs and the project's records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.
-Draw a question of looks by the `draw-options` skill before you ask it, and name its pictures in a line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question.
+Draw a question of looks by the `draw-options` skill before you ask it, and name its pictures all in one line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question.
 
 1. Write the round to `{{worktree}}/{{task_dir}}/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.
 2. Report a `question` with `text` that path, one report for the whole round, and wait for the answer.
