@@ -317,6 +317,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `briefs/guards.md`: how a reviewer judges a change to a guard, which `team-brief` puts in for the `{{> guards}}` line of `reviewer`, `rereview` and `before-pr/rereview`.
   - `briefs/invented-examples/rule.md`: the rule that an example in a plan is invented, never copied from the records, and its check, which `team-brief` puts in for the `{{> invented-examples}}` line of `planner-feature`, `planner-interview`, `planner-research` and `builder-fix`.
   - `briefs/memory-review.md`: the memory review's planner, who re-reads the due memories `team memory due --list` names and writes the changes file `team memory revise` applies.
+  - `briefs/notes-look.md`: the weekly notes look's planner, who reads every note `team findings look <PROJECT> --list` names and writes the causes, a row for each note and the report.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound, proof and machine-check duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/queue-audit.md`: the weekly queue audit's planner, who reads every item of the queue in full and writes a row with a verdict for each, and the report.

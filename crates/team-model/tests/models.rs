@@ -29,9 +29,9 @@ fn chose(models: &Models, category: &str, project: Option<&str>, path: Option<&s
 }
 
 #[test]
-fn the_table_has_thirty_one_categories_and_seven_roles_in_order() {
-    assert_eq!(CATEGORIES.len(), 31);
-    assert_eq!(CATEGORIES[30], "consultant");
+fn the_table_has_thirty_two_categories_and_seven_roles_in_order() {
+    assert_eq!(CATEGORIES.len(), 32);
+    assert_eq!(CATEGORIES[31], "consultant");
     assert_eq!(CATEGORIES[0], "default");
     assert_eq!(
         roles().collect::<Vec<_>>(),
@@ -47,6 +47,14 @@ fn the_table_has_thirty_one_categories_and_seven_roles_in_order() {
     );
     assert!(TEMPLATES.iter().all(|(_, category)| is_category(category)));
     assert_eq!(template_category("retro"), Some("planner.retro"));
+    assert_eq!(template_category("notes-look"), Some("planner.notes-look"));
+    assert_eq!(
+        CATEGORIES
+            .iter()
+            .skip_while(|c| **c != "planner.queue-audit")
+            .nth(1),
+        Some(&"planner.notes-look")
+    );
     assert_eq!(template_category("resume"), None);
 }
 
@@ -131,7 +139,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "\"default\" = { model = \"opus\", effort = \"high\" }\n\"reviewer.rereview\" = { model = \"sonnet\" }\n\"planner\" = { subagent_model = \"haiku\" }\n",
     );
     let rows = models.list(None, None);
-    assert_eq!(rows.len(), 31);
+    assert_eq!(rows.len(), 32);
     assert_eq!(
         rows.iter()
             .map(|row| row.category.as_str())
@@ -140,7 +148,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
     );
     let text = models::table(&rows);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 32);
+    assert_eq!(lines.len(), 33);
     assert_eq!(
         lines[0],
         "category                      model   from               effort  from"
@@ -150,7 +158,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "planner                       opus    default            high    default  subagent_model haiku from planner"
     );
     assert_eq!(
-        lines[24],
+        lines[25],
         "reviewer.rereview             sonnet  reviewer.rereview  high    default"
     );
     let absent = models::table(&Models::absent().list(None, None));
