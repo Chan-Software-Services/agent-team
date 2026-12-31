@@ -3,6 +3,8 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::markdown;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pictured {
     pub text: String,
@@ -72,21 +74,22 @@ pub fn read(
     limit: usize,
     resolve: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<Option<Pictured>, Vec<Fault>> {
-    if !text.split('\n').any(|line| after_mark(line).is_some()) {
+    let lines = || markdown::with_code_marked(text.split('\n'));
+    if !lines().any(|(line, is_code)| !is_code && after_mark(line).is_some()) {
         return Ok(None);
     }
     let mut chunks = Vec::new();
     let mut current = Chunk::default();
     let mut faults = Vec::new();
-    for line in text.split('\n') {
-        if let Some(question) = question_of(line) {
+    for (line, is_code) in lines() {
+        if let Some(question) = (!is_code).then(|| question_of(line)).flatten() {
             let next = Chunk {
                 question: Some(question),
                 ..Chunk::default()
             };
             chunks.push(std::mem::replace(&mut current, next));
         }
-        let Some(listed) = after_mark(line) else {
+        let Some(listed) = (!is_code).then(|| after_mark(line)).flatten() else {
             current.lines.push(line.to_owned());
             continue;
         };

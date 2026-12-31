@@ -3107,6 +3107,9 @@
               "type": "null"
             }
           ]
+        },
+        "sectioned": {
+          "type": "boolean"
         }
       },
       "required": [

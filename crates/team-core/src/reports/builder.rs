@@ -15,6 +15,7 @@ use team_platform::{Finished, ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
 use super::{Context, Fields, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
+use crate::markdown;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
 
@@ -514,16 +515,13 @@ fn has_open_box(context: &Context<'_>, ticket: &Ticket) -> Result<bool, Unlogged
         .read(Path::new(&ticket.file))
         .map_err(|error| refusal(&error.to_string()))?
         .ok_or_else(|| refusal("it is missing"))?;
-    let mut fenced = false;
-    for line in String::from_utf8_lossy(&bytes).lines() {
-        let line = line.trim_start_matches(|letter: char| letter.is_ascii_whitespace());
-        if line.starts_with("```") || line.starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced && opens_a_box(line) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(
+        markdown::with_code_marked(text.lines()).any(|(line, is_code)| {
+            !is_code
+                && opens_a_box(line.trim_start_matches(|letter: char| letter.is_ascii_whitespace()))
+        }),
+    )
 }
 
 fn opens_a_box(line: &str) -> bool {

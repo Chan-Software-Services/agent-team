@@ -706,6 +706,7 @@ says_when_to_open() {
     brief=$TEAM_HOME/tasks/T12/brief-$template.md
     grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
     grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+    grep -qF '`**Q<n>**' "$brief"
   done
 }
 

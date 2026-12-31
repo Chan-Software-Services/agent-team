@@ -801,6 +801,21 @@ fn a_pr_reads_no_file_of_a_ticket_it_would_not_carry() {
 }
 
 #[test]
+fn a_pr_carries_a_ticket_whose_only_open_box_is_inside_a_code_fence_and_none_with_one_outside() {
+    let world = World::new();
+    world.ticket("01-slug", &["- [x] done", "```", "- [ ] quoted", "```"]);
+    world.ticket("02-slug", &["~~~", "- [ ] quoted", "~~~", "- [ ] not done"]);
+    let list = json!([world.listed("01", "ready"), world.listed("02", "ready")]);
+    let events = world.pr(&world.code_listing(&list)).unwrap();
+    let carried: Vec<&str> = events
+        .iter()
+        .filter(|event| event["event"] == "ticket-done")
+        .map(|event| event["ticket"].as_str().unwrap())
+        .collect();
+    assert_eq!(carried, ["01"]);
+}
+
+#[test]
 fn a_pr_with_no_script_to_start_is_answered_later_as_unavailable_and_logs_nothing() {
     let world = World::new();
     let before = world.ledger();

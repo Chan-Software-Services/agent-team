@@ -778,6 +778,7 @@ fn each_section_of_a_post_starts_its_own_message_and_the_owner_is_mentioned_on_t
         ],
     }));
     assert_eq!(answer.get("failure"), None, "{answer:?}");
+    assert_eq!(answer["sectioned"], json!(true), "{answer:?}");
     assert_eq!(
         answer["messages"],
         json!([

@@ -28,6 +28,7 @@ use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::preference::ASK_PREFIX;
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
+use team_platform::files::FileKind;
 
 use crate::api::Shared;
 use crate::ask_consults;
@@ -125,11 +126,17 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             Some((real, sha256))
         }
     };
-    let pictured =
-        pictures::read(&question, wire_door::MAX_FILES, picture_file).map_err(|faults| {
-            let faults: Vec<String> = faults.iter().map(ToString::to_string).collect();
-            ask_refused(&faults.join("; "))
-        })?;
+    let pictured = pictures::read(&question, wire_door::MAX_FILES, |named| {
+        picture_file(&shared, named)
+    })
+    .map_err(|faults| {
+        let faults: Vec<String> = faults.iter().map(ToString::to_string).collect();
+        ask_refused(&faults.join("; "))
+    })?
+    .map(|mut pictured| {
+        pictured.first.pictures.extend_from_slice(&request.attach);
+        pictured
+    });
     if let Some(pictured) = &pictured {
         question = pictured.text.clone();
     }
@@ -210,13 +217,8 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     };
 
     let thread = format!("the post to {task}'s thread");
-    let (opening, followed_by) = sections(
-        &question,
-        pictured.as_ref(),
-        request.attach.len(),
-        &attachments,
-    );
-    let expected = followed_by.len().saturating_add(1);
+    let (opening, followed_by) = sections(&question, pictured.as_ref(), &attachments);
+    let has_later_sections = !followed_by.is_empty();
     let mut posted = post(
         &shared,
         (&thread, StagedAttachment::deadline(&attachments)),
@@ -231,7 +233,9 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         },
     )
     .await;
-    posted.short_of(expected);
+    if has_later_sections {
+        posted.require_sectioned();
+    }
     let mut attached = Vec::new();
     if let Some(answer) = &posted.answer {
         for image in answer.attachments.iter().take(recorded) {
@@ -567,48 +571,40 @@ impl Posted {
             .map(|message| message.id().to_owned())
             .collect()
     }
-}
 
-impl Posted {
-    fn short_of(&mut self, sections: usize) {
-        let named = self
-            .answer
-            .as_ref()
-            .map_or(0, |answer| answer.messages.len());
-        if self.failure.is_none() && named < sections {
-            self.failure = Some(Failure::Door(DoorFailure {
-                class: DoorFailureClass::Bug,
-                reason: format!(
-                    "the door named too few messages ({named}) for a post of {sections} sections, so the door service is older than teamd"
-                ),
-            }));
+    fn require_sectioned(&mut self) {
+        let sectioned = self.answer.as_ref().is_some_and(|answer| answer.sectioned);
+        if self.failure.is_none() && !sectioned {
+            self.failure = Some(Failure::Door(DoorFailure::new(
+                DoorFailureClass::Bug,
+                "the door did not say it posted the sections after the first, so the door service is older than teamd",
+            )));
         }
     }
 }
 
-fn picture_file(named: &str) -> Option<PathBuf> {
+fn picture_file(shared: &Shared, named: &str) -> Option<PathBuf> {
     let path = match named.strip_prefix("~/") {
         Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
         None => PathBuf::from(named),
     };
-    (path.is_absolute() && path.is_file()).then_some(path)
+    let is_file = path.is_absolute()
+        && shared
+            .platform
+            .file_state(&path)
+            .ok()
+            .flatten()
+            .is_some_and(|state| state.kind == FileKind::File);
+    is_file.then_some(path)
 }
 
 fn images_of(pictured: Option<&Pictured>, attach: &[PathBuf]) -> Vec<PathBuf> {
     let Some(pictured) = pictured else {
         return attach.to_vec();
     };
-    pictured
-        .first
-        .pictures
-        .iter()
-        .chain(attach)
-        .chain(
-            pictured
-                .followed_by
-                .iter()
-                .flat_map(|section| &section.pictures),
-        )
+    std::iter::once(&pictured.first)
+        .chain(&pictured.followed_by)
+        .flat_map(|section| &section.pictures)
         .cloned()
         .collect()
 }
@@ -616,7 +612,6 @@ fn images_of(pictured: Option<&Pictured>, attach: &[PathBuf]) -> Vec<PathBuf> {
 fn sections(
     question: &str,
     pictured: Option<&Pictured>,
-    attached: usize,
     staged: &[StagedAttachment],
 ) -> (PostSection, Vec<PostSection>) {
     let mut files = staged.iter().map(StagedAttachment::for_door);
@@ -631,10 +626,7 @@ fn sections(
         text: text.to_owned(),
         attachments: files.by_ref().take(count).collect(),
     };
-    let opening = section(
-        &pictured.first.text,
-        pictured.first.pictures.len().saturating_add(attached),
-    );
+    let opening = section(&pictured.first.text, pictured.first.pictures.len());
     let mut followed_by: Vec<PostSection> = pictured
         .followed_by
         .iter()

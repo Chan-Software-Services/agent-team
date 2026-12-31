@@ -731,6 +731,24 @@ fn a_text_with_pictures_and_no_question_is_one_section() {
 }
 
 #[test]
+fn a_line_inside_a_code_fence_starts_no_question_and_names_no_picture() {
+    let asked = "**Q1** - **Form**: does this form read well?\n```\n**Q2**\nPictures: gone.png\n```\n  ~~~\n**Q3**\n  ~~~";
+    let text = format!("{asked}\nPictures: /a/A-phone.png");
+    let pictured = pictures::read(&text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(&format!("{asked}\nPictures: A"), &["/a/A-phone.png"])
+    );
+    assert_eq!(pictured.followed_by, []);
+    assert_eq!(
+        pictures::read("```\nPictures: /a/A-phone.png\n```", 10, at_root),
+        Ok(None)
+    );
+}
+
+#[test]
 fn every_fault_of_the_pictures_is_given_together() {
     let text = "Pictures: gone.png\n\n**Q1**\nPictures: /a/A-1.png, /a/B-1.png, /a/C-1.png\n\n**Q2**\nPictures:\n\n**Q3**\nPictures: /b/A-2.png, /b/A-3.png";
     let faults = pictures::read(text, 2, at_root).expect_err("faults");
@@ -742,5 +760,15 @@ fn every_fault_of_the_pictures_is_given_together() {
             "Q1 names 3 pictures, and one question takes 2",
             "A is named under both Q1 and Q3, and a name means one look in the whole ask",
         ]
+    );
+}
+
+#[test]
+fn two_pictures_of_different_things_under_one_name_in_two_questions_are_refused() {
+    let text = "**Q1** - **List**: better now?\nPictures: /a/before-list.png\n\n**Q2** - **Head**: better now?\nPictures: /a/before-head.png";
+    let faults = pictures::read(text, 10, at_root).expect_err("faults");
+    assert_eq!(
+        faults.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["before is named under both Q1 and Q2, and a name means one look in the whole ask"]
     );
 }

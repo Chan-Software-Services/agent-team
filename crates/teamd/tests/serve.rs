@@ -4245,6 +4245,7 @@ fn an_ask_with_pictures_posts_each_question_with_its_own_and_the_consult_records
                 (messages[3], "3A-phone.png"),
                 (messages[4], &record),
             ]),
+            "sectioned": true,
         })),
     )
     .expect("the question's result is taken");
@@ -4390,8 +4391,23 @@ fn a_pictured_ask_answered_with_fewer_messages_than_it_has_sections_is_refused_n
         Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
     let mut jobs = door.events(None).expect("the door's stream");
 
-    let caller = asking(&home, two_pictured_questions(&home, CALL));
+    let mut request = two_pictured_questions(&home, CALL);
+    request.attach = vec![picture(&home, "0A-attached.png")];
+    let caller = asking(&home, request);
     let question = door_job(&door, &mut jobs);
+    assert_eq!(
+        sections_of(&Value::Object(question.work.fields().expect("its fields"))),
+        [
+            section(
+                "**Q1** - **Shape**: which one?\nPictures: 1A",
+                &["1A-phone.png", "0A-attached.png"]
+            ),
+            section(
+                "**Q2** - **Colour**: which one?\nPictures: 2A",
+                &["2A-phone.png"]
+            ),
+        ]
+    );
     door.door_result(&question.id, &went_as(&["601"]))
         .expect("the question's result is taken");
     let error = caller
@@ -4400,7 +4416,39 @@ fn a_pictured_ask_answered_with_fewer_messages_than_it_has_sections_is_refused_n
         .expect_err("a post that lost a question fails");
     assert_eq!(
         error.to_string(),
-        "door-discord could not do the post to T1's thread: the door named too few messages (1) for a post of 2 sections, so the door service is older than teamd: 601"
+        "door-discord could not do the post to T1's thread: the door did not say it posted the sections after the first, so the door service is older than teamd: 601"
+    );
+    assert_eq!(lines_of(&home, "asked"), Vec::<Value>::new());
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_pictured_ask_whose_door_posts_only_a_long_first_question_in_two_messages_is_refused() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let request = two_pictured_questions(&home, CALL);
+    let written = fs::read_to_string(&request.file).expect("the questions");
+    fs::write(
+        &request.file,
+        written.replacen("which one?", &"which one? ".repeat(230), 1),
+    )
+    .expect("a long first question");
+
+    let caller = asking(&home, request);
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601", "602"]))
+        .expect("the question's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a post that lost a question fails");
+    assert_eq!(
+        error.to_string(),
+        "door-discord could not do the post to T1's thread: the door did not say it posted the sections after the first, so the door service is older than teamd: 601, 602"
     );
     assert_eq!(lines_of(&home, "asked"), Vec::<Value>::new());
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -5027,8 +5075,20 @@ fn asked_through(
     for ids in posts {
         let job = door_job(door, jobs);
         assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
-        door.door_result(&job.id, &went_as(ids))
-            .expect("the result is taken");
+        let messages: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"door": "discord", "id": id}))
+            .collect();
+        let sectioned = job
+            .work
+            .fields()
+            .expect("its fields")
+            .contains_key("followed_by");
+        door.door_result(
+            &job.id,
+            &door_answer(&json!({"messages": messages, "sectioned": sectioned})),
+        )
+        .expect("the result is taken");
     }
     caller.join().expect("the caller ends").expect("the ask")
 }

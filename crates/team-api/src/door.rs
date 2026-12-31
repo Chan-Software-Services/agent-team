@@ -228,6 +228,8 @@ pub struct PostAnswer {
     pub attachments: Vec<PostedAttachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<DoorFailure>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sectioned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

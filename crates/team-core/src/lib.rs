@@ -13,6 +13,7 @@ pub mod held;
 pub mod items;
 pub mod lease;
 pub mod ledger;
+mod markdown;
 pub mod memory;
 pub mod notice;
 pub mod numbers;

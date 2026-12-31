@@ -448,6 +448,7 @@ impl Door {
             messages: Vec::new(),
             attachments: Vec::new(),
             failure: None,
+            sectioned: !job.followed_by.is_empty(),
         };
         let planned = (|| {
             let token = self.token()?;
