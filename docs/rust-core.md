@@ -230,7 +230,8 @@ A memory is due for a check when its `until` is met or cannot be judged, when it
 A memory review of a project also reads its standing text whole every 14 days.
 `team memory revise` applies an open memory review's changes file, whose rows keep, replace, retire or ask about a memory and file, ticket or drop a waiting `rule`: `teamd` judges every row, a memory's by the mark of the text the review read, before it writes anything, and one wrong row refuses the whole file, while a run stopped midway is finished by the same file run again.
 `team memory revise` replaces or retires a readable memory that carries `word` or `asked` only once the ledger holds Daniel's answer to the review's ask, but for its retirement once its `until` is met and for a replace that only adds a `word` or an `until` it lacked (T1011 Q2).
-`team memory regroup` with a `retire` row and `team memory drop` of a filed proposal have no such guard: both still remove a memory that carries `word` or `asked` with no answer of Daniel's.
+`team memory regroup` refuses, a dry run too, a map with a `retire` row for a memory that carries `word` or `asked`, naming each such memory, and writes nothing.
+`team memory drop` of an approved memory proposal is refused when it would remove a memory file that carries `word` or `asked`, as the file reads at the drop, and then removes no line, file or staged copy and logs nothing, so the proposal keeps its state.
 
 ## Authority
 
