@@ -45,6 +45,7 @@ Merging the base, pushing and opening the PR are each such a helper's step too.
 ## Nothing left running
 
 - A process a helper left running keeps its files, or the whole tree, from every other helper until it ends.
+  One exception: when the keeper, the process that holds the call's lock, ends first, the files are free while the process runs on; in 1 of 8 tries a `TaskStop` of a background Bash task left a process running with its keeper gone.
   Say in the prompt of a helper that starts a server to stop it before it ends.
 - A refusal names who holds a file: wait for that helper, or free the file with `TaskStop` and the id it names.
   `TaskStop` fails on a helper that has already ended: send that helper a message with `SendMessage` instead, so that it ends again.
