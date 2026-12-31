@@ -90,6 +90,9 @@ impl Machine {
             .env_clear()
             .env("HOME", self.at("home"))
             .env("PATH", path);
+        if let Some(temporary) = std::env::var_os("TMPDIR") {
+            team.env("TMPDIR", temporary);
+        }
         if let Some(role) = self.role {
             team.env("AGENT_TEAM_ROLE", role);
         }
@@ -373,6 +376,12 @@ fn the_sandbox_starts_this_program_as_fetch_inside() {
             .any(|four| four == ["--", "/inside/fetch", "fetch-inside", "--"]),
         "{words:?}"
     );
+    let work = words
+        .windows(2)
+        .find(|pair| pair.last() == Some(&"/work"))
+        .and_then(|pair| pair.first())
+        .expect("the work folder is bound");
+    assert!(Path::new(work).starts_with(std::env::temp_dir()), "{work}");
 }
 
 #[test]
