@@ -81,6 +81,12 @@
 #   enqueues the same head once more, once per run; else it ends, dequeued. A rules drop is never
 #   enqueued again: the next step is the base's rules, the project's required_checks or the
 #   workflow's merge_group trigger, which team-merge names.
+# Each turn that goes on waiting, and each look of its team-ci-wait (--cancel-replaced), also looks
+# for trial runs of <base>'s queue that the queue replaced or dropped, of any PR, and cancels those
+# that two looks at least 30 seconds apart found so (bin/lib/replaced-runs.sh), one line each. As it
+# ends dequeued it looks again, and where a run still waits for its cancel, once more 30 seconds
+# later, before it ends. What a look cannot read, or a cancel GitHub refuses, is said in one line
+# and changes nothing of the landing's outcome or exit status.
 # It prints what it does as it goes, each line starting "team-land: " with the text of a
 # team-ci-wait end indented under its line, then each line that wait printed on stderr (as that
 # the base's rules could not be read), and on its last line one JSON object, {schema:
@@ -109,6 +115,10 @@
 # while the PR is in the queue.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+# shellcheck source=bin/lib/github-api.sh
+source "$TEAM_LIB/github-api.sh"
+# shellcheck source=bin/lib/replaced-runs.sh
+source "$TEAM_LIB/replaced-runs.sh"
 why=$(worker_refusal "" "lands no PR") && die "$why"
 
 # Seconds between looks, how long a PR may be out of the queue with no removal shown before it is
@@ -139,6 +149,7 @@ bar=$(own_bar "$project") || exit 1
 if [[ $(jq -r '.app? // empty' <<<"$bar") ]]; then poster=team-review-check; fi
 bin=$(dirname "$TEAM_LIB")
 base=$(team_project "$project" base)
+GH_FOR="$repo#$number"
 
 dir=$(team_mktemp -d)
 echo '[]' >"$dir/failed"
@@ -159,9 +170,26 @@ note() {
   printf 'team-land: %s\n' "$1"
 }
 
+# The memory of the looks for replaced trial runs, this script's and those of the team-ci-wait it
+# waits through (bin/lib/replaced-runs.sh), and one look of this script's, which changes nothing of
+# the landing.
+replaced_state=$dir/replaced.json
+look_for_replaced() {
+  replaced_runs_look "$dir" "$repo" "$base" "$replaced_state" | sed 's/^/team-land: /' || true
+}
+
 # finish <outcome> <exit code> <reason or ""> [<merge commit>]: print the end's JSON, its failed
 # the failures kept in $dir/failed, and exit with <exit code>.
 finish() {
+  # A PR that left the queue leaves no wait behind to cancel its trial run: look now, and once more
+  # where a run is still to be cancelled.
+  if [[ $1 == dequeued ]]; then
+    look_for_replaced
+    if replaced_runs_pending "$replaced_state"; then
+      sleep "$WAIT_SECONDS"
+      look_for_replaced
+    fi
+  fi
   jq -cn --arg outcome "$1" --arg url "$url" --arg head "$land_head" --arg reason "$3" --arg merge "${4:-}" \
     --slurpfile failed "$dir/failed" '{schema: "team-land/1", outcome: $outcome, url: $url, head: $head,
       merge: (if $merge == "" then null else $merge end), reason: (if $reason == "" then null else $reason end),
@@ -384,9 +412,11 @@ ci_wait() {
   local left=$((DEADLINE_SECONDS - SECONDS)) out
   ((left > 0)) || left=0
   ((left < CI_WAIT_SECONDS)) || left=$CI_WAIT_SECONDS
-  out=$(TEAM_HOME=$TEAM_HOME TEAM_CI_WAIT_DEADLINE_SECONDS=$left "$bin/team-ci-wait" --merge-group "$1" --json "$url" 2>"$dir/ci.stderr" | tail -n 1) || true
+  out=$(TEAM_HOME=$TEAM_HOME TEAM_CI_WAIT_DEADLINE_SECONDS=$left "$bin/team-ci-wait" --merge-group "$1" --cancel-replaced "$replaced_state" --json "$url" 2>"$dir/ci.stderr" | tail -n 1) || true
   if ! ci_outcome=$(jq -er '.outcome | strings' <<<"$out" 2>/dev/null); then
     ci_outcome=unreadable
+    # What it said before its last line, as a run it cancelled.
+    grep . "$dir/ci.stderr" | head -n -1 | sed 's/^/  /' || true
     note "team-ci-wait gave no result on the trial commit ${1:0:7}: $(grep . "$dir/ci.stderr" | tail -n 1 || echo "no output")"
     return 0
   fi
@@ -524,6 +554,7 @@ while :; do
   elif $first; then
     finish refused 1 "GitHub cannot be read: $(cat "$dir/error"): nothing enqueued"
   fi
+  look_for_replaced
   if ((SECONDS >= DEADLINE_SECONDS)); then
     case $seen in
       queued) seen="$url is still in the merge queue" ;;

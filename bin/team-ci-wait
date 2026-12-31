@@ -6,7 +6,8 @@
 #
 # Usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>]
 #        team-ci-wait [--json] [--look] --run <run url> [<sha>]
-#        team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] <pr url>
+#        team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look]
+#                     [--cancel-replaced <state file>] <pr url>
 #   --no-agent-review
 #           leave the agent-review check out of every look, as though GitHub had not reported it:
 #           the checks wait after a pass and the findings round's look (team-next), which run once
@@ -18,6 +19,11 @@
 #   --merge-group <trial sha>
 #           wait on the checks of the merge queue's trial commit for the PR, the full 40-hex sha,
 #           in place of the PR's head (below); team-land runs it
+#   --cancel-replaced <state file>
+#           with --merge-group and without --look: before each look, cancel the trial runs the
+#           queue of the project's base replaced (bin/lib/replaced-runs.sh), its memory between
+#           looks in <state file>, and say on stderr each run cancelled and each refusal or failed
+#           read; nothing it meets changes how the wait ends
 #   --run <run url>
 #           wait on that one workflow run in place of a PR's checks (below, "With --run"):
 #           https://github.com/<owner>/<name>/actions/runs/<id>, in a registered project's repo;
@@ -338,6 +344,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/github-api.sh
 source "$TEAM_LIB/github-api.sh"
+# shellcheck source=bin/lib/replaced-runs.sh
+source "$TEAM_LIB/replaced-runs.sh"
 
 # Seconds between looks, and while only queued things are pending, how long a check must look stuck
 # or queued, how long a reading with nothing left to wait on must stand, how long gh may fail, and
@@ -359,8 +367,8 @@ GRACE_SECONDS=${TEAM_CI_WAIT_GRACE_SECONDS:-120}
 [[ $QUEUED_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_CI_WAIT_QUEUED_SECONDS must be a number of seconds"
 usage="usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>]
        team-ci-wait [--json] [--look] --run <run url> [<sha>]
-       team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] <pr url>"
-without_review=false json=false look=false group='' run_url=''
+       team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] [--cancel-replaced <state file>] <pr url>"
+without_review=false json=false look=false group='' run_url='' replaced_state=''
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --no-agent-review) without_review=true ;;
@@ -369,6 +377,11 @@ while [[ ${1:-} == --* ]]; do
     --merge-group)
       [[ ${2:-} =~ ^[0-9a-f]{40}$ ]] || usage_error "--merge-group takes the trial commit's full 40-hex sha; $usage"
       group=$2
+      shift
+      ;;
+    --cancel-replaced)
+      [[ -n ${2:-} ]] || usage_error "$usage"
+      replaced_state=$2
       shift
       ;;
     --run)
@@ -380,6 +393,8 @@ while [[ ${1:-} == --* ]]; do
   esac
   shift
 done
+[[ -z $replaced_state ]] || { [[ -n $group ]] && ! $look; } ||
+  usage_error "--cancel-replaced goes with a wait on a --merge-group trial commit; $usage"
 
 # A workflow run URL's project, repo and run id, one per line, as registered_pr gives a PR URL's:
 # the repo found among the registered projects' and given at the end of its moves.
@@ -1075,6 +1090,7 @@ while :; do
     finish offline 75 "team-ci-wait: $hold"
   fi
   sleep_limit
+  [[ -z $replaced_state ]] || replaced_runs_look "$dir" "$repo" "$base" "$replaced_state" | sed 's/^/team-ci-wait: /' >&2 || true
   $rules_read || ! $wants_rules || hold_rules
   read_rc=0
   read_look || read_rc=$?
