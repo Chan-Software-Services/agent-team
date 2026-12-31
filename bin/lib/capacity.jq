@@ -409,7 +409,8 @@ def capacity_reading($in):
   # there; worker_procs, procs' keys of the team or gate processes, which are no part of the
   # coordinator's side; and cores, the containers' CPU as Docker gives it, which macOS counts for
   # the time since the last look. What Docker or systemd did not answer for is kept from the reading
-  # before, and with no session list, or no pid of teamd's, each process counted before is counted
+  # before, and with no session list, one without the coordinator (as a daemon just restarting
+  # gives), or no pid of teamd's, each process of the coordinator's side counted before is counted
   # on while it lives, so that nothing counts whole twice.
   | ($in.os == "linux") as $linux
   | ($in.prior_counted // {}) as $before
@@ -433,10 +434,14 @@ def capacity_reading($in):
   | (if $linux then {}
      else [$in.runs[] | select(.state == "admitted") | .pid] | trees | map({key: ., value: true}) | from_entries
      end) as $in_runs
-  | ($in.sessions == null or (($linux | not) and $in.teamd_pid == null)) as $unanswered
+  | ((any($in.sessions // [] | .[]; .name == "coordinator") | not)
+     or (($linux | not) and $in.teamd_pid == null)) as $unanswered
   | ([$in.sessions // [] | .[] | select(.name | IN("coordinator", "assistant")) | .pid]
      + [if $linux then empty else $in.teamd_pid // empty end]
-     + if $unanswered then [$before.procs // {} | keys[] | ltrimstr("proc:")] else [] end
+     + if $unanswered then
+         [$before.procs // {} | keys[] | select(IN($before.worker_procs // [] | .[]) | not)
+          | ltrimstr("proc:")]
+       else [] end
      | trees | map(select($in_runs[.] | not))) as $side
   | ([$side[] | $by_pid[.] // empty
       | (.cgroup // "") as $group

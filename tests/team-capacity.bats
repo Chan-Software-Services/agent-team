@@ -6488,6 +6488,49 @@ run_cost() {
   assert_charged 0
 }
 
+@test "status on macOS: a session list without the coordinator charges nothing twice" {
+  local record="$HOME/.local/state/agent-team/level/allowance.json"
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  coordinator_side_processes
+  proc 500 99 10 900 "$TEAM_HOME"
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 2.5
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  # A daemon just restarting answers with a list that holds none.
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  resample
+  # A team process stays one: it is not carried over to the coordinator's side.
+  jq -e '.worker_procs == ["proc:500"]' "$STATE_DIR/counted.json" >/dev/null
+  assert_charged 0
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+}
+
+@test "status: a session list without the coordinator charges nothing twice where no slice counts them" {
+  local record="$HOME/.local/state/agent-team/level/allowance.json"
+  coordinator_side_processes
+  unit_cpu agent-team.slice 0
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 3.25
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  # A daemon just restarting answers with a list that holds none.
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+}
+
 @test "status on macOS: a process that outlives its run is charged only from where the run left it" {
   as_macos
   allowance_machine
