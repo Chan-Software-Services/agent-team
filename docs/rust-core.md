@@ -218,7 +218,7 @@ A notes look, a task of the path `notes-look`, sorts the waiting notes of a proj
 A note can be read once its task has a merge later than its review, or has closed.
 An open look holds the next one back unless it waits on Daniel, and a closed one whose planner never reported `done` does not count as the last.
 `team findings look` says whether a project's look is due, lists what a look reads, checks the files a look writes and applies them.
-Applying proposes one `work` proposal for each cause, gives each note its fate through `team findings triage`'s write, and only then approves the causes, so no cause is ready while a note of the look has no fate.
+Applying proposes one `work` proposal for each cause, gives each note it does not leave its fate through `team findings triage`'s write, and only then approves the causes, so no cause is ready while a note in its body has no fate.
 A note that expired or got another fate meanwhile is named and left out of every approved body, a cause's proposal dropped or expired before its approval is named too while it holds notes, and a second run writes only what is missing.
 A pattern's count is read from the ledger alone: the pattern each `finding-triaged` line of a patch names, and the state of the project's `search-<pattern>` proposals, which ends one count and starts the next.
 

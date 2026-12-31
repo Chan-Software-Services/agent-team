@@ -21,7 +21,7 @@ You apply what it wrote, and tell Daniel.
    Start `team-tokens --task T<n>` in the background: it takes a minute or more.
 4. **Apply.** Run `team findings look <project> --apply <worktree>/<task_dir>/notes-look --task T<n>`, and keep what it prints.
    Run it again after any stop: it makes only what is missing.
-   A `left:` line names a note that expired or got another fate meanwhile, or a repeat of such a note: propose each that still matters by hand, with `team queue propose`, and give a repeat, which is still pending, its fate there with `team findings triage <finding> patch <proposal>`.
+   A `left:` line names a note that expired or got another fate meanwhile, a repeat of such a note, or a cause's proposal that was dropped or expired before its approval: propose each that still matters by hand, with `team queue propose`, and give a repeat, which is still pending, its fate there with `team findings triage <finding> patch <proposal>`.
    The causes are approved and open by themselves as room allows; a search's plan goes to Daniel before anything is fixed, but for one whose planner found the pattern not worth fixing and plans the look's own notes alone, which you may approve.
 5. **Tell.** Post in the look's thread, with `team post T<n> --file <file>`: the notes read, the causes in a line each, the drops by ground with the harmless wording apart, the faults a user would hit that no reviewer had marked, and the whole figure of `team-tokens`, said as "up to the report".
    Then post there the `## Dropped` list as step 4 printed it, with a first line saying that Daniel can bring any of them back by naming it.

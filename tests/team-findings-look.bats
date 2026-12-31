@@ -2,8 +2,8 @@
 # team findings look: whether a notes look, a task of the path notes-look, is due for a project that
 # sets notes_look, from the held review notes, the looks the ledger holds and the weekly quota
 # reset, and the notes-look-due finding it gives team queue list --json, which team-sweep passes on
-# as the list gives it. crates/team-cli/src/notes_look.rs holds the due rule's cases. Its --list and
-# --check are run here once, and --apply end to end; crates/team-core/tests/notes_look.rs holds
+# as the list gives it. crates/team-cli/src/notes_look.rs holds the due rule's cases. Its --list,
+# --check and --apply are run here end to end; crates/team-core/tests/notes_look.rs holds
 # their cases, and crates/teamd/tests/findings.rs stops an apply between two of its calls.
 
 load helpers/common
