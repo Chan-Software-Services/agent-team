@@ -1441,7 +1441,7 @@ line_of() { grep -nF -- "$2" <<<"$1" | head -n 1 | cut -d: -f1; }
 @test "the retro skill has where time and allowance went since the last retro, in step 3, and the manual does not" {
   local relay
   relay=$(skill_step retro 3)
-  assert_contains "$relay" '`team-time` and `team-tokens`, each with `--since <the last retro>`, say where time and allowance went.'
+  assert_contains "$relay" '`team-time` and `team-tokens` `--since <the last retro>`'
   run -1 grep -F -e '--since <the last retro>' "$manual"
 }
 
