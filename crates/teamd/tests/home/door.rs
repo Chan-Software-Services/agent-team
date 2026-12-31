@@ -20,8 +20,12 @@ pub fn door(platform: &dyn Platform, runtime: &Path, home: &Path) -> (Client, Ev
 }
 
 pub fn door_job(door: &Client, events: &mut Events) -> DoorJob {
+    door_job_within(door, events, FRAME_WAIT)
+}
+
+pub fn door_job_within(door: &Client, events: &mut Events, wait: Duration) -> DoorJob {
     loop {
-        match door.next_frame(events, FRAME_WAIT).expect("a frame") {
+        match door.next_frame(events, wait).expect("a frame") {
             Some(StreamFrame::Job { data }) => return data,
             Some(StreamFrame::Ledger { .. }) => {}
             None => panic!("the door's stream ended"),

@@ -1,44 +1,37 @@
 #![cfg(test)]
 
-mod support;
+mod home;
 
-use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use home::{
+    Engine, Home, SESSION_ID, Session, assert_refused, door_job_within, found_message,
+    hours_before, message,
+};
 use jiff::ToSpan;
 use serde_json::{Value, json};
-use support::{Layout, Served};
-use team_api::client::{Client, ClientError, Events};
-use team_api::wire::{
-    DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
-};
-use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
+use team_api::client::{Client, ClientError};
+use team_api::wire::{DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult};
+use team_clock::Timestamp;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::ids::DoorKind;
-use team_model::lease::{Lease, PROBE, Probe, State};
 use team_platform::Platform;
-use team_platform::fake::FakePlatform;
 use teamd::doors;
 
+const SENT: &str = "Add a to-do: call the dentist.";
 const NOW: &str = "2026-12-09T03:20:00Z";
 const DOOR_WAIT: Duration = Duration::from_secs(10);
 const FRAME_WAIT: Duration = Duration::from_secs(20);
-const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
-const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
 const DENTIST: &str = "Call the dentist";
 const PASSPORT: &str = "Renew the passport";
-
-fn message() -> String {
-    format!("15{}1", "0".repeat(16))
-}
+const LISTED: &str = "listed-session";
 
 fn head_message() -> String {
     format!("16{}1", "0".repeat(16))
@@ -74,86 +67,31 @@ fn listing(name: &str) -> Listed {
     }
 }
 
-struct Home {
-    layout: RefCell<Option<Layout>>,
-    platform: Arc<FakePlatform>,
-    records: PathBuf,
-    listed: Arc<Mutex<Option<String>>>,
-}
-
-enum Session<'name> {
-    CommandLine,
-    Named(&'name str),
-    Worker(&'name str),
+fn day_home(session: &Session) -> Home {
+    let home = Home::new();
+    home.link_real_scanner();
+    home.released();
+    home.registered();
+    if let Session::Worker(role) = session {
+        home.launches_worker(role);
+    }
+    home.lists(session);
+    home.clock_at(NOW);
+    home
 }
 
 impl Home {
-    fn new(session: &Session) -> Self {
-        let layout = Layout::new(Some(std::process::id()));
-        symlink(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
-            layout.code.join("bin/lib"),
-        )
-        .expect("the scanner");
-        let home = Home {
-            platform: Arc::clone(&layout.platform),
-            records: layout.home.clone(),
-            layout: RefCell::new(Some(layout)),
-            listed: Arc::default(),
-        };
-        home.registered();
-        home.launches(session);
-        home.lists(session);
-        home.probed(None);
-        home
-    }
-
     fn registered(&self) {
-        let config = self.platform.config_dir();
-        fs::create_dir_all(&config).expect("the config directory");
-        fs::write(config.join("machine"), "box-1\n").expect("the machine");
-        fs::write(config.join("home"), format!("{}\n", self.records.display()))
-            .expect("the team home's name");
-        self.write(
-            "projects.toml",
-            concat!(
-                "[proj]\n",
-                "repo = \"owner/proj\"\n",
-                "path = \"projects/proj\"\n",
-                "base = \"dev\"\n",
-                "delivery = \"direct-pr\"\n",
-                "merge_method = \"merge\"\n",
-                "required_checks = []\n",
-                "task_dir = \".scratch/task\"\n",
-                "docs = []\n",
-                "toolkits = []\n",
-                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-            ),
-        );
-        self.write(
-            "projects/proj/real-data-markers.json",
-            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-        );
-    }
-
-    fn launches(&self, session: &Session) {
-        let Session::Worker(role) = session else {
-            return;
-        };
-        self.append(&[
-            json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-                "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-                "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
-            json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
-                "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
-        ]);
+        self.name_team_home();
+        self.register_proj_with_a_slot();
+        self.mark_no_real_data();
     }
 
     fn append(&self, lines: &[Value]) {
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.records().join("ledger.jsonl"))
+            .open(self.ledger())
             .expect("the ledger");
         for line in lines {
             writeln!(file, "{line}").expect("a ledger line");
@@ -162,7 +100,7 @@ impl Home {
 
     fn list_of_today(&self) {
         let date = today();
-        let ts = hours_ago(3);
+        let ts = hours_before(now(), 3);
         let key = format!("day-post/{date}");
         let thread = format!("day-thread/{date}");
         let mut lines = vec![
@@ -196,102 +134,44 @@ impl Home {
 
     fn lists(&self, session: &Session) {
         let name = match session {
-            Session::CommandLine => None,
-            Session::Named(name) => Some((*name).to_owned()),
-            Session::Worker(_) => Some("T1-worker".to_owned()),
+            Session::CommandLine => "",
+            Session::Named(name) => name,
+            Session::Worker(_) => "T1-worker",
         };
-        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = name;
-    }
-
-    fn probed(&self, holder: Option<&str>) {
-        let state = self.state();
-        fs::create_dir_all(&state).expect("the state directory");
-        let now = format!("{:.0}", SystemClock.now());
-        let probe = Probe {
-            checked_at: now.clone(),
-            reachable: true,
-            tip: holder.map(|_| "0123456789abcdef".to_owned()),
-            lease: holder.map(|holder| Lease {
-                holder: Some(holder.to_owned()),
-                epoch: 4,
-                state: State::Held,
-                taken_at: Some(now.clone()),
-                renewed_at: Some(now),
-                ttl_minutes: 60,
-                stolen_from: None,
-                anchor: None,
-            }),
-            unchanged_seconds: 0,
-        };
-        fs::write(
-            state.join(PROBE),
-            serde_json::to_vec(&probe).expect("the probe's bytes"),
-        )
-        .expect("the probe");
-    }
-
-    fn fence(&self, since: &str) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        fs::write(
-            self.state().join("fenced"),
-            json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
-        )
-        .expect("the fence");
-    }
-
-    fn state(&self) -> PathBuf {
-        self.platform.state_dir()
-    }
-
-    fn records(&self) -> PathBuf {
-        self.records.clone()
+        fs::write(self.root().join(LISTED), name).expect("the listed session");
     }
 
     fn agent_runtime(&self) -> PathBuf {
-        self.platform.runtime_dir()
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        let path = self.records().join(name);
-        fs::create_dir_all(path.parent().expect("a parent")).expect("its directory");
-        fs::write(path, text).expect("the file");
-    }
-
-    fn ledger(&self) -> Vec<Value> {
-        fs::read_to_string(self.records().join("ledger.jsonl"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).expect("a ledger line"))
-            .collect()
+        self.platform().runtime_dir()
     }
 
     fn logged_since(&self, before: usize) -> Vec<Value> {
-        self.ledger().split_off(before)
+        self.lines().split_off(before)
     }
 
     fn token(&self) -> String {
-        let platform = self.platform.as_ref();
-        doors::write_token(platform, DoorKind::Discord, false).expect("the door's token");
-        fs::read_to_string(doors::token_path(platform, DoorKind::Discord))
-            .expect("the token file")
-            .trim()
-            .to_owned()
+        fs::read_to_string(doors::token_path(
+            self.platform().as_ref(),
+            DoorKind::Discord,
+        ))
+        .expect("the token file")
+        .trim()
+        .to_owned()
     }
 
-    fn serve(&self) -> Served {
-        let layout = self.layout.take().expect("teamd is served once");
-        let mut parts = layout.parts();
-        parts.clock = Arc::new(FakeClock::new(now()));
-        parts.wait_cap = Some(DOOR_WAIT);
-        let listed = Arc::clone(&self.listed);
-        parts.observe = Arc::new(move || {
-            let name = listed
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
-            Ok(name.as_deref().map(listing).into_iter().collect())
-        });
-        layout.serve(parts)
+    fn serve_day(&self) -> Engine {
+        let listed = self.root().join(LISTED);
+        self.serve_with(&[], |parts| {
+            parts.wait_cap = Some(DOOR_WAIT);
+            parts.observe = Arc::new(move || {
+                let name = fs::read_to_string(&listed).expect("the listed session");
+                Ok(Some(name.as_str())
+                    .filter(|name| !name.is_empty())
+                    .map(listing)
+                    .into_iter()
+                    .collect())
+            });
+        })
     }
 
     fn client(&self) -> Client {
@@ -333,46 +213,12 @@ impl Call {
     }
 }
 
-fn assert_refused(error: &ClientError, words: &str) {
-    assert_eq!(
-        (error.class(), error.to_string()),
-        (Class::Refused, words.to_owned())
-    );
-}
-
 fn assert_refused_with(error: &ClientError, words: &str) {
     assert_eq!(error.class(), Class::Refused, "{error}");
     assert!(
         error.to_string().contains(words),
         "{error} does not hold {words}"
     );
-}
-
-fn door_job(door: &Client, events: &mut Events) -> DoorJob {
-    loop {
-        match door.next_frame(events, FRAME_WAIT).expect("a frame") {
-            Some(StreamFrame::Job { data }) => return data,
-            Some(StreamFrame::Ledger { .. }) => {}
-            None => panic!("the door's stream ended"),
-        }
-    }
-}
-
-fn hours_ago(hours: i64) -> String {
-    let at = Timestamp::from_second(now().as_second() - hours * 3600).expect("a time");
-    format!("{at:.0}")
-}
-
-fn found(from_owner: bool, edited: bool, created: &str) -> Value {
-    json!({
-        "read": "found",
-        "from_owner": from_owner,
-        "author": if from_owner { "daniel (111)" } else { "bot (7)" },
-        "place": {"conversation": {"door": "discord", "id": "900"}, "role": "assistant"},
-        "created": created,
-        "edited": edited,
-        "content": "Add a to-do: call the dentist.",
-    })
 }
 
 fn on_message(
@@ -389,7 +235,7 @@ fn on_message(
     let call = call.clone();
     let caller =
         thread::spawn(move || call.run(&Client::connect(&runtime, &records)?, Some(&message())));
-    let job = door_job(&door, &mut jobs);
+    let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
     assert_eq!(
         job.work.fields().expect("its fields")["message"],
         json!({"door": "discord", "id": message()})
@@ -403,7 +249,12 @@ fn on_message(
 }
 
 fn by_daniel(home: &Home, token: &str, call: &Call) -> Result<DayAnswer, ClientError> {
-    on_message(home, token, call, &found(true, false, &hours_ago(0)))
+    on_message(
+        home,
+        token,
+        call,
+        &found_message(true, false, &hours_before(now(), 0), SENT),
+    )
 }
 
 fn command_line(home: &Home, call: &Call) -> Result<DayAnswer, ClientError> {
@@ -424,10 +275,10 @@ fn texts(answer: &DayAnswer) -> Vec<(u64, &str)> {
 
 #[test]
 fn a_mid_day_add_from_the_command_line_logs_the_to_do_and_its_next_number_and_no_key() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let answer = command_line(&home, &Call::Add("Buy stamps", None)).expect("the add");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 2, "{logged:?}");
@@ -463,9 +314,9 @@ fn a_mid_day_add_from_the_command_line_logs_the_to_do_and_its_next_number_and_no
 
 #[test]
 fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     let token = home.token();
-    let _service = home.serve();
+    let _service = home.serve_day();
     let door =
         Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
     let mut jobs = door.events(None).expect("the door's stream");
@@ -482,7 +333,7 @@ fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
         ),
         ("name", "Day: ", json!({"conversation": head})),
     ] {
-        let job = door_job(&door, &mut jobs);
+        let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
         let said = job.work.fields().expect("its fields")[field].clone();
         assert!(
             said.as_str().is_some_and(|said| said.starts_with(starts)),
@@ -498,7 +349,7 @@ fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
 
     assert_eq!(answer.did.as_deref(), Some("added 1. Buy stamps"));
     assert_eq!(texts(&answer), [(1, "Buy stamps")]);
-    let logged = home.ledger();
+    let logged = home.lines();
     assert_eq!(logged[0]["event"], "item-opened");
     assert_eq!(logged[0]["text"], "Buy stamps");
     assert_eq!(events_of(&logged, "item-opened").len(), 1);
@@ -508,11 +359,11 @@ fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
 
 #[test]
 fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    let _service = home.serve();
+    let _service = home.serve_day();
 
-    let before = home.ledger().len();
+    let before = home.lines().len();
     let done = command_line(&home, &Call::Done(1)).expect("done");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 1, "{logged:?}");
@@ -523,7 +374,7 @@ fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
     assert_eq!(texts(&done), [(2, PASSPORT)]);
     assert_eq!(done.done, [DENTIST]);
 
-    let before = home.ledger().len();
+    let before = home.lines().len();
     let kept = command_line(&home, &Call::Keep(2)).expect("keep");
     let logged = home.logged_since(before);
     assert_eq!(
@@ -542,7 +393,7 @@ fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
     assert_eq!(texts(&kept), [(2, PASSPORT)]);
 
     let later = in_days(10);
-    let before = home.ledger().len();
+    let before = home.lines().len();
     let put_off = command_line(&home, &Call::Date(2, later.clone())).expect("date");
     let logged = home.logged_since(before);
     assert_eq!(
@@ -563,7 +414,7 @@ fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
 
     let answer = command_line(&home, &Call::Add("Buy stamps", None)).expect("an add");
     assert_eq!(answer.did.as_deref(), Some("added 3. Buy stamps"));
-    let before = home.ledger().len();
+    let before = home.lines().len();
     let dropped = command_line(&home, &Call::Drop(3)).expect("drop");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 1, "{logged:?}");
@@ -574,13 +425,13 @@ fn done_drop_keep_and_date_from_the_command_line_log_the_specs_lines() {
 
 #[test]
 fn a_bare_list_answers_the_day_the_zone_and_the_not_done_steps() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    home.write(
+    home.write_record(
         "zone.json",
         "{\"zone\": \"Asia/Taipei\", \"machines\": {}}\n",
     );
-    let _service = home.serve();
+    let _service = home.serve_day();
     let answer = home.client().day_list().expect("the list");
     assert_eq!(answer.did, None);
     assert_eq!(answer.zone, "Asia/Taipei");
@@ -590,13 +441,13 @@ fn a_bare_list_answers_the_day_the_zone_and_the_not_done_steps() {
 
 #[test]
 fn a_broken_zone_json_makes_the_list_read_in_utc_marked_as_the_fallback() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    home.write(
+    home.write_record(
         "zone.json",
         "{\"zone\": \"Mars/Olympus\", \"machines\": {}}\n",
     );
-    let _service = home.serve();
+    let _service = home.serve_day();
     let answer = home.client().day_list().expect("the list");
     assert_eq!(answer.zone, "UTC");
     assert!(answer.fallback);
@@ -605,11 +456,11 @@ fn a_broken_zone_json_makes_the_list_read_in_utc_marked_as_the_fallback() {
 
 #[test]
 fn the_assistant_adds_on_daniels_own_message_with_a_key_a_link_and_that_message() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let answer = by_daniel(&home, &token, &Call::Add("Buy stamps", Some(2))).expect("the add");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 2, "{logged:?}");
@@ -633,12 +484,12 @@ fn the_assistant_adds_on_daniels_own_message_with_a_key_a_link_and_that_message(
 
 #[test]
 fn a_keep_of_a_mid_day_add_gives_the_kept_to_do_the_adds_message() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
+    let _service = home.serve_day();
     by_daniel(&home, &token, &Call::Add("Buy stamps", Some(1))).expect("the add");
-    let before = home.ledger().len();
+    let before = home.lines().len();
 
     command_line_as_daniel(&home, &Call::Keep(3)).expect("the keep");
 
@@ -653,20 +504,20 @@ fn a_keep_of_a_mid_day_add_gives_the_kept_to_do_the_adds_message() {
 
 #[test]
 fn a_retry_with_the_same_message_and_item_logs_nothing_and_answers_with_the_first_text() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
+    let _service = home.serve_day();
     let first = by_daniel(&home, &token, &Call::Add("Buy stamps", Some(1))).expect("the add");
-    let after_first = home.ledger().len();
+    let after_first = home.lines().len();
     let retried =
         by_daniel(&home, &token, &Call::Add("Buy stamps again", Some(1))).expect("the retry");
-    assert_eq!(home.ledger().len(), after_first);
+    assert_eq!(home.lines().len(), after_first);
     assert_eq!(retried.did, first.did);
     assert_eq!(retried.did.as_deref(), Some("added 3. Buy stamps"));
     by_daniel(&home, &token, &Call::Add("Buy stamps", Some(2))).expect("the second item");
     assert_eq!(
-        events_of(&home.ledger(), "item-opened")
+        events_of(&home.lines(), "item-opened")
             .iter()
             .filter(|line| line["text"] == "Buy stamps")
             .count(),
@@ -676,16 +527,16 @@ fn a_retry_with_the_same_message_and_item_logs_nothing_and_answers_with_the_firs
 
 #[test]
 fn a_retried_close_keep_and_date_log_nothing_more() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
+    let _service = home.serve_day();
     let later = in_days(3);
     for call in [Call::Done(1), Call::Keep(2), Call::Date(2, later)] {
         let first = by_daniel(&home, &token, &call);
-        let after = home.ledger().len();
+        let after = home.lines().len();
         let again = by_daniel(&home, &token, &call);
-        assert_eq!(home.ledger().len(), after);
+        assert_eq!(home.lines().len(), after);
         match (first, again) {
             (Ok(first), Ok(again)) => assert_eq!(first.did, again.did),
             (first, again) => panic!("{first:?} then {again:?}"),
@@ -695,20 +546,20 @@ fn a_retried_close_keep_and_date_log_nothing_more() {
 
 #[test]
 fn an_item_out_of_one_to_ten_is_refused_naming_the_range() {
-    let home = Home::new(&Session::CommandLine);
-    let _service = home.serve();
+    let home = day_home(&Session::CommandLine);
+    let _service = home.serve_day();
     for item in [0, 11] {
         let refused = command_line(&home, &Call::Add("Buy stamps", Some(item)))
             .expect_err("an item out of range");
         assert_refused_with(&refused, "1 to 10");
     }
-    assert!(home.ledger().is_empty());
+    assert!(home.lines().is_empty());
 }
 
 #[test]
 fn a_text_that_is_empty_too_long_or_two_lines_is_refused_naming_its_rule() {
-    let home = Home::new(&Session::CommandLine);
-    let _service = home.serve();
+    let home = day_home(&Session::CommandLine);
+    let _service = home.serve_day();
     let client = home.client();
     let long = "x".repeat(201);
     for (text, words) in [
@@ -725,15 +576,15 @@ fn a_text_that_is_empty_too_long_or_two_lines_is_refused_naming_its_rule() {
             .expect_err("a text that is no to-do");
         assert_refused_with(&refused, words);
     }
-    assert!(home.ledger().is_empty());
+    assert!(home.lines().is_empty());
 }
 
 #[test]
 fn a_number_that_is_not_on_the_list_and_a_date_that_is_not_after_today_are_refused() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let refused = command_line(&home, &Call::Done(9)).expect_err("a number not on the list");
     assert_refused_with(&refused, "has no 9");
     for (date, words) in [
@@ -746,38 +597,38 @@ fn a_number_that_is_not_on_the_list_and_a_date_that_is_not_after_today_are_refus
         let refused = command_line(&home, &Call::Date(1, date)).expect_err("a date out of range");
         assert_refused_with(&refused, words);
     }
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }
 
 #[test]
 fn a_date_written_without_dashes_is_logged_in_the_dashed_form() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    let _service = home.serve();
+    let _service = home.serve_day();
     let later = in_days(3);
 
     command_line(&home, &Call::Date(1, later.replace('-', ""))).expect("the date");
 
-    let ledger = home.ledger();
+    let ledger = home.lines();
     let put_off = events_of(&ledger, "item-opened");
     assert_eq!(put_off.last().expect("the later to-do")["since"], later);
 }
 
 #[test]
 fn a_done_on_a_number_after_a_keep_closes_the_kept_to_do_for_a_message_sent_before_it() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
-    let sent_before = found(true, false, &hours_ago(0));
+    let _service = home.serve_day();
+    let sent_before = found_message(true, false, &hours_before(now(), 0), SENT);
     let kept = command_line_as_daniel(&home, &Call::Keep(2));
     kept.expect("the keep");
-    let before = home.ledger().len();
+    let before = home.lines().len();
     let answer = on_message(&home, &token, &Call::Done(2), &sent_before).expect("the done");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert_eq!(logged[0]["reason"], "done");
-    let kept_item = events_of(&home.ledger(), "item-opened")
+    let kept_item = events_of(&home.lines(), "item-opened")
         .into_iter()
         .rfind(|line| line["text"] == PASSPORT)
         .expect("the kept to-do")["item"]
@@ -795,11 +646,11 @@ fn command_line_as_daniel(home: &Home, call: &Call) -> Result<DayAnswer, ClientE
 
 #[test]
 fn the_assistant_is_refused_with_no_from_or_on_a_message_that_is_no_word() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
     let token = home.token();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let refused = command_line(&home, &Call::Done(1)).expect_err("no --from");
     assert_refused(
         &refused,
@@ -807,21 +658,21 @@ fn the_assistant_is_refused_with_no_from_or_on_a_message_that_is_no_word() {
     );
     for (read, words) in [
         (
-            found(false, false, &hours_ago(1)),
+            found_message(false, false, &hours_before(now(), 1), SENT),
             format!(
                 "message {} is not Daniel's: its author is bot (7)",
                 message()
             ),
         ),
         (
-            found(true, true, &hours_ago(1)),
+            found_message(true, true, &hours_before(now(), 1), SENT),
             format!(
                 "message {} was edited, so it is not the text Daniel sent; ask for the word again in a new message",
                 message()
             ),
         ),
         (
-            found(true, false, &hours_ago(30)),
+            found_message(true, false, &hours_before(now(), 30), SENT),
             "was sent before".to_owned(),
         ),
     ] {
@@ -829,15 +680,15 @@ fn the_assistant_is_refused_with_no_from_or_on_a_message_that_is_no_word() {
             .expect_err("a message that is no word");
         assert_refused_with(&refused, &words);
     }
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }
 
 #[test]
 fn the_coordinator_may_read_the_list_but_not_change_it() {
-    let home = Home::new(&Session::Named("coordinator"));
+    let home = day_home(&Session::Named("coordinator"));
     home.list_of_today();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let answer = home.client().day_list().expect("the list");
     assert_eq!(texts(&answer).len(), 2);
     for call in [
@@ -853,24 +704,24 @@ fn the_coordinator_may_read_the_list_but_not_change_it() {
             "a coordinator session keeps no change of Daniel's day list",
         );
     }
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }
 
 #[test]
 fn the_assistant_reads_the_list() {
-    let home = Home::new(&Session::Named("assistant"));
+    let home = day_home(&Session::Named("assistant"));
     home.list_of_today();
-    let _service = home.serve();
+    let _service = home.serve_day();
     let answer = home.client().day_list().expect("the list");
     assert_eq!(texts(&answer), [(1, DENTIST), (2, PASSPORT)]);
 }
 
 #[test]
 fn a_work_session_is_refused_the_list_and_every_change_in_the_coordinators_words() {
-    let home = Home::new(&Session::Worker("builder"));
+    let home = day_home(&Session::Worker("builder"));
     home.list_of_today();
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let words =
         "a builder session keeps no day list: that is the coordinator's; send it your message";
     assert_refused(
@@ -887,16 +738,16 @@ fn a_work_session_is_refused_the_list_and_every_change_in_the_coordinators_words
         let refused = command_line(&home, &call).expect_err("a builder's change");
         assert_refused(&refused, words);
     }
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }
 
 #[test]
 fn a_machine_not_holding_the_lease_is_refused_the_list_and_each_change() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
-    home.probed(Some("box-2"));
-    let _service = home.serve();
-    let before = home.ledger().len();
+    home.held_by("box-2");
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let refused = home.client().day_list().expect_err("a list off the lease");
     assert_refused_with(
         &refused,
@@ -911,21 +762,21 @@ fn a_machine_not_holding_the_lease_is_refused_the_list_and_each_change() {
         let refused = command_line(&home, &call).expect_err("a change off the lease");
         assert_refused_with(&refused, "box-1 no longer holds the lease");
     }
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }
 
 #[test]
 fn a_fenced_machine_is_refused_with_the_fences_words_and_nothing_is_logged() {
-    let home = Home::new(&Session::CommandLine);
+    let home = day_home(&Session::CommandLine);
     home.list_of_today();
     home.fence("2026-12-01T09:00:00Z");
-    let _service = home.serve();
-    let before = home.ledger().len();
+    let _service = home.serve_day();
+    let before = home.lines().len();
     let words = "box-1 is fenced since 2026-12-01T09:00:00Z (holder seen box-2, epoch 4): a fenced machine keeps no day list";
     assert_refused(&home.client().day_list().expect_err("a fenced list"), words);
     assert_refused(
         &command_line(&home, &Call::Done(1)).expect_err("a fenced change"),
         words,
     );
-    assert_eq!(home.ledger().len(), before);
+    assert_eq!(home.lines().len(), before);
 }

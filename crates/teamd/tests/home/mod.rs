@@ -12,16 +12,18 @@ mod program;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::wire::socket_path;
+use team_api::client::ClientError;
+use team_api::wire::{AppendRequest, PostRequest, PostTo, socket_path};
 use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::ledger::ledger_path;
 use team_model::chain;
+use team_model::error::Class;
 use team_model::ids::DoorKind;
 use team_model::lease::{Anchor, LOCK, Lease, PROBE, Probe, RECORD, State};
 use team_model::upcast::CURRENT_VERSION;
@@ -33,16 +35,25 @@ use teamd::api::SharedClock;
 use teamd::doors::write_token;
 use tempfile::TempDir;
 
-pub use door::{answer, door, door_job, posted};
+pub use door::{answer, door, door_job, door_job_within, posted};
 pub use git::{git, isolated_git, lease_on_origin, push_lease};
 pub use inside::{
-    Engine, Gate, LISTEN_WAIT, Log, Serving, no_lease, only, parts, serve_outside, unserved,
+    Engine, Gate, LISTEN_WAIT, Log, Served, Serving, no_lease, only, parts, serve_outside, unserved,
 };
-pub use program::{END_WAIT, Program, START_WAIT, Service};
+pub use program::{END_WAIT, Program, START_WAIT, Service, said};
 
 pub const UID: u32 = 4242;
 pub const NOW: &str = "2026-12-07T10:00:00Z";
 pub const MACHINE: &str = "box-1";
+pub const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+pub const RAN: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
+pub const DONE: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
+pub const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
+pub const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
+pub const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
+pub const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
 const LEASE_COMMIT: &str = "c1";
 const NO_PARENT: u32 = 0;
 
@@ -52,6 +63,12 @@ const ROOT_PREFIX: &str = "teamd-";
 const ROOT_RANDOM_BYTES: usize = 6;
 const PROGRAMS_WITH_NO_STUB_OF_THEIR_OWN: [&str; 2] = ["gh", "curl"];
 
+pub enum Session<'name> {
+    CommandLine,
+    Named(&'name str),
+    Worker(&'name str),
+}
+
 pub struct Home {
     root: TempDir,
     platform: Arc<FakePlatform>,
@@ -59,6 +76,15 @@ pub struct Home {
 }
 
 impl Home {
+    pub fn with_two_projects_and_scans(events: &[Value]) -> Self {
+        let home = Self::new();
+        home.registry(&[("proj", ""), ("other", "")]);
+        home.record_scans();
+        let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+        home.write_ledger(&text);
+        home
+    }
+
     pub fn new() -> Self {
         let root = made_root();
         let path = root.path().to_path_buf();
@@ -139,8 +165,124 @@ impl Home {
         fs::write(self.records().join("projects.toml"), registry).expect("the registry");
     }
 
+    pub fn register_proj_with_a_slot(&self) {
+        self.write_record(
+            "projects.toml",
+            concat!(
+                "[proj]\n",
+                "repo = \"owner/proj\"\n",
+                "path = \"projects/proj\"\n",
+                "base = \"dev\"\n",
+                "delivery = \"direct-pr\"\n",
+                "merge_method = \"merge\"\n",
+                "required_checks = []\n",
+                "task_dir = \".scratch/task\"\n",
+                "docs = []\n",
+                "toolkits = []\n",
+                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
+            ),
+        );
+    }
+
+    pub fn mark_no_real_data(&self) {
+        self.write_record(
+            "projects/proj/real-data-markers.json",
+            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
+        );
+    }
+
+    pub fn post_to_t1(&self) -> PostRequest {
+        let file = self.root().join("post.txt");
+        fs::write(&file, "the text").expect("the post's text");
+        PostRequest {
+            to: PostTo::Task,
+            task: Some("T1".to_owned()),
+            file: Some(file),
+            attach: Vec::new(),
+            retract: None,
+            call: None,
+            thread: None,
+            release: false,
+        }
+    }
+
     pub fn stub(&self, name: &str, script: &str) {
         executable(&self.bin().join(name), script);
+    }
+
+    pub fn link_real_scanner(&self) {
+        symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
+            self.code().join("bin/lib"),
+        )
+        .expect("the scanner");
+    }
+
+    pub fn name_team_home(&self) {
+        fs::write(
+            self.config().join("home"),
+            format!("{}\n", self.records().display()),
+        )
+        .expect("the team home is named");
+    }
+
+    pub fn accept_every_scan(&self) {
+        self.scanner("#!/bin/sh\nexit 0\n");
+    }
+
+    pub fn record_scans(&self) {
+        self.scanner(&format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'{}'\nfor word; do\nif [ \"$before\" = --file ] && grep -q REFUSE \"$word\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi\nbefore=$word\ndone\n",
+            self.scans().display()
+        ));
+    }
+
+    pub fn scanned(&self) -> String {
+        fs::read_to_string(self.scans()).unwrap_or_default()
+    }
+
+    fn scans(&self) -> PathBuf {
+        self.root().join("home/scanned")
+    }
+
+    fn scanner(&self, script: &str) {
+        let library = self.code().join("bin/lib");
+        fs::create_dir_all(&library).expect("the scanner's directory");
+        executable(&library.join("content-scan"), script);
+    }
+
+    pub fn record_lease(&self, holder: &str, taken_at: &str) {
+        let record = json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": State::Held,
+            "taken_at": taken_at, "written_at": taken_at});
+        fs::write(self.state().join(RECORD), record.to_string()).expect("the lease's record");
+    }
+
+    pub fn write_record(&self, name: &str, text: &str) {
+        let path = self.records().join(name);
+        fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+        fs::write(path, text).expect("the file");
+    }
+
+    pub fn read_record(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.records().join(name)).ok()
+    }
+
+    pub fn launches_worker(&self, role: &str) {
+        let lines = [
+            json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+                "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+                "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
+            json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
+                "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
+        ];
+        let mut ledger = fs::File::options()
+            .append(true)
+            .create(true)
+            .open(self.ledger())
+            .expect("the ledger opens");
+        for line in lines {
+            writeln!(ledger, "{line}").expect("the line is written");
+        }
     }
 
     pub fn released(&self) {
@@ -212,6 +354,10 @@ impl Home {
             .into_iter()
             .filter(|line| line["event"] == named)
             .collect()
+    }
+
+    pub fn logged(&self, kind: &str) -> Vec<Value> {
+        without_stamps(self.events(kind))
     }
 
     pub fn effects(&self) -> Vec<Value> {
@@ -329,12 +475,105 @@ pub fn place_of_root(temporary: &Path) -> PathBuf {
     }
 }
 
-pub fn until(limit: Duration, mut done: impl FnMut() -> bool) {
+pub fn seen(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + limit;
-    while !done() {
-        assert!(Instant::now() < deadline, "not seen within {limit:?}");
+    loop {
+        if done() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+pub fn until(limit: Duration, done: impl FnMut() -> bool) {
+    assert!(seen(limit, done), "not seen within {limit:?}");
+}
+
+pub fn wait_for(what: &str, limit: Duration, done: impl FnMut() -> bool) {
+    assert!(seen(limit, done), "{what} never came");
+}
+
+pub fn without_stamps(events: Vec<Value>) -> Vec<Value> {
+    without_fields(events, &["ts", "v", "prev", "writer", "machine"])
+}
+
+pub fn without_fields(mut events: Vec<Value>, fields: &[&str]) -> Vec<Value> {
+    for event in &mut events {
+        if let Some(object) = event.as_object_mut() {
+            for field in fields {
+                object.remove(*field);
+            }
+        }
+    }
+    events
+}
+
+pub fn mirror(from: &Path, to: &Path, kept: &str) {
+    fs::create_dir_all(to).expect("the mirrored directory");
+    for entry in fs::read_dir(from).expect("the built directory") {
+        let name = entry.expect("an entry").file_name();
+        if name != kept {
+            symlink(from.join(&name), to.join(&name)).expect("a mirrored entry");
+        }
+    }
+}
+
+pub fn opened_and_builder_launched(worktree: &Path) -> [String; 2] {
+    let worktree = worktree.to_string_lossy();
+    [
+        json!({
+            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+            "base_sha": "0123456", "worktree": worktree,
+        })
+        .to_string(),
+        json!({
+            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "launch", "role": "builder",
+            "session": "aaaa1111", "toolkits": [], "worktree": worktree, "ticket": "01",
+            "brief": "brief-build-01",
+        })
+        .to_string(),
+    ]
+}
+
+pub fn ran(id: &str, ts: &str) -> AppendRequest {
+    AppendRequest {
+        writer: "team-run-approved".to_owned(),
+        event: json!({"ts": ts, "task": "T1", "event": "ran", "id": id, "exit": 0}),
+        wait_seconds: Some(5),
+        key: None,
+    }
+}
+
+pub fn message() -> String {
+    format!("15{}1", "0".repeat(16))
+}
+
+pub fn hours_before(end: Timestamp, hours: i64) -> String {
+    let at = Timestamp::from_second(end.as_second() - hours * 3600).expect("a time");
+    format!("{at:.0}")
+}
+
+pub fn found_message(from_owner: bool, edited: bool, created: &str, content: &str) -> Value {
+    json!({
+        "read": "found",
+        "from_owner": from_owner,
+        "author": if from_owner { "daniel (111)" } else { "bot (7)" },
+        "place": {"conversation": {"door": "discord", "id": "900"}, "role": "assistant"},
+        "created": created,
+        "edited": edited,
+        "content": content,
+    })
+}
+
+pub fn assert_refused(error: &ClientError, words: &str) {
+    assert_eq!(
+        (error.class(), error.to_string()),
+        (Class::Refused, words.to_owned())
+    );
 }
 
 fn made_root() -> TempDir {

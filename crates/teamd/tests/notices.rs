@@ -1,169 +1,35 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use home::{Home, now, without_fields, without_stamps};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{NoticeJudgeAnswer, NoticeJudgeRequest, NoticeProblem};
 use team_model::error::Class;
 use team_model::lease::Time;
+use teamd::background::Background;
 
-const START_WAIT: Duration = Duration::from_secs(20);
 const MOVE_WAIT: Duration = Duration::from_secs(20);
 const FIRST: &str = "m1";
 const SECOND: &str = "m2";
 
-struct Home {
-    root: PathBuf,
-    _removed_on_drop: tempfile::TempDir,
-}
-
-fn now() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("a clock after 1970")
-        .as_secs();
-    Time::from_seconds(i64::try_from(seconds).expect("seconds in range")).iso()
+fn notices_home() -> Home {
+    let home = Home::new();
+    home.released();
+    home.machine(FIRST);
+    home
 }
 
 impl Home {
-    fn new() -> Home {
-        let directory = common::home();
-        let root = directory.path().to_path_buf();
-        fs::create_dir_all(root.join("records")).expect("the team home");
-        fs::create_dir_all(root.join("code/bin/lib")).expect("the code checkout");
-        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
-        fs::write(
-            root.join("code/bin/lib/discord-channels"),
-            "coordinator=1\nassistant=2\n",
-        )
-        .expect("the channels");
-        let bin = root.join("bin");
-        fs::create_dir_all(&bin).expect("the stub directory");
-        let claude = bin.join("claude");
-        fs::write(&claude, "#!/bin/sh\necho '[]'\n").expect("the stub claude");
-        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
-        let home = Home {
-            root,
-            _removed_on_drop: directory,
-        };
-        home.machine(FIRST);
-        home.watched();
-        home
-    }
-
-    fn records(&self) -> PathBuf {
-        self.root.join("records")
-    }
-
-    fn state(&self) -> PathBuf {
-        self.root.join(".local/state/agent-team")
-    }
-
     fn machine(&self, name: &str) {
-        let config = self.root.join(".config/agent-team");
-        fs::create_dir_all(&config).expect("the config directory");
-        fs::write(config.join("machine"), format!("{name}\n")).expect("the machine is named");
+        fs::write(self.config().join("machine"), format!("{name}\n"))
+            .expect("the machine is named");
     }
-
-    fn watched(&self) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        fs::write(
-            self.state().join("probe.json"),
-            json!({"checked_at": now(), "reachable": true, "tip": null, "lease": null}).to_string(),
-        )
-        .expect("the lease watch's probe");
-    }
-
-    fn hold(&self, holder: &str, taken_at: &str) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        fs::write(
-            self.state().join("lease.json"),
-            json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
-                "taken_at": taken_at, "written_at": taken_at})
-            .to_string(),
-        )
-        .expect("the lease record");
-    }
-
-    fn events(&self) -> Vec<Value> {
-        fs::read_to_string(self.records().join("ledger.jsonl"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| {
-                let mut event: Value = serde_json::from_str(line).expect("a ledger line");
-                if let Some(fields) = event.as_object_mut() {
-                    for noise in ["ts", "v", "prev", "writer", "machine"] {
-                        fields.remove(noise);
-                    }
-                }
-                event
-            })
-            .collect()
-    }
-
-    fn serve(&self) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_teamd"))
-            .args([
-                "serve",
-                "--idle-exit",
-                "60",
-                "--no-heartbeat",
-                "--no-lease-watch",
-                "--no-inbox",
-            ])
-            .arg("--code")
-            .arg(self.root.join("code"))
-            .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    self.root.join("bin").display(),
-                    std::env::var("PATH").expect("the tests' PATH")
-                ),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("teamd serve starts")
-    }
-
-    fn connect(&self, service: &mut Child) -> Client {
-        let started = Instant::now();
-        loop {
-            match Client::connect(&common::runtime_dir(&self.root), &self.records()) {
-                Ok(client) => return client,
-                Err(error) => {
-                    assert!(
-                        service.try_wait().expect("the service's state").is_none(),
-                        "teamd serve ended before answering"
-                    );
-                    assert!(
-                        started.elapsed() < START_WAIT,
-                        "teamd serve did not answer: {error}"
-                    );
-                    thread::sleep(Duration::from_millis(20));
-                }
-            }
-        }
-    }
-}
-
-fn stop(service: &mut Child) {
-    let _ignored = service.kill();
-    let _ignored = service.wait();
 }
 
 fn problem(key: &str, text: &str) -> NoticeProblem {
@@ -198,20 +64,16 @@ fn listed(client: &Client) -> Vec<(String, String, bool)> {
 }
 
 fn notice_events(home: &Home) -> Vec<Value> {
-    home.events()
+    let notices = home
+        .lines()
         .into_iter()
         .filter(|event| {
             event["item"]
                 .as_str()
                 .is_some_and(|item| item.starts_with("notice/"))
         })
-        .map(|mut event| {
-            if let Some(fields) = event.as_object_mut() {
-                fields.remove("opened");
-            }
-            event
-        })
-        .collect()
+        .collect();
+    without_fields(without_stamps(notices), &["opened"])
 }
 
 const WEEK: &str = "seven_day/90/2099-01-01T00:00:00Z";
@@ -219,9 +81,9 @@ const HOUR: &str = "five_hour/70/2099-01-01T00:00:00Z";
 
 #[test]
 fn a_digest_source_keeps_its_notices_in_the_ledger_unposted_and_closes_one_whose_problem_ended() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = notices_home();
+    let engine = home.serve(&[]);
+    let client = engine.client();
 
     let answer = judge(
         &client,
@@ -269,14 +131,14 @@ fn a_digest_source_keeps_its_notices_in_the_ledger_unposted_and_closes_one_whose
             "reason": "ended", "note": "unposted"})
         )
     );
-    stop(&mut service);
+    engine.stop();
 }
 
 #[test]
 fn judge_refuses_teamds_own_sources_an_unknown_one_a_post_with_no_text_and_a_key_twice() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = notices_home();
+    let engine = home.serve(&[]);
+    let client = engine.client();
     let refused = |source: &str, problems: Vec<NoticeProblem>| {
         let error = client
             .notice_judge(&NoticeJudgeRequest {
@@ -302,25 +164,25 @@ fn judge_refuses_teamds_own_sources_an_unknown_one_a_post_with_no_text_and_a_key
             .contains("the problems name tmp twice")
     );
     assert_eq!(notice_events(&home), Vec::<Value>::new());
-    stop(&mut service);
+    engine.stop();
 }
 
 #[test]
 fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_an_earlier_holdings()
  {
-    let home = Home::new();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let home = notices_home();
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
+    let engine = home.serve(&[]);
+    let client = engine.client();
     let first = judge(&client, "tmp", vec![problem("tmp", "/tmp is 60% full")]);
     assert_eq!(first.opened, ["notice/tmp"]);
-    stop(&mut service);
+    engine.stop();
 
     thread::sleep(Duration::from_millis(1100));
     home.machine(SECOND);
-    home.hold(SECOND, &now());
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    home.record_lease(SECOND, &now());
+    let engine = home.serve(&[]);
+    let client = engine.client();
     assert_eq!(
         listed(&client),
         [("notice/tmp".to_owned(), "open".to_owned(), true)]
@@ -352,7 +214,7 @@ fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_
         json!({"task": "team", "event": "item-closed", "item": "notice/tmp",
             "reason": "superseded", "note": "earlier-holding"})
     );
-    stop(&mut service);
+    engine.stop();
 }
 
 fn left_record() -> Value {
@@ -376,18 +238,18 @@ fn left_record() -> Value {
 
 #[test]
 fn a_left_notices_json_kept_at_a_start_that_cannot_read_the_lease_moves_before_the_next_judging() {
-    let home = Home::new();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    let home = notices_home();
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     fs::write(home.state().join("notices.json"), left_record().to_string())
         .expect("the left record");
     fs::remove_file(home.state().join("probe.json")).expect("the probe goes");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let engine = home.serve(&[Background::OwnNotices]);
+    let client = engine.client();
     assert!(listed(&client).is_empty());
-    assert!(home.events().is_empty(), "{:?}", home.events());
+    assert!(home.lines().is_empty(), "{:?}", home.lines());
     assert!(home.state().join("notices.json").exists());
 
-    home.watched();
+    home.probe(None);
     let kept = judge(
         &client,
         "health",
@@ -400,28 +262,28 @@ fn a_left_notices_json_kept_at_a_start_that_cannot_read_the_lease_moves_before_t
     );
     assert_eq!(listed(&client).len(), 3);
     assert!(home.state().join("notices.json.moved").exists());
-    stop(&mut service);
+    engine.stop();
 }
 
 #[test]
 fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record()
  {
-    let home = Home::new();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    let home = notices_home();
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
     fs::write(home.state().join("notices.json"), left_record().to_string())
         .expect("the left record");
 
-    home.hold(SECOND, "2026-12-02T00:00:00Z");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    home.record_lease(SECOND, "2026-12-02T00:00:00Z");
+    let engine = home.serve(&[Background::OwnNotices]);
+    let client = engine.client();
     assert!(listed(&client).is_empty());
-    assert!(home.events().is_empty(), "{:?}", home.events());
+    assert!(home.lines().is_empty(), "{:?}", home.lines());
     assert!(home.state().join("notices.json").exists());
-    stop(&mut service);
+    engine.stop();
 
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    home.record_lease(FIRST, "2026-12-01T00:00:00Z");
+    let engine = home.serve(&[Background::OwnNotices]);
+    let client = engine.client();
     let started = Instant::now();
     while !home.state().join("notices.json.moved").exists() {
         assert!(started.elapsed() < MOVE_WAIT, "notices.json was not moved");
@@ -442,14 +304,14 @@ fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too
         ]
     );
     assert!(!home.state().join("notices.json").exists());
-    stop(&mut service);
+    engine.stop();
 
     let opened = notice_events(&home).len();
-    let mut service = home.serve();
-    let client = home.connect(&mut service);
+    let engine = home.serve(&[Background::OwnNotices]);
+    let client = engine.client();
     assert_eq!(listed(&client).len(), 3);
     assert_eq!(notice_events(&home).len(), opened);
-    stop(&mut service);
+    engine.stop();
 }
 
 #[test]
