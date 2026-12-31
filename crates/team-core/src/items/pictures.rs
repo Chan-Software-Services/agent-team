@@ -34,6 +34,12 @@ pub enum Fault {
         first: String,
         second: String,
     },
+    BoldNumber {
+        line: String,
+    },
+    OpenFence {
+        line: String,
+    },
 }
 
 impl fmt::Display for Fault {
@@ -66,6 +72,14 @@ impl fmt::Display for Fault {
                 f,
                 "{name} is named under both {first} and {second}, and a name means one look in the whole ask"
             ),
+            Fault::BoldNumber { line } => write!(
+                f,
+                "the line \"{line}\" starts with a bold number, and in an ask with pictures a question starts **Q<n>** and no other line starts with a bold number"
+            ),
+            Fault::OpenFence { line } => write!(
+                f,
+                "the line \"{line}\" stands after a code fence that never closes, so close the fence"
+            ),
         }
     }
 }
@@ -78,7 +92,12 @@ pub fn read(
     resolve: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<Option<Pictured>, Vec<Fault>> {
     let lines = || markdown::with_code_marked(text.split('\n'));
-    if !lines().any(|(line, is_code)| !is_code && after_mark(line).is_some()) {
+    let hidden = markdown::unclosed_fence(text.split('\n')).and_then(|from| {
+        text.split('\n')
+            .skip(from)
+            .find(|line| after_mark(line).is_some())
+    });
+    if hidden.is_none() && !lines().any(|(line, is_code)| !is_code && after_mark(line).is_some()) {
         return Ok(None);
     }
     let mut chunks = Vec::new();
@@ -91,6 +110,11 @@ pub fn read(
                 ..Chunk::default()
             };
             chunks.push(std::mem::replace(&mut current, next));
+        }
+        if !is_code && line.strip_prefix("**").and_then(bold_number).is_some() {
+            faults.push(Fault::BoldNumber {
+                line: line.trim_end().to_owned(),
+            });
         }
         let Some(listed) = (!is_code).then(|| after_mark(line)).flatten() else {
             current.lines.push(line.to_owned());
@@ -120,6 +144,9 @@ pub fn read(
     chunks.push(current);
     faults.extend(too_many(&chunks, limit));
     faults.extend(shared_names(&chunks));
+    faults.extend(hidden.map(|line| Fault::OpenFence {
+        line: line.trim().to_owned(),
+    }));
     if !faults.is_empty() {
         return Err(faults);
     }
@@ -158,10 +185,12 @@ impl Chunk {
 }
 
 fn question_of(line: &str) -> Option<String> {
-    let rest = line.strip_prefix("**Q")?;
-    let (number, _) = rest.split_once("**")?;
-    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| format!("Q{number}"))
+    bold_number(line.strip_prefix("**Q")?).map(|number| format!("Q{number}"))
+}
+
+fn bold_number(after_opening: &str) -> Option<&str> {
+    let (number, _) = after_opening.split_once("**")?;
+    (!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())).then_some(number)
 }
 
 fn after_mark(line: &str) -> Option<&str> {

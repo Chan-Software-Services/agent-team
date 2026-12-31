@@ -748,6 +748,61 @@ fn a_line_inside_a_code_fence_starts_no_question_and_names_no_picture() {
     );
 }
 
+fn faults_of(text: &str) -> Vec<String> {
+    let faults = pictures::read(text, 10, at_root).expect_err("faults");
+    faults.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn a_one_line_fence_and_the_other_fences_mark_hide_no_picture() {
+    for before in ["```team x```", "```\n~~~\n```", "~~~\n```\n~~~"] {
+        let text = format!("**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png");
+        let pictured = pictures::read(&text, 10, at_root)
+            .expect("no fault")
+            .expect("pictured");
+        assert_eq!(
+            pictured.first,
+            section(
+                &format!("**Q1** - Run it?\n{before}\nPictures: A"),
+                &["/a/A-phone.png"]
+            )
+        );
+        assert_eq!(pictured.followed_by, []);
+    }
+}
+
+#[test]
+fn a_pictures_line_after_a_fence_that_never_closes_is_refused() {
+    assert_eq!(
+        faults_of("**Q1** - Run it?\n```\nPictures: /a/A-phone.png"),
+        [
+            "the line \"Pictures: /a/A-phone.png\" stands after a code fence that never closes, so close the fence"
+        ]
+    );
+}
+
+#[test]
+fn a_bold_number_with_no_q_is_refused_in_a_text_with_pictures_alone() {
+    let numbered =
+        "**1** - Shape?\nPictures: /a/A-phone.png\n\n**2** - Colour?\nPictures: /a/A-desk.png";
+    let rule = "starts with a bold number, and in an ask with pictures a question starts **Q<n>** and no other line starts with a bold number";
+    assert_eq!(
+        faults_of(numbered),
+        [
+            format!("the line \"**1** - Shape?\" {rule}"),
+            format!("the line \"**2** - Colour?\" {rule}"),
+        ]
+    );
+    assert_eq!(
+        faults_of("**Q1** - Shape?\nPictures: /a/A-phone.png\n\n**2** - Colour?"),
+        [format!("the line \"**2** - Colour?\" {rule}")]
+    );
+    assert_eq!(
+        pictures::read("**1** - Shape?\n\n**2** - Colour?", 10, at_root),
+        Ok(None)
+    );
+}
+
 #[test]
 fn every_fault_of_the_pictures_is_given_together() {
     let text = "Pictures: gone.png\n\n**Q1**\nPictures: /a/A-1.png, /a/B-1.png, /a/C-1.png\n\n**Q2**\nPictures:\n\n**Q3**\nPictures: /b/A-2.png, /b/A-3.png";

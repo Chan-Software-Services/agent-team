@@ -434,9 +434,9 @@ opens() {
   mkdir -p "$dir" "$odd"
   echo '{}' | tee "$dir/page.json" >"$odd/page.json"
   event blocked '{reason: "an earlier one", cause: "worker", role: "planner", session: "f0000001"}'
-  sends planner blocked what=open-prototype "why=$dir ~${odd#"$HOME"} 1B"
+  sends planner blocked what=open-prototype "why=$dir ~${odd#"$HOME"} 2B1"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "${lines[-1]}" "no hand-off for BLOCKED open-prototype: run $(opens "--dir $dir --dir $wt/.scratch/task/odd\\;name --option 1B"), then team post --interview T7 --file <a file with the link it prints>, then team-log T7 resumed id=blocked-2"
+  assert_equal "${lines[-1]}" "no hand-off for BLOCKED open-prototype: run $(opens "--dir $dir --dir $wt/.scratch/task/odd\\;name --option 2B1"), then team post --interview T7 --file <a file with the link it prints>, then team-log T7 resumed id=blocked-2"
   # No option named: the first of the latest round is drawn.
   sends planner blocked what=open-prototype "why=$dir"
   run_bin -0 team-next T7 --report "$id"

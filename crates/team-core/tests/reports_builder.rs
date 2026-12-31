@@ -805,7 +805,12 @@ fn a_pr_carries_a_ticket_whose_only_open_box_is_inside_a_code_fence_and_none_wit
     let world = World::new();
     world.ticket("01-slug", &["- [x] done", "```", "- [ ] quoted", "```"]);
     world.ticket("02-slug", &["~~~", "- [ ] quoted", "~~~", "- [ ] not done"]);
-    let list = json!([world.listed("01", "ready"), world.listed("02", "ready")]);
+    world.ticket("03-slug", &["```one line```", "- [ ] not done"]);
+    let list = json!([
+        world.listed("01", "ready"),
+        world.listed("02", "ready"),
+        world.listed("03", "ready"),
+    ]);
     let events = world.pr(&world.code_listing(&list)).unwrap();
     let carried: Vec<&str> = events
         .iter()
