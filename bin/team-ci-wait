@@ -86,9 +86,12 @@
 # --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
 # logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's
 # (pulls/<n>/files, every page), or with --run the branch's from the project's base
-# (compare/<base>...<head>). A workflow run of the head that is not completed holds the wait
-# whatever the checks show, since in a re-run's or a push's first seconds the head's checks may list
-# only another workflow's, and an earlier attempt's failure may yet be replaced.
+# (compare/<base>...<head>). At the end of a trial commit the queue gave up (below), it reads the
+# annotations of each cancelled shard of a roll-up none of whose shards failed
+# (check-runs/<job id>/annotations?per_page=100).
+# A workflow run of the head that is not completed holds the wait whatever the checks show, since in
+# a re-run's or a push's first seconds the head's checks may list only another workflow's, and an
+# earlier attempt's failure may yet be replaced.
 # A run GitHub does not list yet holds nothing, so a reading of no check, or of every check passed,
 # counts only once it has stood for 2 minutes of looks (SETTLE_SECONDS), with no run open and no new
 # check listed: until then any of these restarts it. The required checks are the project's
@@ -289,11 +292,14 @@
 # closed PR as on a head, but that a merged PR's closed end lists in failures each check of the
 # trial commit that has failed at that look, with no wait on the rest; when a check of the trial
 # commit failed, as a failure, exit 1, left out of that look the cancelled and pending checks, since
-# the rest of a commit the queue gives up are cancelled, and a failed roll-up none of whose shards
-# failed, which then failed only for that, and each required check no check of the whole look lists
-# (a cancelled or pending one counts as listed) named in its class (infrastructure while a workflow
-# run of that look is still open, else the rules'), that reading first held for 2 minutes of looks
-# as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
+# the rest of a commit the queue gives up are cancelled, and a failed roll-up whose unpassed shards
+# were each cancelled with their run: a failure annotation of the shard's check run names a cancel
+# of the run, by someone or by a newer run of its concurrency group, and each other one is such a
+# name or the line of any cancel, so that a shard cut off at its time limit, or annotations that
+# cannot be read, leave the roll-up a failure; and each required check no check of the whole look
+# lists (a cancelled or pending one counts as listed) named in its class (infrastructure while a
+# workflow run of that look is still open, else the rules'), that reading first held for 2 minutes
+# of looks as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
 # refused with it. With --look it takes one readable look at the trial commit, as for a PR, with no
 # grace, for team-land to say whether a trial commit it cannot mark is green on its other checks: a
 # required check no check of the look lists is named pending, "<name> (not reported)", and an entry
@@ -1059,6 +1065,22 @@ unreported() {
     | [$required[] | select(. != "agent-review" and (IN($listed[]) | not))]' "$dir/look"
 }
 
+# cancelled_with_run <job id>: whether the annotations of the job's check run show that it was
+# cancelled with its run: one of level failure names a cancel of the run, by someone or by a newer
+# run of its concurrency group, and every one of that level is such a name or the line of any
+# cancel. A job cut off at its time limit concludes cancelled too, so annotations that cannot be
+# read, or that say anything else, show nothing.
+cancelled_with_run() {
+  gh_read "$dir" "annotations-$1" "repos/$repo/check-runs/$1/annotations?per_page=100" || return 1
+  jq -e '
+    def of_the_run: startswith("The run was canceled by @")
+      or startswith("Canceling since a higher priority waiting request for ");
+    type == "array" and length < 100
+    and ([.[] | select(.annotation_level == "failure") | .message]
+      | any(.[]; of_the_run) and all(.[]; of_the_run or . == "The operation was canceled."))' \
+    "$dir/annotations-$1" >/dev/null
+}
+
 # stood: keeps the clock of the reading now standing, the names of the look's checks, and succeeds
 # once it has stood for SETTLE_SECONDS of looks; a new name restarts it.
 stood() {
@@ -1140,13 +1162,23 @@ while :; do
       entry=$(jq -r .entry "$dir/look")
       if [[ $entry != "$group" ]]; then
         # The queue gave this commit up: a failed check is why, and the rest were cancelled or
-        # left, which count as reported. So does a roll-up none of whose shards failed, which
-        # failed only since they were cancelled. A required check none lists is held for the settle.
-        jq --argjson stuck '[]' --argjson queued '[]' "$UNPASSED"'
-          [unpassed | select(.bucket == "fail")] as $failed
-          | [$failed[] | .run_id as $run
-             | select(.shards != [] and (any(.shards[]; [$run, .] | IN($failed[] | [.run_id, .name])) | not))
-             | .link] as $rolled
+        # left, which count as reported. So does a roll-up whose unpassed shards were each
+        # cancelled with their run, which failed only for that. A shard cut off at its time limit
+        # reads cancelled too, so without that certainty the roll-up stays a failure. A required
+        # check none lists is held for the settle.
+        jq -c --argjson stuck '[]' --argjson queued '[]' "$UNPASSED"'
+          . as $look | [unpassed | select(.bucket == "fail")] as $failed
+          | [$failed[] | .run_id as $run | .shards as $shards
+             | select($shards != [] and (any($shards[]; [$run, .] | IN($failed[] | [.run_id, .name])) | not))
+             | {link, jobs: [$look.checks[] | select(.name | IN($shards[])) | ids | select(.run_id == $run) | .job_id]}]' \
+          "$dir/look" >"$dir/rollups"
+        cancelled=()
+        while IFS= read -r id; do
+          ! cancelled_with_run "$id" || cancelled+=("$id")
+        done < <(jq -r '[.[].jobs[]] | unique[]' "$dir/rollups")
+        jq --slurpfile rollups "$dir/rollups" \
+          --argjson cancelled "$(jq -cn '$ARGS.positional | map(tonumber)' --args "${cancelled[@]}")" '
+          [$rollups[0][] | select(.jobs - $cancelled == []) | .link] as $rolled
           | .checks |= map(select(.bucket != "cancel" and .bucket != "pending" and (.link | IN($rolled[]) | not)))' \
           "$dir/look" >"$dir/look.left"
         if jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look.left" >/dev/null; then

@@ -85,7 +85,7 @@
 # for trial runs of <base>'s queue that the queue replaced or dropped, of any PR, and cancels those
 # that two looks at least 30 seconds apart found so (bin/lib/replaced-runs.sh), one line each. As it
 # ends dequeued it looks again, and where a run still waits for its cancel, once more 30 seconds
-# later, before it ends. What a look cannot read, or a cancel GitHub refuses but for its rate
+# later, before it ends. What a look cannot read, or a cancel that fails but for GitHub's rate
 # limit, is said in one line, and neither changes the landing's outcome or exit status.
 # It prints what it does as it goes, each line starting "team-land: " with the text of a
 # team-ci-wait end indented under its line, then each line that wait printed on stderr (as that

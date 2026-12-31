@@ -117,11 +117,11 @@ rules_require() {
 }
 
 # gh answers each read (the PR, its head's check runs and statuses, the head's runs, the
-# repository's runs in progress, a run, a run's jobs, a job) from the latest answer at or before the
-# current look, in gh api -i's form through tests/helpers/github-api.bash, a 304 when the read
-# sends the answer's ETag; the merge queue's GraphQL read and a --paginate read print the answer as
-# gh does with no -i. Each call is one line of $GH_DIR/calls, its arguments with -i and an -H
-# header left out. Anything unplanned fails.
+# repository's runs in progress, a run, a run's jobs, a job, a check run's annotations) from the
+# latest answer at or before the current look, in gh api -i's form through
+# tests/helpers/github-api.bash, a 304 when the read sends the answer's ETag; the merge queue's
+# GraphQL read and a --paginate read print the answer as gh does with no -i. Each call is one line
+# of $GH_DIR/calls, its arguments with -i and an -H header left out. Anything unplanned fails.
 stub_gh() {
   stub_script gh <<'EOF'
 source "$GITHUB_STUB_HELPER"
@@ -149,6 +149,7 @@ case "${args[*]}" in
   "api repos/owner/proj/actions/runs/"*) what=run-${GITHUB_ENDPOINT##*/} ;;
   "api --allow-escape-sequences repos/owner/proj/actions/jobs/"*"/logs") what=${GITHUB_ENDPOINT%/logs} what=log-${what##*/} ;;
   "api repos/owner/proj/actions/jobs/"*) what=job-${GITHUB_ENDPOINT##*/} ;;
+  "api repos/owner/proj/check-runs/"*"/annotations?per_page=100") what=${GITHUB_ENDPOINT%/annotations*} what=annotations-${what##*/} ;;
   "api repos/owner/proj/branches/dev") what=branch ;;
   "api repos/owner/proj/rules/branches/dev --paginate") what=rules ;;
   "api repos/owner/proj/rulesets/"*) what=ruleset-${GITHUB_ENDPOINT##*/} ;;
@@ -186,6 +187,15 @@ EOF
 entry() {
   answer "$1" entry "$(jq -cn --arg state "$2" --arg trial "${3:-}" '{data: {repository: {pullRequest: {state: $state,
     mergeQueueEntry: (if $trial == "" then null else {headCommit: {oid: $trial}} end)}}}}')"
+}
+
+# annotations <look> <job id> <message>...: the annotations of a job's check run, from <look> on,
+# each of level failure.
+annotations() {
+  local look=$1 job=$2
+  shift 2
+  answer "$look" "annotations-$job" \
+    "$(jq -cn '[$ARGS.positional[] | {annotation_level: "failure", message: .}]' --args "$@")"
 }
 
 # check_run <name> <status> [<conclusion> [<run id> [<job id>]]]: one check run of a commit as the
@@ -2305,14 +2315,64 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   head_runs 0
   statuses 0
   job 0 97002 runner-1 "Set up job=success" "Run actions/checkout@v4=failure"
+  annotations 0 97003 "The run was canceled by @owner." "The operation was canceled."
   both --merge-group "$trial" "$url"
   assert_equal "$status" 1
   assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class])]' <<<"$output")" \
     '["failed",["data","infrastructure"]]'
+  # Beside a shard of its run that failed it is that failure's roll-up, named as one, and no
+  # annotations are read for it.
+  : >"$GH_DIR/calls"
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed failure 7001 97005)" \
+    "$(check_run "test-shards (2)" completed cancelled 7001 97003)"
+  job 0 97005 runner-1 "Set up job=success" "Run tests=failure"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class])]' <<<"$output")" \
+    '["failed",["test-shards (1)","pr"],["test","rollup"]]'
+  assert_equal "$(grep -c annotations "$GH_DIR/calls")" 0
+  # A failed shard of another run is no reason to keep it.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)" \
+    "$(check_run "test-shards (1)" completed failure 7002 97005)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -c '[.outcome, (.failures[] | [.name, .class])]' <<<"$output")" \
+    '["failed",["test-shards (1)","pr"]]'
+  assert_equal "$(jq -r '.text | contains("roll-up: test,")' <<<"$output")" false
   # Alone, it is no reason the commit was given up.
   echo 0 >"$GH_DIR/look"
   entry 0 OPEN 6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f
   check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -r .outcome <<<"$output")" other-head
+}
+
+# GitHub concludes a job that ran past its time limit as cancelled too: its roll-up's failure is
+# a failure. So is one whose shard's cancel cannot be told for the run's.
+@test "--merge-group names a roll-up whose shard was cut off at its time limit, with the queue's commit given up" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  entry 0 OPEN
+  check_runs 0 "$(check_run test completed failure 7001 97001)" "$(check_run "test-shards (1)" completed cancelled 7001 97003)"
+  head_runs 0
+  statuses 0
+  job 0 97001 runner-1 "Set up job=success" "Run tests=failure"
+  annotations 0 97003 "The job has exceeded the maximum execution time of 50m0s" "The operation was canceled."
+  # Annotations that cannot be read, none that names the run's cancel, and one of a kind not known.
+  for annotated in time-limit fail unnamed unknown; do
+    case $annotated in
+      fail) answer 0 annotations-97003 fail ;;
+      unnamed) annotations 0 97003 "The operation was canceled." ;;
+      unknown) annotations 0 97003 "The run was canceled by @owner." "Something new happened." ;;
+    esac
+    echo 0 >"$GH_DIR/look"
+    both --merge-group "$trial" "$url"
+    assert_equal "$status" 1
+    assert_equal "$annotated $(jq -c '[.outcome, (.failures[] | [.name, .class])]' <<<"$output")" \
+      "$annotated "'["failed",["test","pr"]]'
+  done
+  # A newer run of its concurrency group cancelled it: the run's cancel, and no failure.
+  annotations 0 97003 "Canceling since a higher priority waiting request for CI-merge_group-x exists"
+  echo 0 >"$GH_DIR/look"
   both --merge-group "$trial" "$url"
   assert_equal "$(jq -r .outcome <<<"$output")" other-head
 }

@@ -13,18 +13,24 @@
 #                      not ended, reads the queue's entries and whether each such run's head is a
 #                      commit of <base>, in one GraphQL query after the list. A run whose head no
 #                      entry has and <base> does not hold is replaced. One that an earlier look, at
-#                      least 30 s before, found replaced too is cancelled, once for each attempt.
+#                      least 30 s before, found replaced too is cancelled, once for each attempt:
+#                      a cancel counts as sent only when GitHub accepted or refused it, and one
+#                      that failed for its rate limit or another passing reason (no HTTP status, a
+#                      408, a 429, a 5xx) is sent again by a later look.
 #                      A list or a queue not read whole cancels nothing and starts the two looks
 #                      again.
-#                      Prints a line for each cancel and each cancel GitHub refused, but for its
-#                      rate limit, which a later look tries again with nothing said, and one for a
-#                      read that failed, not again while it goes on failing the same way. The caller
-#                      appends "|| true": a look is no part of what it waits for.
+#                      Prints a line for each cancel and each cancel GitHub refused, one for a
+#                      passing failure of a cancel, once for its run attempt and none for the rate
+#                      limit, and one for a read that failed, not again while it goes on failing
+#                      the same way. The caller appends "|| true": a look is no part of what it
+#                      waits for.
 #   replaced_runs_pending <state file>
-#                      whether the last look left a replaced run whose cancel is not yet tried.
+#                      whether the last look left a replaced run whose cancel GitHub has neither
+#                      accepted nor refused.
 #
 # The state file is the looks' shared memory, {seen: {<run id>-<attempt>: the epoch seconds a look
-# first found it replaced}, tried: [those a cancel was sent for], said: the failed read last said}.
+# first found it replaced}, tried: [those whose cancel GitHub accepted or refused], unsent: [those
+# whose passing failure was said], said: the failed read last said}.
 
 # shellcheck shell=bash
 
@@ -44,9 +50,9 @@ replaced_runs_unread() {
 }
 
 replaced_runs_look() {
-  local work=$1/replaced repo=$2 base=$3 state=$4 live replaced due query shas sha i=0 now rc key id pr
+  local work=$1/replaced repo=$2 base=$3 state=$4 live replaced due query shas sha i=0 now rc key id pr failed
   mkdir -p "$work"
-  [[ -s $state ]] || echo '{"seen": {}, "tried": [], "said": ""}' >"$state"
+  [[ -s $state ]] || echo '{"seen": {}, "tried": [], "unsent": [], "said": ""}' >"$state"
   if ! gh_read "$work" runs "repos/$repo/actions/runs?event=merge_group&per_page=100"; then
     replaced_runs_unread "$state" "the merge queue's runs cannot be read: $(<"$work/error")"
     return 0
@@ -108,7 +114,16 @@ replaced_runs_look() {
       0) printf 'cancelled the trial run %s of #%s: the merge queue replaced its trial commit %s\n' "$id" "$pr" "${sha:0:7}" ;;
       # The limit stands, so this and the rest wait for a later look.
       3) return 0 ;;
-      *) printf 'the replaced trial run %s of #%s could not be cancelled: %s\n' "$id" "$pr" "$(<"$work/error")" ;;
+      *)
+        failed="the replaced trial run $id of #$pr could not be cancelled: $(<"$work/error")"
+        # A 4xx is GitHub's refusal, but for a timeout and a throttle.
+        if [[ $GH_STATUS != 4?? || $GH_STATUS == 408 || $GH_STATUS == 429 ]]; then
+          jq -e --arg key "$key" '.unsent | index($key)' "$state" >/dev/null || printf '%s\n' "$failed"
+          replaced_runs_write "$state" '.unsent |= (. + [$key] | unique)' --arg key "$key"
+          continue
+        fi
+        printf '%s\n' "$failed"
+        ;;
     esac
     replaced_runs_write "$state" '.tried += [$key]' --arg key "$key"
   done <<<"$due"

@@ -115,13 +115,17 @@ merge_runs() {
 }
 
 # queued <look> [<head>...]: dev's merge queue from <look> on, as the read of the replaced runs gets
-# it: an entry on each head ("none": one with no trial commit yet). Each head asked about is on dev
-# if ON_BASE names it, else it is not.
+# it: an entry on each head ("none": one with no trial commit yet). Each head asked about compares
+# with dev as behind it if ON_BASE names it, identical if AT_BASE does, ahead if AHEAD does, else
+# diverged.
 queued() {
   local look=$1
   shift
-  answer "$look" queue "$(jq -cn --arg base "${ON_BASE:-}" '{on_base: ($base | split(" ")), data: {repository: {mergeQueue: {entries: {
-    pageInfo: {hasNextPage: false}, nodes: [$ARGS.positional[] | {headCommit: (if . == "none" then null else {oid: .} end)}]}}}}}' --args "$@")"
+  answer "$look" queue "$(jq -cn --arg behind "${ON_BASE:-}" --arg identical "${AT_BASE:-}" --arg ahead "${AHEAD:-}" '
+    def named($head; $as): $head | split(" ") | map({(.): $as}) | add // {};
+    {compared: (named($behind; "BEHIND") + named($identical; "IDENTICAL") + named($ahead; "AHEAD")),
+      data: {repository: {mergeQueue: {entries: {pageInfo: {hasNextPage: false},
+        nodes: [$ARGS.positional[] | {headCommit: (if . == "none" then null else {oid: .} end)}]}}}}}' --args "$@")"
 }
 
 # The cancels sent, each "<look> <run id>".
@@ -216,9 +220,9 @@ case $body in
   refuse:*) echo '{"errors": []}'; echo "gh:${body#refuse:}" >&2; exit 1 ;;
 esac
 if [[ $what == queue ]]; then
-  body=$(jq -c --arg q "$4" '(.on_base // null) as $base | if $base == null then . else del(.on_base)
+  body=$(jq -c --arg q "$4" '.compared as $compared | if $compared == null then . else del(.compared)
     | .data.repository.ref = ([$q | scan("(h[0-9]+): compare\\(headRef: \"([0-9a-f]{40})\"\\)")]
-      | map({(.[0]): {status: (if .[1] as $sha | $base | index($sha) then "BEHIND" else "DIVERGED" end)}}) | add) end' <<<"$body")
+      | map({(.[0]): {status: ($compared[.[1]] // "DIVERGED")}}) | add) end' <<<"$body")
 fi
 answer "$body"
 EOF
@@ -1163,11 +1167,35 @@ SH
   assert_equal "$(looks | head -n 4 | tr '\n' ' ')" "list queue list queue "
 }
 
-@test "a run whose head is on the base is left alone" {
-  merge_runs 0 "$(merge_run 11 5 "$t1")" "$(merge_run 13 4 "$merge")"
-  ON_BASE=$merge queued 0 "$t2"
+# A head that landed is behind the base's tip, or is the tip. A dropped commit built on the tip is
+# ahead of it.
+@test "a run whose head is on the base is left alone, its tip included, and one ahead of it is cancelled" {
+  local tip=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f ahead=2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a
+  merge_runs 0 "$(merge_run 11 5 "$t1")" "$(merge_run 13 4 "$merge")" "$(merge_run 15 3 "$tip")" \
+    "$(merge_run 16 2 "$ahead")"
+  ON_BASE=$merge AT_BASE=$tip AHEAD=$ahead queued 0 "$t2"
   land_on_looks 3
-  assert_equal "$(cancels)" "1 11"
+  assert_equal "$(cancels)" $'1 11\n1 16'
+}
+
+@test "a run found replaced, then live, waits two looks again" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  queued 1 "$t1"
+  queued 2 "$t2"
+  land_on_looks 5
+  assert_equal "$(cancels)" "3 11"
+}
+
+@test "a cancel GitHub's rate limit refused is sent again by a later look" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  answer 0 cancel-11 "refuse: You have exceeded a secondary rate limit. (HTTP 403)"
+  answer 2 cancel-11 '{}'
+  land_on_looks 10
+  assert_equal "$(cancels | cut -d' ' -f2 | tr '\n' ' ')" "11 11 "
+  assert_equal "$(grep -c "could not be cancelled" <<<"$output")" 0
+  assert_equal "$(grep -c "cancelled the trial run 11 of #5" <<<"$output")" 1
 }
 
 @test "a run of another base's queue, one of another event and one that ended are left alone" {
@@ -1230,6 +1258,21 @@ SH
   queued 0 "$t2"
   land_on_looks 7
   assert_equal "$(cancels)" $'1 11\n4 11'
+}
+
+# A dropped connection, a server's error, a timeout and a throttle say nothing of the run.
+@test "a cancel that failed for a passing reason is sent again by a later look, its failure said once" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  answer 0 cancel-11 fail
+  answer 2 cancel-11 "refuse: Server Error (HTTP 502)"
+  answer 3 cancel-11 "refuse: Request Timeout (HTTP 408)"
+  answer 4 cancel-11 "refuse: Too Many Requests (HTTP 429)"
+  answer 5 cancel-11 '{}'
+  land_on_looks 10
+  assert_equal "$(cancels | tr '\n' ',')" "1 11,2 11,3 11,4 11,5 11,"
+  assert_equal "$(grep -c "could not be cancelled" <<<"$output")" 1
+  assert_equal "$(grep -c "cancelled the trial run 11 of #5" <<<"$output")" 1
 }
 
 @test "two looks at once do not cancel" {
