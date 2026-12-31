@@ -286,14 +286,15 @@ fn has_line(front: &Front<'_>, key: &str) -> bool {
     front.lines.iter().any(|line| value(line, key).is_some())
 }
 
+fn marks(lines: &[&str], key: &str) -> bool {
+    lines
+        .iter()
+        .filter_map(|line| value(line, key))
+        .any(|held| !held.trim().is_empty())
+}
+
 fn carries(text: &str, key: &str) -> bool {
-    Front::of(text).is_some_and(|front| {
-        front
-            .lines
-            .iter()
-            .filter_map(|line| value(line, key))
-            .any(|held| !held.trim().is_empty())
-    })
+    Front::of(text).is_some_and(|front| marks(&front.lines, key))
 }
 
 #[must_use]
@@ -305,7 +306,8 @@ pub fn unlisted_warning(memory: &str) -> String {
 
 #[must_use]
 pub fn is_daniels(text: &str) -> bool {
-    carries(text, WORD) || carries(text, ASKED)
+    let lines = Front::of(text).map_or_else(|| text.lines().collect(), |front| front.lines);
+    marks(&lines, WORD) || marks(&lines, ASKED)
 }
 
 fn is_label(old: &str, new: &str) -> bool {

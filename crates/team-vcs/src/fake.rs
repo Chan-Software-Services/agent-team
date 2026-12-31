@@ -7,7 +7,9 @@ use team_model::canonical::RepoMoves;
 use team_model::error::{Error, PlatformReason, VcsReason};
 
 use crate::lineage::{self, Git, GitOutput};
-use crate::types::{Capabilities, Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite};
+use crate::types::{
+    Capabilities, ChangedFile, Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite,
+};
 use crate::vcs::Vcs;
 
 pub const UNREACHABLE: &str = "the scripted GitHub is unreachable";
@@ -255,6 +257,16 @@ impl Vcs for FakeVcs {
 
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
         lineage::files(&PlainGit, dir)
+    }
+
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        lineage::changed_files(&PlainGit, repo, before, after, under)
     }
 }
 

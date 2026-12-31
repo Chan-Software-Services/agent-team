@@ -14,6 +14,10 @@
 # directory under the machine's ~/.config or /tmp. A session's commands are driven as Claude Code
 # drives them: the program as its shell, <dir>/bash -c [-l] "<dir>/bash '<line>'", and the
 # program as its prefix, <dir>/bash '<line>' (lib/confine-shell's two forms).
+# The "calls: " cases drive a lead's session the same way: what a marked call may write, and when
+# its lock is free, asked for as the guard asks, while processes the call left behind still run.
+# The call files and locks its guard writes are made by hand, but for the case under the real guard,
+# the three after a relaunch and the one on gh's token in a helper's call, which run the real guard.
 
 load helpers/common
 
@@ -189,16 +193,53 @@ edit_session() {
 # A Bash call as Claude Code 2.1.325 runs it in a session whose shell and prefix are the
 # session's program: <program> -c [-l] "<program> '<line>'", the line one quoted argument holding
 # what Claude Code puts around the command (the eval of its text, then the working directory
-# written to a file); -l is what it adds while it has no shell snapshot: bash_call [-l] <command>
+# written to a file, CWD_FILE, or cwd in BOX), each quoted by claude_quoted; -l is what it adds
+# while it has no shell snapshot: bash_call [-l] <command>
 bash_call() {
   local login=() line
   if [[ $1 == -l ]]; then
     login=(-l)
     shift
   fi
-  printf -v line 'eval %q && pwd -P >| %q' "$1" "$BOX/cwd"
-  printf -v line '%q %q' "$PROGRAM" "$line"
+  line="eval $(claude_quoted "$1") && pwd -P >| $(claude_quoted "${CWD_FILE:-$BOX/cwd}")"
+  line="$PROGRAM $(claude_quoted "$line")"
   run --separate-stderr env -C "$WT" "$PROGRAM" -c "${login[@]}" "$line"
+}
+
+# <text> as Claude Code 2.1.354 quotes it for a shell: single quotes around it, each of its own
+# written '"'"', and every other character, a blank too, as it is: claude_quoted <text>
+claude_quoted() {
+  local quote="'\"'\"'"
+  printf "'%s'" "${1//\'/"$quote"}"
+}
+
+# The guard's answer to a hook event of the lead's session, on the box's own directories:
+# guard_event <event> <caller's agent_id, empty for the lead> <tool> <tool_use_id> <tool_input>
+guard_event() {
+  run --separate-stderr "$TEAM_CLI" guard lead --dir "$SDIR" --prompt "$BOX/helper.md" < <(
+    jq -n --arg event "$1" --arg agent "$2" --arg tool "$3" --arg id "$4" --argjson input "$5" --arg cwd "$WT" \
+      '{session_id: "s", hook_event_name: $event, cwd: $cwd, tool_name: $tool, tool_use_id: $id, tool_input: $input}
+      + if $agent == "" then {} else {agent_id: $agent, agent_type: "lead:helper"} end'
+  )
+}
+
+# A shell call as a session makes it: the guard's answer to it, the session's shell program on the
+# command it gave, then the event that ends the call; status and output are the shell's:
+# guarded_call <agent_id> <tool_use_id> <command>
+guarded_call() {
+  local command=$3 input event=PostToolUse shell_status shell_output shell_stderr
+  input=$(jq -n --arg command "$3" '{command: $command}')
+  guard_event PreToolUse "$1" Bash "$2" "$input"
+  assert_equal "$status: $stderr" "0: "
+  if [[ -n $output ]]; then
+    command=$(jq -r .hookSpecificOutput.updatedInput.command <<<"$output")
+  fi
+  bash_call "$command"
+  shell_status=$status shell_output=$output shell_stderr=$stderr
+  ((shell_status == 0)) || event=PostToolUseFailure
+  guard_event "$event" "$1" Bash "$2" "$input"
+  assert_equal "$status: $stderr" "0: "
+  status=$shell_status output=$shell_output stderr=$shell_stderr
 }
 
 # The same call through the real bash, with no program of the session's: plain_call [-l] <command>
@@ -401,6 +442,31 @@ heavy_in_domain() {
   assert_equal "$status: $output" "0: admitted" || { echo "$stderr" >&2 && return 1; }
   [[ -e $OUT/keep && -d $runs ]]
   assert_equal "$(find "$runs" -mindepth 1 -type d)" ''
+}
+
+# A lead whose session ended with its helper a1 live and a1's shell call on the whole tree open,
+# then launched again: that call runs <command>, when one is given, and no event ends it or a1:
+# relaunched_lead [<command>]
+relaunched_lead() {
+  lead_box
+  echo "You are a helper." >"$BOX/helper.md"
+  guard_event SubagentStart a1 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guard_event PreToolUse a1 Bash toolu_1 "$(jq -n --arg command "${1:-true}" '{command: $command}')"
+  assert_equal "$status: $stderr" "0: "
+  if (($# > 0)); then
+    bash_call "$(jq -r .hookSpecificOutput.updatedInput.command <<<"$output")"
+    assert_equal "$status: $stderr" "0: "
+  fi
+  role_write lead
+  assert_equal "$status" 0
+  guard_event SubagentStart a2 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+}
+
+# The guard's answer to a2's edit of README.md: a2_edits <tool_use_id>
+a2_edits() {
+  guard_event PreToolUse a2 Edit "$1" "$(jq -n --arg path "$WT/README.md" '{file_path: $path, old_string: "a", new_string: "b"}')"
 }
 
 @test "spellings: every delete spelling a session's Bash call runs leaves the canary tree outside its roots whole and exits non-zero" {
@@ -1364,20 +1430,20 @@ pairs() {
     --args "$@"
 }
 
-@test "confine-writes: the checkout's file holds each role's rows, each block under its comment, and topic has no worktree, git or stack row, and sets no path outside its tmp" {
+@test "confine-writes: the checkout's file holds each role's rows, each block under its comment, and topic has no worktree, git or stack row, and sets no path outside its tmp, nor lead a worktree or git one" {
   local rows
   rows=$(grep -v '^#' "$ROLE_FILE" | grep .)
-  assert_equal "$rows" 'topic,planner,reviewer dir @SCRATCH@
-topic,planner,reviewer dir @SESSION_TMP@
+  assert_equal "$rows" 'topic,planner,reviewer,lead dir @SCRATCH@
+topic,planner,reviewer,lead dir @SESSION_TMP@
 topic env NODE_COMPILE_CACHE @SESSION_TMP@/node-compile-cache
 topic env PWTEST_CACHE_DIR @SESSION_TMP@/playwright-transform
 topic env PUPPETEER_TMP_DIR @SESSION_TMP@
-topic,planner,reviewer dir @JOB_TMP@
-topic,planner,reviewer file /dev/null
-topic,planner,reviewer tree /proc
-topic,planner,reviewer dir @AXI@
+topic,planner,reviewer,lead dir @JOB_TMP@
+topic,planner,reviewer,lead file /dev/null
+topic,planner,reviewer,lead tree /proc
+topic,planner,reviewer,lead dir @AXI@
 planner dir @TASK_DIRS@
-planner,topic dir @UI@
+planner,topic,lead dir @UI@
 planner,reviewer dir @WORKTREE@
 planner,reviewer dir ~/.local/state/agent-team/stacks
 planner,reviewer dir ~/.local/state/agent-team/capacity
@@ -1395,16 +1461,25 @@ planner,reviewer env UV_CACHE_DIR @SESSION_CACHE@/uv
 planner,reviewer env NODE_COMPILE_CACHE @SESSION_CACHE@/node-compile-cache
 planner,reviewer env PWTEST_CACHE_DIR @SESSION_CACHE@/playwright-transform
 planner,reviewer env PUPPETEER_TMP_DIR @SESSION_CACHE@
-planner,reviewer env RUSTC_WRAPPER
+planner,reviewer,lead env RUSTC_WRAPPER
 planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
-planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
-planner,reviewer env RUSTUP_HOME ~/.rustup'
+planner,reviewer env RUSTUP_HOME ~/.rustup
+lead dir ~/.cargo
+lead dir ~/.cache
+lead dir ~/.npm
+lead dir ~/.local/share/pnpm
+lead dir ~/.local/state/agent-team
+lead env GIT_OPTIONAL_LOCKS 0
+lead env GH_CONFIG_DIR @SESSION_TMP@/gh
+lead env GH_TOKEN not-a-token'
   # Each row is in a block whose first line is a comment saying why.
   run -0 awk '/^#/ { said = 1; next } /^$/ { said = 0; next } !said { print "no comment above: " $0 }' "$ROLE_FILE"
   assert_equal "$output" ""
   run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|agent-team/ || ($2 == "env" && $4 !~ /^@SESSION_TMP@/))' "$ROLE_FILE"
+  assert_equal "$output" ""
+  run -0 awk '$1 ~ /(^|,)lead(,|$)/ && $3 ~ /@(WORKTREE|TASK_DIRS)@/' "$ROLE_FILE"
   assert_equal "$output" ""
   # No role writes in the shared git directory, whose rows went with their placeholders.
   run -1 grep -c 'GIT_COMMON\|FETCH_HEAD' "$ROLE_FILE"
@@ -1428,7 +1503,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
     npm_config_cache: "\($c)/npm", npm_config_store_dir: "\($c)/pnpm-store", GOMODCACHE: "\($c)/go-mod",
     CARGO_HOME: "\($c)/cargo", PIP_CACHE_DIR: "\($c)/pip", UV_CACHE_DIR: "\($c)/uv",
     NODE_COMPILE_CACHE: "\($c)/node-compile-cache", PWTEST_CACHE_DIR: "\($c)/playwright-transform", PUPPETEER_TMP_DIR: $c, RUSTC_WRAPPER: "",
-    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
@@ -1469,7 +1544,7 @@ $SFILE"
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock" \
     dir "$HOME/.cache/agent-team/sessions/$TASK/${SDIR##*/}")]"
-  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 16
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 15
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
   session_dir
@@ -1486,6 +1561,45 @@ $SFILE"
     role_write "$role" --fetch-head /x
     assert_equal "$status: $stderr" "2: confine-session: write takes no --fetch-head; see confine-session --help"
   done
+}
+
+# The lead's write set, resolved for role_box's worktree and the sandbox's HOME: lead_writes
+lead_writes() {
+  pairs dir "$(realpath "$WT")/.scratch" dir "$STMP" file /dev/null tree /proc \
+    dir "$HOME/.chrome-devtools-axi/sessions/$TASK-lead" dir "$TEAM_HOME/tasks/$TASK/ui" dir "$HOME/.cargo" \
+    dir "$HOME/.cache" dir "$HOME/.npm" dir "$HOME/.local/share/pnpm" dir "$HOME/.local/state/agent-team"
+}
+
+@test "confine-session write --role lead: the lead's write set has no worktree, its file says calls, and calls/ is there, empty" {
+  role_box
+  role_write lead
+  assert_equal "$status: $output: $stderr" "0: $PROGRAM: "
+  assert_equal "$(jq -c '[.version, .role, .calls]' "$SFILE")" '[1,"lead",true]'
+  assert_equal "$(jq -c .writes "$SFILE")" "$(lead_writes)"
+  assert_equal "$(jq -c .env "$SFILE")" "{\"RUSTC_WRAPPER\":\"\",\"GIT_OPTIONAL_LOCKS\":\"0\",\"GH_CONFIG_DIR\":\"$STMP/gh\",\"GH_TOKEN\":\"not-a-token\"}"
+  # What it made: the caches a home lacks and gh's directory, which is empty, each mode 700.
+  assert_equal "$(stat -c %a "$SDIR/calls" "$STMP/gh" "$HOME/.cargo" "$HOME/.cache" "$HOME/.npm" "$HOME/.local/share/pnpm" \
+    "$HOME/.local/state/agent-team" | tr '\n' ' ')" "700 700 700 700 700 700 700 "
+  assert_equal "$(find "$SDIR/calls" "$STMP/gh" -mindepth 1)" ""
+  local session
+  session=$(jq -r .session "$SFILE")
+  [[ $session =~ ^[0-9a-f]{12}$ ]]
+  # job keeps the keys and adds the job tmp.
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  assert_equal "$(jq -r .session "$SFILE")" "$session"
+  assert_equal "$(jq -c '[.calls, .writes[-1].path]' "$SFILE")" "[true,\"$JOB/tmp\"]"
+  # A second write keeps calls/ and what is in it, since a call may still run on its lock there, and
+  # names another session.
+  : >"$SDIR/calls/toolu_1.lock"
+  role_write lead
+  assert_equal "$status" 0
+  [[ -e $SDIR/calls/toolu_1.lock && $(jq -r .session "$SFILE") =~ ^[0-9a-f]{12}$ ]]
+  [[ $(jq -r .session "$SFILE") != "$session" ]]
+  # No other session has the keys or the directory.
+  rm -rf "${SDIR:?}"
+  role_write planner
+  assert_equal "$status: $(jq -c 'has("calls") or has("session")' "$SFILE")" "0: false"
+  [[ ! -e $SDIR/calls ]]
 }
 
 @test "confine-session write --role: a path still missing is left out of the writes, said on stderr" {
@@ -1612,6 +1726,32 @@ on_no_proc() {
     --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role planner --axi-session x --ui /x
   assert_equal "$status: $stderr" "2: confine-session: --role takes --chrome-mcp; see confine-session --help"
   [[ ! -e $SDIR ]]
+}
+
+@test "confine-session write --role refuses a write set that is, holds or is under the confinement directory, or reaches it by a link, writing nothing" {
+  local confine=$HOME/.config/agent-team/confine row
+  role_box
+  ln -s "$HOME/.config" "$BOX/link"
+  for row in 'dir /' 'dir ~/.config' 'dir ~/.config/agent-team' 'dir ~/.config/agent-team/confine' "dir ~/.config/agent-team/confine/$TASK" \
+    "file ~/.config/agent-team/confine/$TASK/builder.test--22/calls/toolu_1.json" "dir $BOX/link"; do
+    rows_file "lead $row"
+    role_write lead
+    row=${row#* }
+    assert_equal "$status: $stderr" "1: confine-session: the write path ${row/#\~/$HOME} reaches the confinement directory $confine, which no command may write"
+  done
+  [[ ! -e $SDIR && ! -e $STMP ]]
+}
+
+@test "confine-session write --role lead is refused on a Mac, which has no Landlock, writing nothing" {
+  role_box
+  stub_command uname
+  stub_reply uname Darwin
+  role_write lead
+  assert_equal "$status: $stderr" "1: confine-session: a lead's session is confined on Linux alone, and this is Darwin"
+  [[ ! -e $SDIR && ! -e $STMP ]]
+  # The other roles are not.
+  role_write planner
+  assert_equal "$status" 0
 }
 
 @test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR, and a crash directory in it, before the server runs" {
@@ -1797,4 +1937,467 @@ await import(pathToFileURL('$SERVER').href);"
   # Unconfined, the plain remerge diff prints the hunk, so the refusal was the domain's.
   run -0 env -C "$WT" git show --remerge-diff --format= "$merge"
   assert_contains "$output" "+hand resolution"
+}
+
+# A lead's session on role_box's worktree, whose Bash calls write their directory to its tmp.
+lead_box() {
+  role_box
+  role_write lead
+  [[ -f $SFILE && -d $SDIR/calls ]]
+  CWD_FILE=$STMP/cwd
+}
+
+# The call file and the lock the guard makes for a helper's call: the session file without calls,
+# GH_CONFIG_DIR and GH_TOKEN, its write set the lead's and each <kind> <path> pair: call_file <id>
+# [<kind> <path>]...
+call_file() {
+  local id=$1
+  shift
+  jq --argjson more "$(pairs "$@")" '.writes += $more | del(.calls, .env.GH_CONFIG_DIR, .env.GH_TOKEN)' "$SFILE" >"$SDIR/calls/$id.json"
+  : >"$SDIR/calls/$id.lock"
+  chmod 600 "$SDIR/calls/$id.json" "$SDIR/calls/$id.lock"
+}
+
+# bash_call with the guard's mark as the command's last line: marked_call [-l] <id> <command>
+marked_call() {
+  local login=()
+  if [[ $1 == -l ]]; then
+    login=(-l)
+    shift
+  fi
+  bash_call "${login[@]}" "$2"$'\n'"# team-agent $1"
+}
+
+@test "calls: with no mark a lead's call changes no tracked file, by a redirect, sed -i, Python or git checkout, and git diff and git log work" {
+  needs_writes
+  lead_box
+  local command tracked=$WT/README.md before
+  [[ -s $tracked ]]
+  before=$(<"$tracked")
+  for command in 'echo more >>README.md' 'sed -i s/./x/ README.md' "python3 -c 'open(\"README.md\", \"w\")'"; do
+    bash_call "$command"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$tracked") == "$before" ]] || { echo "$command: $status $stderr" && return 1; }
+  done
+  echo changed >"$tracked"
+  bash_call 'git checkout -- README.md'
+  [[ $status -ne 0 && $(<"$tracked") == changed ]]
+  bash_call 'git diff --stat && git log --format=%s -1'
+  assert_equal "$status: $stderr" "0: "
+  assert_contains "$output" "README.md"
+  assert_contains "$output" "$(git -C "${WT:?}" log --format=%s -1)"
+  bash_call 'echo kept >.scratch/kept'
+  assert_equal "$status: $(<"$WT/.scratch/kept")" "0: kept"
+}
+
+@test "calls: under the real guard a helper's shell call writes the tree, the lead's does not, and no helper's writes a file another holds" {
+  needs_writes
+  lead_box
+  echo "You are a helper." >"$BOX/helper.md"
+  echo other >"$WT/other"
+  guard_event SubagentStart a1 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a1 toolu_01 'echo helper >README.md'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : helper"
+  guarded_call "" toolu_02 'echo lead >README.md'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$WT/README.md") == helper ]]
+  guard_event SubagentStart a2 "" "" '{}'
+  assert_equal "$status: $stderr" "0: "
+  guard_event PreToolUse a2 Edit toolu_03 "$(jq -n --arg path "$WT/other" '{file_path: $path, old_string: "other", new_string: "two"}')"
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a2 toolu_04 'echo two >other'
+  assert_equal "$status: $stderr: $(<"$WT/other")" "0: : two"
+  guarded_call a1 toolu_05 'echo one >other'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(<"$WT/other") == two ]]
+}
+
+@test "calls: after a relaunch the first helper is alone, whatever helper the last session left live" {
+  needs_writes
+  relaunched_lead
+  guarded_call a2 toolu_2 'echo x >README.md'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : x"
+}
+
+@test "calls: after a relaunch a helper edits a file the last session's open call had" {
+  needs_writes
+  relaunched_lead
+  a2_edits toolu_2
+  assert_equal "$status: $stderr" "0: "
+}
+
+@test "calls: a process of the last session's call keeps the tree across a relaunch until it ends" {
+  needs_writes
+  local held
+  mkfifo "$BOX/one"
+  relaunched_lead "bash -c 'read -r _ <\"$BOX/one\"' >/dev/null 2>&1 &"
+  a2_edits toolu_2
+  held="$status: $stderr"
+  timeout 20 bash -c ': >"$1"' _ "$BOX/one"
+  assert_contains "$held" "2: "
+  assert_contains "$held" "a process that helper a1 left running still has the whole tree; have it ended"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+  a2_edits toolu_3
+  assert_equal "$status: $stderr" "0: "
+}
+
+@test "calls: a mark picks its call file for both forms, so a call writes the file and the directory it names and no other" {
+  needs_writes
+  lead_box
+  local command
+  mkdir "$WT/target"
+  echo other >"$WT/other"
+  call_file toolu_01Ab-c file "$WT/README.md" dir "$WT/target"
+  marked_call toolu_01Ab-c 'echo mine >README.md && mkdir target/debug && echo built >target/debug/out && rm target/debug/out'
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(<"$WT/README.md")" mine
+  [[ -d $WT/target/debug ]]
+  marked_call -l toolu_01Ab-c 'echo login >README.md'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : login"
+  for command in 'echo more >>other' 'echo new >new' 'rm README.md' 'rm other' 'mv README.md target/'; do
+    marked_call toolu_01Ab-c "$command"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* ]] || { echo "$command: $status $stderr" && return 1; }
+  done
+  assert_equal "$(<"$WT/README.md") $(<"$WT/other")" "login other"
+  [[ ! -e $WT/new ]]
+}
+
+@test "calls: a mark with no call file gets the session's own set, as does an id with a slash or a dot, and the last mark counts" {
+  needs_writes
+  lead_box
+  local id
+  call_file toolu_1 file "$WT/README.md"
+  # Each id with a slash, and toolu.1, names a call file that is there and would give the write.
+  cp "$SDIR/calls/toolu_1.json" "$SDIR/toolu_1.json"
+  cp "$SDIR/calls/toolu_1.json" "$SDIR/calls/toolu.1.json"
+  : >"$SDIR/calls/toolu.1.lock"
+  for id in toolu_2 ../toolu_1 "$SDIR/calls/toolu_1" ./toolu_1 toolu.1 toolu_1.json ''; do
+    marked_call "$id" 'echo no >README.md'
+    [[ $status -ne 0 && $stderr == *"Permission denied"* ]] || { echo "$id: $status $stderr" && return 1; }
+    # An earlier good mark is no answer to a bad last one.
+    marked_call "$id" 'echo no >README.md # team-agent toolu_1'
+    [[ $status -ne 0 && $stderr == *"Permission denied"* ]] || { echo "after a good one, $id: $status $stderr" && return 1; }
+  done
+  assert_equal "$(<"$WT/README.md")" main
+  marked_call toolu_1 $'echo yes >README.md\n# team-agent toolu_2'
+  assert_equal "$status: $stderr: $(<"$WT/README.md")" "0: : yes"
+  # The guard refuses a lead's command that holds the text "# team-agent", so another spelling of it
+  # is no mark.
+  for id in '#\ team-agent\ toolu_1' '#\ team-agent toolu_1' '# team-agent\ toolu_1' '#  team-agent toolu_1' \
+    $'#\tteam-agent toolu_1' '#team-agent toolu_1' $'# team-agent toolu_1\\'; do
+    bash_call "echo borrowed >README.md"$'\n'"$id"
+    [[ $status -ne 0 && $stderr == *"Permission denied"* ]] || { echo "$id: $status $stderr" && return 1; }
+  done
+  assert_equal "$(<"$WT/README.md")" yes
+}
+
+@test "calls: a session file without the key gives a marked call its own set, and any value but true or false is refused" {
+  needs_writes
+  lead_box
+  local value
+  call_file toolu_1 file "$WT/README.md"
+  edit_session 'del(.calls)'
+  marked_call toolu_1 'echo no >README.md'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
+  marked_call toolu_1 'echo own >.scratch/own'
+  assert_equal "$status: $stderr" "0: "
+  edit_session '.calls = false'
+  marked_call toolu_1 'echo no >README.md'
+  [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
+  for value in '"true"' 1 null '{}'; do
+    edit_session --argjson value "$value" '.calls = $value'
+    confined "$WT" --session "$SFILE" -- touch "$WT/.scratch/ran"
+    assert_equal "$status: $stderr" "3: confine: the session file $SFILE names a calls that is neither true nor false"
+  done
+  [[ ! -e $WT/.scratch/ran ]]
+  assert_equal "$(<"$WT/README.md")" main
+}
+
+@test "calls: a call file that cannot be trusted or read, and a lock that is missing or a link, are refused, and nothing runs" {
+  needs_writes
+  lead_box
+  local call=$SDIR/calls/toolu_1.json lock=$SDIR/calls/toolu_1.lock
+  refused_call() {
+    confined "$WT" --session "$SFILE" --shell -- -c $'touch .scratch/ran\n# team-agent toolu_1'
+    assert_equal "$status: $stderr" "3: confine: $1"
+    [[ ! -e $WT/.scratch/ran ]]
+  }
+  call_file toolu_1
+  chmod 620 "$call"
+  refused_call "the session file $call is a link, no regular file, another user's, or writable by group or others"
+  rm "${call:?}"
+  ln -s "$SFILE" "$call"
+  refused_call "the session file $call is a link, no regular file, another user's, or writable by group or others"
+  rm "${call:?}"
+  echo '[]' >"$call"
+  chmod 600 "$call"
+  refused_call "cannot read the session file $call: it holds no JSON object"
+  jq 'del(.writes)' "$SFILE" >"$call"
+  refused_call "the call file $call names no writes"
+  call_file toolu_1 dir "$HOME/.config/agent-team"
+  refused_call "the session file $call names the write path $HOME/.config/agent-team, which is, holds or is under $HOME/.config/agent-team"
+  call_file toolu_1
+  rm "${lock:?}"
+  refused_call "cannot read the call's lock $lock: No such file or directory"
+  ln -s "$call" "$lock"
+  refused_call "the call's lock $lock is a link, no regular file, another user's, or writable by group or others"
+}
+
+@test "calls: a call the guard ends while it waits for its lock is refused, and nothing runs" {
+  needs_writes
+  lead_box
+  local call=$SDIR/calls/toolu_1.json lock=$SDIR/calls/toolu_1.lock
+  call_file toolu_1
+  seams
+  with CONFINE_TEST_CALL_ENDED="$call"
+  confined "$WT" --session "$SFILE" --shell -- -c $'touch .scratch/ran\n# team-agent toolu_1'
+  assert_equal "$status: $stderr" "3: confine: cannot read the call's lock $lock: No such file or directory"
+  [[ ! -e $WT/.scratch/ran && ! -e $call && ! -e $lock ]]
+}
+
+@test "calls: off Linux, which has no keeper, a session file that says calls is refused, and nothing runs" {
+  lead_box
+  seams
+  with CONFINE_TEST_PLATFORM=darwin
+  confined "$WT" --session "$SFILE" -- touch "$WT/.scratch/ran"
+  assert_equal "$status: $stderr" "3: confine: the session file $SFILE gives a call a write set of its own, which needs Linux"
+  [[ ! -e $WT/.scratch/ran ]]
+}
+
+# What a call leaves behind in these tests waits on the fifo .scratch/<name>, so a test ends it by
+# opening the fifo, with no pid to find: hold <name>...
+hold() {
+  local name
+  for name in "$@"; do mkfifo "$WT/.scratch/$name"; done
+}
+
+# Ends the process that waits on the fifo: let_go <name>
+let_go() {
+  timeout 20 bash -c ': >"$1"' _ "$WT/.scratch/$1"
+}
+
+# What the guard asks of the lock: whether nothing the call left still runs.
+lock_is_free() {
+  flock -n -x "$SDIR/calls/toolu_1.lock" true
+}
+
+# A marked call through the prefix form, or with --both as a Bash call goes, through the shell form
+# and in it the prefix form, in the background, in a session and a group of its own, with INT not
+# ignored, its pid in $CALL and its shell's, once that runs, in $SHELL_PID:
+# start_call [--both] <command>
+start_call() {
+  local both='' line
+  if [[ $1 == --both ]]; then
+    both=yes
+    shift
+  fi
+  # Builtins alone: bash drops an INT that comes while it waits for a program that then ends well.
+  line="echo \$\$ >.scratch/pid; $1"$'\n# team-agent toolu_1'
+  [[ -z $both ]] || line="$PROGRAM $(claude_quoted "$line")"
+  rm -f "${WT:?}/.scratch/pid"
+  env --default-signal=INT,QUIT setsid env -C "$WT" "$PROGRAM" -c -- "$line" \
+    </dev/null >"$BOX/call.out" 2>&1 3>&- &
+  CALL=$!
+  wait_for_condition --alive "$CALL" 20 "the call's shell to run" test -s "$WT/.scratch/pid"
+  SHELL_PID=$(<"$WT/.scratch/pid")
+}
+
+@test "calls: the lock is held while anything the call left runs, however it left, and is free once the last one ends" {
+  needs_writes
+  lead_box
+  local wait_on="bash -c 'read -r _ <.scratch/one'" command held shared
+  hold one two
+  call_file toolu_1
+  marked_call toolu_1 'echo done'
+  assert_equal "$status: $output$stderr" "0: done"
+  lock_is_free
+  for command in \
+    "$wait_on >/dev/null 2>&1 &" \
+    "nohup setsid $wait_on >/dev/null 2>&1 &" \
+    "( ( $wait_on >/dev/null 2>&1 & ) & )" \
+    "env -i $(command -v bash) -c 'read -r _ <.scratch/one' >/dev/null 2>&1 &" \
+    "python3 -c 'import subprocess as s; s.Popen([\"bash\", \"-c\", \"read -r _ <.scratch/one\"], stdout=s.DEVNULL, stderr=s.DEVNULL, start_new_session=True)'"; do
+    marked_call toolu_1 "$command"
+    held=yes shared=no
+    ! lock_is_free || held=no
+    ! flock -n -s "$SDIR/calls/toolu_1.lock" true || shared=yes
+    let_go one
+    assert_equal "$command: $status: $stderr: $held $shared" "$command: 0: : yes yes"
+    wait_for_condition 20 "the lock to be free after $command" lock_is_free
+  done
+  marked_call toolu_1 "$wait_on >/dev/null 2>&1 & setsid bash -c 'read -r _ <.scratch/two' >/dev/null 2>&1 &"
+  let_go one
+  held=yes
+  ! lock_is_free || held=no
+  let_go two
+  assert_equal "$held" yes
+  wait_for_condition 20 "the lock to be free after the last one" lock_is_free
+}
+
+@test "calls: a call's output and exit code come back when its shell ends, whatever it left running" {
+  needs_writes
+  lead_box
+  hold one
+  call_file toolu_1
+  marked_call toolu_1 $'setsid bash -c \'read -r _ <.scratch/one\' >/dev/null 2>&1 &\necho out\necho err >&2\nexit 7'
+  let_go one
+  assert_equal "$status: $output: $stderr" "7: out: err"
+  marked_call toolu_1 'kill -TERM $$'
+  assert_equal "$status" 143
+  confined "$WT" --session "$SFILE" -- cat - "# team-agent toolu_1" <<<'from stdin'
+  assert_equal "$status: $output" "1: from stdin"
+  run -127 --separate-stderr env -C "$WT" python3 -I "$CONFINE" --session "$SFILE" -- no-such-program "# team-agent toolu_1"
+  assert_equal "$stderr" "confine: cannot run no-such-program: No such file or directory"
+  confined "$WT" --session "$SFILE" -- "$WT/README.md" "# team-agent toolu_1"
+  assert_equal "$status: $stderr" "126: confine: cannot run $WT/README.md: Permission denied"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
+@test "calls: a call whose stderr is closed runs, and its exit code comes back" {
+  needs_writes
+  lead_box
+  local ended=0
+  call_file toolu_1
+  env -C "$WT" "$PROGRAM" -c $'echo ran; exit 5\n# team-agent toolu_1' >"$BOX/call.out" 2>&- || ended=$?
+  assert_equal "$ended: $(<"$BOX/call.out")" "5: ran"
+  ended=0
+  env -C "$WT" python3 -I "$CONFINE" --session "$SFILE" -- bash -c 'echo ran; exit 5' "# team-agent toolu_1" \
+    >"$BOX/call.out" 2>&- || ended=$?
+  assert_equal "$ended: $(<"$BOX/call.out")" "5: ran"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
+@test "calls: a process whose parent ended is reaped while the call still runs" {
+  needs_writes
+  lead_box
+  call_file toolu_1
+  cat >"$WT/.scratch/orphan.py" <<'PY'
+import os, subprocess, sys, time
+pid = int(subprocess.run(["bash", "-c", "true >/dev/null & echo $!"], stdout=subprocess.PIPE, check=True).stdout)
+for _ in range(1000):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        sys.exit(0)
+    time.sleep(0.01)
+sys.exit("still there")
+PY
+  marked_call toolu_1 'python3 .scratch/orphan.py'
+  assert_equal "$status: $stderr" "0: "
+}
+
+@test "calls: a TERM or an INT sent to the call ends its shell, and a shell's own trap answers it" {
+  needs_writes
+  lead_box
+  local signal ended
+  hold one
+  call_file toolu_1
+  for signal in TERM INT HUP QUIT; do
+    start_call 'exec cat .scratch/one'
+    kill -s "$signal" "$CALL"
+    ended=0
+    wait "$CALL" || ended=$?
+    assert_equal "$signal $ended" "$signal $((128 + $(kill -l "$signal")))"
+    gone_or_zombie "$SHELL_PID"
+    wait_for_condition 20 "the lock to be free after $signal" lock_is_free
+  done
+  start_call $'trap \'echo trapped; exit 5\' TERM\n>.scratch/trap-set\nexec 9<>.scratch/one\nread -r _ <&9'
+  wait_for_condition --alive "$CALL" 20 "the shell's trap to be set" test -e "$WT/.scratch/trap-set"
+  kill -s TERM "$CALL"
+  ended=0
+  wait "$CALL" || ended=$?
+  assert_equal "$ended: $(<"$BOX/call.out")" "5: trapped"
+}
+
+@test "calls: a TERM to the whole group of a call through both forms ends it with its shell's own exit code" {
+  needs_writes
+  lead_box
+  local ended=0
+  hold one
+  call_file toolu_1
+  start_call --both $'trap \'echo trapped >.scratch/trapped; exit 5\' TERM\n>.scratch/trap-set\nexec 9<>.scratch/one\nread -r _ <&9'
+  wait_for_condition --alive "$CALL" 20 "the shell's trap to be set" test -e "$WT/.scratch/trap-set"
+  kill -s TERM -- "-$CALL"
+  wait "$CALL" || ended=$?
+  assert_equal "$ended: $(<"$WT/.scratch/trapped")" "5: trapped"
+  gone_or_zombie "$SHELL_PID"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
+@test "calls: a KILL of the call's group ends its shell and leaves the lock held until a detached child has ended" {
+  needs_writes
+  lead_box
+  local ended=0 held=yes
+  hold one two
+  call_file toolu_1
+  start_call $'setsid bash -c \'echo >.scratch/left; read -r _ <.scratch/one\' >/dev/null 2>&1 &\nexec cat .scratch/two'
+  wait_for_condition --alive "$CALL" 20 "the detached child to run" test -e "$WT/.scratch/left"
+  kill -s KILL -- "-$CALL"
+  wait "$CALL" || ended=$?
+  gone_or_zombie "$SHELL_PID"
+  ! lock_is_free || held=no
+  let_go one
+  assert_equal "$ended $held" "137 yes"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
+@test "calls: a KILL of the call's first process alone ends its shell too" {
+  needs_writes
+  lead_box
+  hold one
+  call_file toolu_1
+  start_call 'exec cat .scratch/one'
+  kill -s KILL "$CALL"
+  gone_or_zombie "$SHELL_PID"
+  wait_for_condition 20 "the lock to be free" lock_is_free
+}
+
+@test "calls: gh in a script finds no login with no mark, and the session's with a call file" {
+  needs_writes
+  lead_box
+  call_file toolu_1
+  mkdir "$BOX/worker-gh" "$WT/.scratch/bin"
+  echo worker >"$BOX/worker-gh/hosts.yml"
+  ln "$(shared gh-status <<'STUB'
+#!/bin/bash
+[[ $* == "auth status" ]] && cat "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml"
+STUB
+  )" "$WT/.scratch/bin/gh"
+  printf 'PATH=$PWD/.scratch/bin:$PATH\ngh auth status\n' >"$WT/.scratch/ask"
+  # shellcheck disable=SC2030 # each test is a subshell of its own
+  export GH_CONFIG_DIR=$BOX/worker-gh
+  bash_call 'bash .scratch/ask'
+  assert_equal "$status: $output" "1: "
+  marked_call toolu_1 'bash .scratch/ask'
+  assert_equal "$status: $output" "0: worker"
+}
+
+# The stub gives a token as gh does: GH_TOKEN's unless empty, else hosts.yml's, else the keyring's.
+@test "calls: gh in a script gets a word that is no token with no mark, though a keyring holds a login, and the session's token in a helper's call" {
+  needs_writes
+  lead_box
+  echo prompt >"$BOX/helper.md"
+  mkdir "$BOX/worker-gh" "$WT/.scratch/bin"
+  echo worker >"$BOX/worker-gh/hosts.yml"
+  ln "$(shared gh-token <<'STUB'
+#!/bin/bash
+if [[ -n ${GH_TOKEN:-} ]]; then
+  token=$GH_TOKEN
+else
+  token=$(cat "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" 2>/dev/null) || token=keyring
+fi
+case "$1 $2" in
+  "auth token") echo "$token" ;;
+  "auth git-credential") echo "password=$token" ;;
+  *) exit 1 ;;
+esac
+STUB
+  )" "$WT/.scratch/bin/gh"
+  printf 'PATH=$PWD/.scratch/bin:$PATH\ngh auth token\ngh auth git-credential get\n' >"$WT/.scratch/ask"
+  # shellcheck disable=SC2031 # each test is a subshell of its own
+  export GH_CONFIG_DIR=$BOX/worker-gh GH_TOKEN=
+  bash_call 'bash .scratch/ask'
+  assert_equal "$status: $output" $'0: not-a-token\npassword=not-a-token'
+  guard_event SubagentStart a1 '' '' '{}'
+  assert_equal "$status: $stderr" "0: "
+  guarded_call a1 toolu_1 'bash .scratch/ask'
+  assert_equal "$status: $output" $'0: worker\npassword=worker'
 }

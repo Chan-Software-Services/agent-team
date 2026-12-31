@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -10,26 +10,17 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
 use team_model::upcast::CURRENT_VERSION;
-use tempfile::TempDir;
+
+use home::{DONE, DONE_PROBLEM, Home, RAN, said};
 
 const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
-const DONE: &str =
-    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
-
-struct Home {
-    root: PathBuf,
-    _dir: TempDir,
-}
 
 struct Service(Child);
 
@@ -51,65 +42,29 @@ impl Drop for Service {
 }
 
 impl Home {
-    fn new() -> Home {
-        let dir = common::home();
-        let root = dir.path().to_path_buf();
-        fs::create_dir_all(root.join("records")).expect("the team home");
-        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
-        Home { root, _dir: dir }
-    }
-
-    fn records(&self) -> PathBuf {
-        self.root.join("records")
-    }
-
-    fn ledger(&self) -> PathBuf {
-        self.records().join("ledger.jsonl")
-    }
-
-    fn text(&self) -> String {
-        fs::read_to_string(self.ledger()).unwrap_or_default()
-    }
-
-    fn agent_runtime(&self) -> PathBuf {
-        common::runtime_dir(&self.root)
-    }
-
     fn socket(&self) -> PathBuf {
-        socket_path(&self.agent_runtime(), &self.records()).expect("the socket path")
-    }
-
-    fn fence(&self, since: &str) {
-        let state = self.root.join(".local/state/agent-team");
-        fs::create_dir_all(&state).expect("the state directory");
-        fs::write(
-            state.join("fenced"),
-            json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
-        )
-        .expect("the fence");
+        socket_path(&self.program().runtime(), &self.records()).expect("the socket path")
     }
 
     fn command(&self, arguments: &[&str], environment: &[(&str, &str)]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+        let mut command = self.program().command(arguments);
         command
-            .args(arguments)
-            .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (name, value) in environment {
-            command.env(name, value);
-        }
+            .envs(environment.iter().copied());
         command
     }
 
     fn spawn(&self, environment: &[(&str, &str)]) -> Service {
         Service(
             self.command(
-                &["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE],
+                &[
+                    "serve",
+                    "--no-lease-watch",
+                    "--no-inbox",
+                    "--no-heartbeat",
+                    "--idle-exit",
+                    SAFETY_IDLE,
+                ],
                 environment,
             )
             .stdin(Stdio::null())
@@ -120,7 +75,7 @@ impl Home {
         )
     }
 
-    fn serve(&self, environment: &[(&str, &str)]) -> Service {
+    fn serving(&self, environment: &[(&str, &str)]) -> Service {
         let mut service = self.spawn(environment);
         self.answered(&mut service);
         service
@@ -129,7 +84,7 @@ impl Home {
     fn answered(&self, service: &mut Service) {
         let started = Instant::now();
         loop {
-            match Client::connect(&self.agent_runtime(), &self.records()) {
+            match Client::connect(&self.program().runtime(), &self.records()) {
                 Ok(_client) => return,
                 Err(error) => {
                     if let Some(status) = service.0.try_wait().expect("the service's state") {
@@ -178,14 +133,6 @@ impl Home {
     }
 }
 
-fn said(output: &Output) -> (Option<i32>, String, String) {
-    (
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
 fn hold(path: &Path) -> File {
     let file = OpenOptions::new()
         .create(true)
@@ -206,7 +153,7 @@ fn not_running(home: &Home) -> String {
 #[test]
 fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-run-approved", None, &format!("{RAN}\n"))),
         (Some(0), "true T1 ran\n".to_owned(), String::new())
@@ -229,7 +176,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
 #[test]
 fn a_refused_append_says_why_on_stderr_and_exits_1() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-log", None, RAN)),
         (
@@ -245,7 +192,7 @@ fn a_refused_append_says_why_on_stderr_and_exits_1() {
 #[test]
 fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environment() {
     let home = Home::new();
-    let service = home.serve(&[("TEAM_LIFECYCLE_FROM", "null")]);
+    let service = home.serving(&[("TEAM_LIFECYCLE_FROM", "null")]);
     assert_eq!(
         said(&home.append_with(
             "team-log",
@@ -262,13 +209,13 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
         )
     );
     drop(service);
-    let service = home.serve(&[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")]);
+    let service = home.serving(&[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")]);
     assert_eq!(
         said(&home.append("team-log", None, &DONE.replace("T1", "T2"))).0,
         Some(1)
     );
     drop(service);
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     assert_eq!(
         said(&home.append("team-log", None, &DONE.replace("T1", "T3"))),
         (
@@ -286,7 +233,7 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
 #[test]
 fn a_lock_held_past_the_wait_exits_75() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     let held = hold(&home.records().join("ledger.jsonl.lock"));
     assert_eq!(
         said(&home.append("team-run-approved", Some("1"), RAN)),
@@ -333,7 +280,7 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
         .write_all(RAN.as_bytes())
         .expect("the input is written");
     thread::sleep(Duration::from_secs(1));
-    let _service = home.serve(&[]);
+    let _service = home.serving(&[]);
     let output = child.wait_with_output().expect("teamd ends");
     assert_eq!(
         said(&output),
@@ -346,8 +293,8 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
 fn the_service_of_another_home_is_refused_at_once() {
     let home = Home::new();
     let other = Home::new();
-    let _service = other.serve(&[]);
-    fs::create_dir_all(home.agent_runtime()).expect("the runtime directory");
+    let _service = other.serving(&[]);
+    fs::create_dir_all(home.program().runtime()).expect("the runtime directory");
     symlink(other.socket(), home.socket()).expect("the socket links to the other home's");
     let started = Instant::now();
     assert_eq!(
@@ -413,7 +360,8 @@ fn a_team_home_that_is_gone_is_refused_at_once_naming_it() {
 #[test]
 fn a_fenced_machine_is_refused_with_the_fences_words() {
     let home = Home::new();
-    let _service = home.serve(&[]);
+    fs::remove_file(home.config().join("machine")).expect("the machine's name is removed");
+    let _service = home.serving(&[]);
     home.fence("2026-12-01T09:00:00Z");
     assert_eq!(
         said(&home.append("team-run-approved", Some("1"), RAN)),

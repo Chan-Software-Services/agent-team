@@ -160,6 +160,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "a notes look opens with the notes-look path in a project of its own, in planning with no plan to approve" {
+  run_bin -0 --separate-stderr team-open proj notes-look research notes-look-2026-12-26 "Notes look 2026-12-26"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "notes-look research/T1-notes-look-2026-12-26"
+  assert_equal "$(events opened | jq -r '[.path, .project, .title] | join(" ")')" "notes-look proj Notes look 2026-12-26"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: notes-look.'
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) |
+    [lifecycle.path, phase, lifecycle_table.paths[lifecycle.path].plan] | join(" ")' "$TEAM_HOME/ledger.jsonl")" \
+    "notes-look planning none"
+  run_bin -0 team-log --check
+}
+
 @test "a queue audit opens with the queue-audit path on a research branch, in planning with no plan to approve" {
   run_bin -0 --separate-stderr team-open proj queue-audit research queue-audit-2026-12-26 "Queue audit 2026-12-26"
   assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "queue-audit research/T1-queue-audit-2026-12-26"
@@ -295,7 +306,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic or optimize, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, queue-audit, notes-look, topic or optimize, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -747,6 +758,7 @@ retro session:planner
 architecture session:planner
 memory-review session:planner
 queue-audit session:planner
+notes-look session:planner
 topic session:topic
 optimize session:planner
 "
@@ -878,6 +890,11 @@ EOF
   assert_contains "$output" "memory-review marks a memory review's task for team memory due"
 }
 
+@test "--help names the notes-look path and what it marks" {
+  run_bin -0 team-open --help
+  assert_contains "$output" "notes-look marks a look's task for team findings look"
+}
+
 @test "--help names the queue-audit path and what it marks" {
   run_bin -0 team-open --help
   assert_contains "$output" "queue-audit marks a queue audit's task for team queue audit"
@@ -933,6 +950,38 @@ nothing_taken() {
 # The proposals each task opened, one "<task> <proposal>" line each, in the ledger's order.
 taken() {
   jq -r 'select(.event == "proposal-opened") | "\(.task) \(.proposal)"' "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "each cause findings look --apply approves is a queue item of its own, and --queued on one takes no other" {
+  sed -i 's/^toolkits = \[\]$/toolkits = []\nnotes_look = true/' "$TEAM_HOME/projects.toml"
+  opened_task T7
+  local at=2026-11-15T10:00:00Z review=$BATS_TEST_TMPDIR/review.md look=$BATS_TEST_TMPDIR/look
+  printf '%s\n' '1. **note**, scope `change`: the doc line is wrong.' \
+    '2. **note**, scope `change`: a reply is lost.' >"$review"
+  jq -cn --arg at "$at" '{ts: $at, task: "T7", event: "review", verdict: "pass",
+    head: "abcdef1234567890abcdef1234567890abcdef12", change: [1, 2]}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-11-15T11:00:00Z", task: "T7", event: "merged", pr: 1, merge: "1", head: "2", by: "daniel"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  teamd_test_stop
+  run_bin -0 team findings record T7 proj "$at" "$review"
+  opened_task T8
+
+  mkdir -p "$look/causes"
+  run_bin -0 --separate-stderr team findings look proj --list
+  printf '%s\n' "$output" >"$look/list.tsv"
+  printf '%s\tpatch\t%s\t-\t-\tit still stands\n' "T7/$at/1" doc-line "T7/$at/2" lost-reply >"$look/rows.tsv"
+  printf '%s\tS\tsmall\t3\t-\t%s\n' doc-line 'fix the doc line' lost-reply 'keep the reply' >"$look/causes.tsv"
+  printf 'Fix the doc line.\n' >"$look/causes/doc-line.md"
+  printf 'Keep the reply.\n' >"$look/causes/lost-reply.md"
+  run_bin -0 team findings look proj --apply "$look" --task T8
+
+  run_bin -0 team queue list
+  assert_contains "$output" "proj-notes-doc-line-t8 (proj, priority 3, S, path: small): fix the doc line"
+  assert_contains "$output" "proj-notes-lost-reply-t8 (proj, priority 3, S, path: small): keep the reply"
+  run_bin -0 --separate-stderr team-open --queued proj-notes-doc-line-t8
+  assert_equal "$(taken)" "T9 proj-notes-doc-line-t8"
+  run_bin -0 team queue list
+  assert_contains "$output" "proj-notes-lost-reply-t8 (proj, priority 3, S, path: small): keep the reply"
 }
 
 @test "--queued <id> opens the proposal's task with the arguments it derives, says so in the plan and takes the proposal" {

@@ -57,8 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_4_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 4);
+fn the_current_version_is_7_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 7);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -278,13 +278,13 @@ fn a_version_3_line_names_its_writer_and_one_without_a_writer_is_refused() {
 }
 
 #[test]
-fn a_version_4_line_carries_a_stow_answers_work_left_and_a_version_3_line_reads_unchanged() {
+fn a_version_7_line_carries_a_stow_answers_work_left_and_a_version_6_line_reads_unchanged() {
     let line = |version: u64| {
         json!({"ts": "2026-12-29T01:00:00Z", "task": "T1", "event": "paused",
             "reason": "stowed", "cause": "stow", "role": "builder", "session": "a1a1a1a1",
             "v": version, "writer": "teamd", "prev": "00"})
     };
-    for (version, left) in [(3, None), (4, None), (4, Some(false)), (4, Some(true))] {
+    for (version, left) in [(6, None), (7, None), (7, Some(false)), (7, Some(true))] {
         let mut line = line(version);
         let mut want =
             json!({"reason": "stowed", "cause": "stow", "role": "builder", "session": "a1a1a1a1"});
@@ -332,20 +332,24 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
 
 #[test]
 fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
+    let newer = CURRENT_VERSION + 1;
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "conversation",
-        "conversation": {"door": "discord", "id": "11"}, "v": CURRENT_VERSION + 1, "writer": "w", "prev": "00"});
+        "conversation": {"door": "discord", "id": "11"}, "v": newer, "writer": "w", "prev": "00"});
     let error = upcast(7, &line).expect_err("a newer line is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 7,
-            version: CURRENT_VERSION + 1
+            version: newer
         })
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 5, newer than this team-model's 4: build the current teamd"
+        format!(
+            "line 7 is schema version {newer}, newer than this team-model's {CURRENT_VERSION}: \
+             build the current teamd"
+        )
     );
 }
 

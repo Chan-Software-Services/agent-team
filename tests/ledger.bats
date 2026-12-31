@@ -39,10 +39,10 @@ after_opened() {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
-  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 4
+  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" "$(schema_version)"
   append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread"}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":'"$(schema_version)"'}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
@@ -499,6 +499,31 @@ rerun_of() {
   assert_equal "$(waits_of "$pr" "$pass" "$up" "$(ci_of failed b2c3d4e5)" "$other" "$round")" "$(waiting_on b2c3d4e5 6 waiting)"
 }
 
+@test "checks_wait counts a guard review's pass from the pass it stands beside, so a wait that ended is not opened again" {
+  local pr='{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4"}'
+  local first='{"event": "launch", "role": "reviewer", "session": "r0000001", "project": "proj", "brief": "brief-review"}'
+  local first_done='{"event": "done", "role": "reviewer", "session": "r0000001"}'
+  local guard='{"event": "launch", "role": "reviewer", "session": "r0000002", "project": "proj", "brief": "brief-guard-review-1"}'
+  local guard_done='{"event": "done", "role": "reviewer", "session": "r0000002"}'
+  local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4"}'
+  local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "a1b2c3d4", "head": "b2c3d4e5", "base": "0f0f0f0f"}'
+  # state_after <event>...: the wait's head and state after a guard review's pass that follows them.
+  state_after() {
+    waits_of "$pr" "$first" "$pass" "$first_done" "$guard" "$@" "$pass" "$guard_done" | jq -r '"\(.head) \(.state)"'
+  }
+  assert_equal "$(state_after)" "a1b2c3d4 waiting"
+  assert_equal "$(state_after "$(ci_of failed a1b2c3d4)")" "a1b2c3d4 failed"
+  assert_equal "$(state_after "$(ci_of passed a1b2c3d4)")" "a1b2c3d4 passed"
+  assert_equal "$(state_after "$up")" "b2c3d4e5 waiting"
+  assert_equal "$(state_after "$up" "$(ci_of failed b2c3d4e5)")" "b2c3d4e5 failed"
+  # A guard review relaunched on a resume brief is one still.
+  local again='{"event": "launch", "role": "reviewer", "session": "r0000002", "project": "proj", "brief": "brief-resume-reviewer"}'
+  assert_equal "$(waits_of "$pr" "$first" "$pass" "$first_done" "${guard/r0000002/r0000009}" "$(ci_of failed a1b2c3d4)" "$again" "$pass" "$guard_done" |
+    jq -r '"\(.head) \(.state)"')" "a1b2c3d4 failed"
+  # Another pass that is no guard review is a new wait.
+  assert_equal "$(waits_of "$pr" "$first" "$pass" "$first_done" "$(ci_of failed a1b2c3d4)" "$first" "$pass" "$first_done" | jq -r .state)" waiting
+}
+
 @test "checks_wait of a task with two PRs is on the PR the pass names by its head, else its latest PR delivered before the pass" {
   local p='{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4"}'
   local q='{"event": "pr", "url": "https://github.com/o/q/pull/7", "head": "d4e5f6a7"}'
@@ -593,6 +618,123 @@ rerun_of() {
     '[false,["no review of the head a1b2c3d is logged since its PR opened, so no reviewer has passed it"]]'
   # The same PR logged again over a passed head, its url spelled with a slash, keeps the pass.
   assert_equal "$(printf '%s\n' "$coordinator" "$pass" "$again" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+}
+
+# The three events of a review of <head> by a reviewer of proj launched on the brief <brief>: its
+# launch, its done and its review, the last two naming the report <report>:
+# reviewed_on <brief> <report> <head> <verdict> <guarded> [<blocking>] [<checks>]
+reviewed_on() {
+  jq -cn --arg brief "$1" --arg report "$2" --arg head "$3" --arg verdict "$4" --argjson guarded "$5" \
+    --argjson blocking "${6:-0}" --argjson checks "${7:-[]}" '
+    {event: "launch", role: "reviewer", project: "proj", session: "s-\($report)", brief: $brief},
+    {event: "done", role: "reviewer", session: "s-\($report)", report_id: $report},
+    {event: "review", verdict: $verdict, head: $head, report: $report, guarded: $guarded, checks: $checks,
+     findings: {blocking: $blocking, correctness: 0, security: 0, "real-data": 0}}'
+}
+
+# T1093: the count the coordinator puts to Daniel after 30 guard reviews, by the SOP's own command.
+@test "sops/merging.md's query counts the guard reviews and those that counted a serious finding" {
+  local query
+  query=$(awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 } on' \
+    <(sed -n '/^After 30 guard reviews/,/^## /p' "$REPO_ROOT/sops/merging.md"))
+  # shellcheck disable=SC2088 # ~ is part of the command as the SOP shows it
+  assert_contains "$query" "~/agent-team/bin/lib/team.sh"
+  {
+    reviewed_on brief-review-1 rep1 a1b2c3d4 findings '["ci"]' 2
+    reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]'
+    reviewed_on brief-guard-review-2 rep3 b1b2c3d4 findings '[]' 1 | jq -c 'select(.event == "launch") | .session = "s-gone"'
+    reviewed_on brief-resume-reviewer rep3 b1b2c3d4 findings '[]' 1
+  } | jq -c '. + {v: 2, ts: "2026-12-29T01:00:00Z", task: "T1"}' >"$TEAM_HOME/ledger.jsonl"
+  reviewed_on brief-guard-review-1 rep4 c1b2c3d4 findings '[]' 3 |
+    jq -c '. + {v: 2, ts: "2026-12-29T02:00:00Z", task: "T2"}' >>"$TEAM_HOME/ledger.jsonl"
+  run -0 bash -c "${query//'~/agent-team'/$REPO_ROOT}"
+  assert_equal "$output" "3 guard reviews, 2 with a serious finding"
+}
+
+@test "merge_gates holds a change its review calls guarded until a guard review has passed that head too" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local first guard older owed
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci", "deploy"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]')
+  older=$(reviewed_on brief-guard-review-1 rep0 0fedcba9 pass '[]')
+  owed='the change is guarded (ci, deploy) and no guard review has passed a1b2c3d: run team-next T1 --report rep1'
+  assert_equal "$(printf '%s\n' "$approved" "$first" | gates_of false '[.holds, .reasons]')" "[false,[\"$owed\"]]"
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # A guard review's pass of an older head is none of this one's.
+  assert_equal "$(printf '%s\n' "$approved" "$older" "$first" | gates_of false '[.holds, .reasons]')" "[false,[\"$owed\"]]"
+  # A pass logged by hand, with no report, is none of the guard reviewer's launched after it.
+  local by_hand
+  by_hand='{"event": "review", "verdict": "pass", "head": "a1b2c3d4", "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0}, "guarded": ["ci"]}'
+  assert_equal "$(printf '%s\n' "$approved" "$by_hand" "$by_hand" "$older" | gates_of false '.reasons[]')" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: have the head reviewed again"
+  # The guard review alone passes nothing: the review that stands for the head is no guard review.
+  assert_equal "$(printf '%s\n' "$approved" "$guard" | gates_of false '.reasons[]')" \
+    "no review of the head a1b2c3d is logged, so no reviewer has passed it"
+}
+
+@test "a guard review whose reviewer was relaunched on a resume brief is still a guard review, and the first review still stands" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local guard='{"event": "launch", "role": "reviewer", "project": "proj", "session": "s-gone", "brief": "brief-guard-review-1"}'
+  local stowed='{"event": "stowed", "worktrees": ["/w/1"]}' first resumed
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci"]')
+  resumed=$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 pass '["ci"]')
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" "$stowed" "$resumed" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # Relaunched again, it is one still, as is one another project's review was launched beside.
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$guard" "$stowed" "$(head -n 1 <<<"$resumed")" "$stowed" \
+    "$(reviewed_on brief-review-1 rep9 b1b2c3d4 pass '[]' | jq -c 'if .project then .project = "other" else . end')" \
+    "$(reviewed_on brief-resume-reviewer rep3 a1b2c3d4 pass '["ci"]')" | gates_of false '[.holds, .reasons]')" '[true,[]]'
+  # A first review relaunched the same way is no guard review.
+  assert_equal "$(printf '%s\n' "$approved" "$(head -n 1 <<<"$first")" "$stowed" \
+    "$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 pass '["ci"]')" | gates_of false '.reasons[]')" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T1 --report rep2"
+
+  # read_by <jq> <event>...: what the filter gives over the events.
+  read_by() {
+    printf '%s\n' "${@:2}" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+      to_entries | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast) | '"$1"
+  }
+  assert_equal "$(read_by 'unfinished_guard_reviews | map(.session)' "$first" "$guard" "$stowed" "$(head -n 1 <<<"$resumed")")" '["s-rep2"]'
+  assert_equal "$(read_by 'unfinished_guard_reviews' "$first" "$guard" "$stowed" "$resumed")" '[]'
+  assert_equal "$(read_by 'phase_guard_reviews("proj")' "$first" "$guard" "$stowed" "$resumed")" '[7]'
+  assert_equal "$(read_by 'guard_findings_before("brief-guard-review-1"; "s-rep4")' "$first" "$guard" "$stowed" \
+    "$(reviewed_on brief-resume-reviewer rep2 a1b2c3d4 findings '[]' 1)" "$(reviewed_on brief-review-2 rep4 a1b2c3d4 pass '["ci"]')")" true
+}
+
+@test "merge_gates lets the latest verdict of either review of a guarded head decide, and a clean catch-up keep both" {
+  local approved='{"event": "plan-approved", "by": "coordinator", "plan": {"tasks/T1/plan.md": "cd34"}, "scope": ["src/"]}'
+  local first guard found findings again latest='of the head a1b2c3d, at 2026-11-01T00:11:00Z,'
+  first=$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '["ci"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '[]')
+  found=$(reviewed_on brief-guard-review-1 rep3 a1b2c3d4 findings '[]' 1)
+  findings=$(reviewed_on brief-review-2 rep4 a1b2c3d4 findings '["ci"]' 1)
+  again=$(reviewed_on brief-review-2 rep5 a1b2c3d4 pass '["ci"]')
+  reasons() { printf '%s\n' "$approved" "$@" | gates_of false '.reasons[]'; }
+  assert_equal "$(reasons "$first" "$guard" "$findings")" \
+    "the latest review $latest is findings, not pass
+the latest review $latest counted 1 blocking finding: fix each and have the head reviewed again"
+  assert_equal "$(reasons "$first" "$guard" "$found")" \
+    "the latest guard review $latest is findings, not pass
+the latest guard review $latest counted 1 blocking finding: fix each and have the head reviewed again"
+  # A pass by a reviewer launched after the guard review's findings is owed a guard review of its
+  # own, which that pass's hand-off launches; that one's pass lets the head merge.
+  assert_equal "$(reasons "$first" "$found" "$again")" \
+    "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T1 --report rep5"
+  assert_equal "$(reasons "$first" "$found" "$again" "$guard")" ""
+  # The guard review's own areas and checks are not the change's: the review that stands names them.
+  assert_equal "$(reasons "$(reviewed_on brief-review-1 rep1 a1b2c3d4 pass '[]')" \
+    "$(reviewed_on brief-guard-review-1 rep2 a1b2c3d4 pass '["ci"]')")" ""
+  # The head a clean catch-up made stands on both passes of the one it was made from, and is owed
+  # the guard review that one is.
+  local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "0fedcba987", "head": "a1b2c3d4e5"}'
+  first=$(reviewed_on brief-review-1 rep1 0fedcba9 pass '["ci"]')
+  guard=$(reviewed_on brief-guard-review-1 rep2 0fedcba9 pass '[]')
+  assert_equal "$(reasons "$first" "$guard" "$up")" ""
+  assert_equal "$(reasons "$first" "$up")" \
+    "the change is guarded (ci) and no guard review has passed 0fedcba (caught up to a1b2c3d): run team-next T1 --report rep1"
+  # A refusal of the caught-up head ends when a guard review passes the head it was made from.
+  local refusal='{"event": "merge-word-refused", "word": "default", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4e5", "reason": "x"}'
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$up" "$refusal" | gates_of false .refused.reason)" x
+  assert_equal "$(printf '%s\n' "$approved" "$first" "$up" "$refusal" "$guard" | gates_of false '[.holds, .refused]')" '[true,null]'
 }
 
 @test "merge_gates holds no PR whose latest stop or giving back covering it is a stop" {
@@ -838,6 +980,10 @@ EVENTS
   local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1236"}'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent")" '["builder"]'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$pr")" '[]'
+  # A pr that team-next logs after a review's pass is no report of the builder's.
+  local marked=${pr/\}/, \"on_pass\": true\}}
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$marked")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$marked")" '["builder"]'
   # A merge of the base is a round too, and the done that ends it leaves the builder to the next.
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge")" '["builder"]'
   assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged")" '[]'
@@ -899,6 +1045,8 @@ roles_after() { printf '%s\n' "$@" | unfinished_roles; }
   assert_equal "$(roles_after "$builder" "$pr" "$answer" "$answer")" '["builder"]'
   # The answer of a launch still running changes nothing.
   assert_equal "$(roles_after "$builder" "$answer")" '["builder"]'
+  # Nor does a pr that team-next logs after a review's pass.
+  assert_equal "$(roles_after "$builder" "$pr" "$answer" "${pr/\}/, \"on_pass\": true\}}")" '["builder"]'
   # What ends a round ends it: the builder's next report, the last open PR's merge, a redesign.
   local end
   for end in "$pr" '{"event": "done", "role": "builder", "session": "b1"}' \
@@ -961,6 +1109,8 @@ roles_after() { printf '%s\n' "$@" | unfinished_roles; }
     assert_equal "$round $(roles_after "$launch" "$round" "$nothing")" "$round [\"builder\"]"
     assert_equal "$round $(roles_after "$launch" "$pr" "$answer" "$round" "$nothing")" "$round [\"builder\"]"
     assert_equal "$round $(roles_after "$launch" "$pr" "$round" "$answer" "$nothing")" "$round [\"builder\"]"
+    # A pr that team-next logs after a review's pass leaves the round handed to the builder.
+    assert_equal "$round $(roles_after "$launch" "$pr" "$round" "${pr/\}/, \"on_pass\": true\}}" "$nothing")" "$round [\"builder\"]"
     # Once a report, a launch, a merge or a redesign ended the round, the answer ends what is left.
     for end in "$pr" "$launch" '{"event": "merged", "url": "https://github.com/o/r/pull/3"}' \
       '{"event": "launch", "role": "planner", "session": "p1"}'; do
@@ -1271,6 +1421,20 @@ awaiting() {
   assert_equal "$(after_opened | wc -l)" "1"
 }
 
+@test "a trial meets the contract, written by team-log" {
+  opened_task T7 research
+  local at='"ts":"2026-10-31T02:00:00Z","task":"T7","event":"trial"' message='"message":{"door":"discord","id":"1564000000000000020"}'
+  append_as team-log "{$at,\"act\":\"started\",$message}"
+  assert_equal "$status" "0"
+  append_as team-log "{$at,$message}"
+  assert_contains "$output" "trial needs act"
+  append_as team-log "{$at,\"act\":\"started\",\"setup\":\"lead\",$message}"
+  assert_contains "$output" "a trial's setup is only for act dropped or ended, not \"started\""
+  append_as team-open "{$at,\"act\":\"started\",$message}"
+  assert_contains "$output" "trial events are written by team-log, not team-open"
+  assert_equal "$(after_opened | wc -l)" "1"
+}
+
 @test "a field its kind gives one writer is refused from the kind's other writers" {
   opened_task T7
   assert_equal "$(jq -c '.kinds.asked.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"script":"teamd","sha256":"teamd"}'
@@ -1529,12 +1693,12 @@ sha256_of() {
   sha256sum | cut -d' ' -f1
 }
 
-@test "a first append to an empty ledger is version 4, naming its writer, its prev the hash of nothing" {
+@test "a first append to an empty ledger is of the current version, naming its writer, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":4,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":$(schema_version),\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {
@@ -1544,7 +1708,7 @@ sha256_of() {
   before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "4 $before"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "$(schema_version) $before"
   # The lines before it are left byte for byte.
   assert_equal "$(head -n 1 "$TEAM_HOME/ledger.jsonl")" '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "conversation", "conversation": "1562"}'
 }

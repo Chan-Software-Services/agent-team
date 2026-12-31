@@ -61,13 +61,6 @@ reasons! {
                 path.display()
             )
         };
-        WorktreeNotADirectory(PathBuf) as (path) => "worktree_not_a_directory", Refused, |formatter| {
-            write!(
-                formatter,
-                "the worktree {} is not a directory",
-                path.display()
-            )
-        };
         SessionListFromStdinNotJson(String)
             as (cause)
             => "session_list_from_stdin_not_json", Refused, |formatter| {

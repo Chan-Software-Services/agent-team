@@ -71,15 +71,6 @@ fn kinds() -> Vec<Kind> {
             good: (COORDINATOR, Role::Coordinator),
         },
         Kind {
-            kind: WordKind::MergeForHead,
-            target: "0123456789abcdef0123456789abcdef01234567",
-            places: task_or_coordinator(),
-            places_words: "the task's conversation or #coordinator",
-            what: "the pr event that first logged head 0123456789abcdef0123456789abcdef01234567 at 2026-12-07T10:00:00Z",
-            since_message: false,
-            good: (COORDINATOR, Role::Coordinator),
-        },
-        Kind {
             kind: WordKind::PlanApproval,
             target: "sha256:plan",
             places: task_or_coordinator(),
@@ -338,7 +329,7 @@ fn each_check_refuses_a_word_that_breaks_it_alone_with_its_words_for_each_kind_p
         }
     }
     assert!(cases >= 32, "{cases}");
-    assert_eq!((cases, blanks), (8 * 9 + 1, 7));
+    assert_eq!((cases, blanks), (7 * 9 + 1, 6));
     Ok(())
 }
 
@@ -435,7 +426,7 @@ fn an_answer_counts_under_assistant_only_when_its_command_names_it_and_a_restore
         "the task's conversation, #coordinator, or #assistant or a conversation under it"
     );
     assert!(verify(answer.kind, &under_assistant, &named).is_ok());
-    let restore = &kinds()[4];
+    let restore = &kinds()[3];
     let older = Fields {
         place: place(TASK_CONVERSATION, Role::Other)?,
         ..good(restore)?
@@ -572,12 +563,6 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
                 task_or_coordinator()
             ),
             (
-                "merge",
-                WordKind::MergeForHead,
-                "a merge word",
-                task_or_coordinator()
-            ),
-            (
                 "plan",
                 WordKind::PlanApproval,
                 "a plan approval",
@@ -588,12 +573,6 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
                 WordKind::DefaultRestore,
                 "a default merge word's restore",
                 "#coordinator or the task's latest conversation".to_owned()
-            ),
-            (
-                "delegate",
-                WordKind::MergeDelegation,
-                "Daniel's merge delegation",
-                "#coordinator".to_owned()
             ),
             (
                 "lift",
@@ -683,9 +662,7 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
     }
     for (kind, places) in [
         (ReadKind::ScriptYes, task_or_coordinator()),
-        (ReadKind::Merge, task_or_coordinator()),
         (ReadKind::Plan, task_or_coordinator()),
-        (ReadKind::Delegate, "#coordinator".to_owned()),
         (ReadKind::Lift, task_or_coordinator()),
         (ReadKind::Schedule, task_or_coordinator()),
         (
@@ -701,7 +678,7 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
             ))
         );
     }
-    let refusal = kind_of_read(ReadKind::Merge, &named)
+    let refusal = kind_of_read(ReadKind::Plan, &named)
         .err()
         .map(|error| (error.class, error.reason.id().to_owned()));
     assert_eq!(refusal, Some((Class::Refused, "word_refused".to_owned())));

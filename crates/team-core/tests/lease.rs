@@ -10,7 +10,7 @@ use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::fence;
 use team_core::lease::{Done, LOCK, LOCK_WAIT, Leases, Place, Ports};
 use team_harness::fake::FakeHarness;
-use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
+use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched};
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Class, Error, LeaseReason, Reason, VcsReason};
 use team_model::lease::{Accepted, Anchor, Ask, Lease, LocalLease, Probe, State, Time, Typed};
@@ -18,7 +18,7 @@ use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
 use team_vcs::types::{
-    Capabilities, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
+    Capabilities, ChangedFile, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
 };
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
@@ -1140,6 +1140,16 @@ impl Vcs for Wrapped<'_> {
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
         self.inner.files(dir)
     }
+
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        self.inner.changed_files(repo, before, after, under)
+    }
 }
 
 #[test]
@@ -1420,10 +1430,6 @@ impl Harness for Logging<'_> {
         limit: Duration,
     ) -> Result<Option<Activity>, Error> {
         self.inner.read_transcript(session, parse_after, limit)
-    }
-
-    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
-        self.inner.tool_calls(harness_id, limit)
     }
 
     fn capabilities(&self) -> HarnessCapabilities {

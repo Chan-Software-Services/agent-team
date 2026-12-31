@@ -14,7 +14,9 @@
 //     strip with its name. An entry is {"round": 1, "option": "B2", "view": "phone", "width": 390,
 //     "height": 844, "query": "layout=b2", "caption": "..."}, with "scale" (2) and "full" (false)
 //     optional; a width of 640 or less is a touch phone. "taken": "<png>" in place of the width,
-//     height and query is a picture of the real app, at most 700 KB with its strip.
+//     height and query is a picture of the real app, at most 700 KB with its strip. "option" is a
+//     capital letter with an optional number, as B2; in an ask of several questions the question's
+//     number stands before it, as 1B.
 //   pick [<option>...]
 //     Keeps the options, or all, in .scratch/task/pick/<last word of the directory>/, in place of
 //     what was picked from the same directory before, and prints the spec's "Pick:" line.

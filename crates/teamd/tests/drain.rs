@@ -1,7 +1,6 @@
 #![cfg(test)]
 
-mod common;
-mod served;
+mod home;
 
 use std::fs;
 use std::thread;
@@ -11,49 +10,37 @@ use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     AppendRequest, AskAnswer, AskRequest, DoorJobKind, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, PostTo,
+    PostInboxRequest,
 };
 use team_model::error::Class;
 
-use served::{END_WAIT, Home, door_job, posted, until};
+use home::{CONVERSATION, END_WAIT, Home, OPENED, RAN, answer, door_job, posted, seen};
 
 const DOOR_LATE: Duration = Duration::from_secs(1);
 const CUT_WITHIN: Duration = Duration::from_secs(2);
 const AS_FAST_AS_TODAY: Duration = Duration::from_secs(2);
 const SETTLED_WAIT: Duration = Duration::from_secs(10);
 const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
-const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
-const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
+
+fn built() -> Home {
+    let home = Home::new();
+    home.released();
+    home.registry(&[("proj", "")]);
+    home.mark_no_real_data();
+    home.append_outside(CONVERSATION);
+    home.append_outside(OPENED);
+    home
+}
 
 impl Home {
-    fn new() -> Home {
-        Home::with(&[CONVERSATION, OPENED])
-    }
-
-    fn post_request(&self) -> PostRequest {
-        let file = self.root.join("post.txt");
-        fs::write(&file, "the text").expect("the post's text");
-        PostRequest {
-            to: PostTo::Task,
-            task: Some("T1".to_owned()),
-            file: Some(file),
-            attach: Vec::new(),
-            retract: None,
-            call: None,
-            thread: None,
-            release: false,
-        }
-    }
-
     fn post(&self) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
         let (runtime, records, request) =
-            (self.agent_runtime(), self.records(), self.post_request());
+            (self.program().runtime(), self.records(), self.post_to_t1());
         thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
     }
 
     fn ask(&self) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
-        let file = self.root.join("question.md");
+        let file = self.root().join("question.md");
         fs::write(&file, "Which name?\n").expect("the question");
         let request = AskRequest {
             task: "T1".to_owned(),
@@ -65,14 +52,14 @@ impl Home {
             attach: Vec::new(),
             call: None,
         };
-        let (runtime, records) = (self.agent_runtime(), self.records());
+        let (runtime, records) = (self.program().runtime(), self.records());
         thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
     }
 }
 
 impl Home {
     fn team_ask(&self) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
-        let file = self.root.join("team-question.md");
+        let file = self.root().join("team-question.md");
         fs::write(&file, "Which name?\n").expect("the question");
         let request = AskRequest {
             task: "team".to_owned(),
@@ -84,12 +71,12 @@ impl Home {
             call: None,
             attach: Vec::new(),
         };
-        let (runtime, records) = (self.agent_runtime(), self.records());
+        let (runtime, records) = (self.program().runtime(), self.records());
         thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
     }
 
     fn inbox_post(&self) -> thread::JoinHandle<Result<PostInboxAnswer, ClientError>> {
-        let (runtime, records) = (self.agent_runtime(), self.records());
+        let (runtime, records) = (self.program().runtime(), self.records());
         thread::spawn(move || {
             Client::connect(&runtime, &records)?.post_inbox(&PostInboxRequest::default())
         })
@@ -97,7 +84,7 @@ impl Home {
 }
 
 fn drained_once(home: &Home) -> bool {
-    until(SETTLED_WAIT, || home.log().contains("SIGTERM"))
+    seen(SETTLED_WAIT, || home.program().log().contains("SIGTERM"))
 }
 
 fn claimed_and_settled(home: &Home) -> (Value, Value) {
@@ -108,26 +95,30 @@ fn claimed_and_settled(home: &Home) -> (Value, Value) {
 
 fn started_again_opens_no_notice(home: &Home) {
     let before = home.text();
-    let mut again = home.serve();
+    let again = home.program().serve();
     assert_eq!(home.text(), before);
-    assert!(!home.log().contains(INTERRUPTED), "{}", home.log());
+    assert!(
+        !home.program().log().contains(INTERRUPTED),
+        "{}",
+        home.program().log()
+    );
     assert_eq!(again.stop().code(), Some(0));
 }
 
 #[test]
 fn a_post_the_door_answers_after_a_term_reaches_its_caller_settled_done_and_teamd_exits_0() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.post();
     let job = door_job(&door, &mut jobs);
     assert_eq!(job.kind(), DoorJobKind::Post);
 
     service.signal("TERM");
-    assert!(drained_once(&home), "{}", home.log());
+    assert!(drained_once(&home), "{}", home.program().log());
     thread::sleep(DOOR_LATE);
     assert_eq!(service.ended(), None, "{}", service.stderr());
-    door.door_result(&job.id, &posted("601"))
+    door.door_result(&job.id, &answer(&posted("601")))
         .expect("the result is taken");
 
     let answer = caller.join().expect("the caller ends").expect("the post");
@@ -141,17 +132,17 @@ fn a_post_the_door_answers_after_a_term_reaches_its_caller_settled_done_and_team
 }
 
 fn an_ask_through_a_term(term_at_the_ping: bool) {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.ask();
     let question = door_job(&door, &mut jobs);
     if !term_at_the_ping {
         service.signal("TERM");
-        assert!(drained_once(&home), "{}", home.log());
+        assert!(drained_once(&home), "{}", home.program().log());
         thread::sleep(DOOR_LATE);
     }
-    door.door_result(&question.id, &posted("602"))
+    door.door_result(&question.id, &answer(&posted("602")))
         .expect("the question's result is taken");
     let ping = door_job(&door, &mut jobs);
     assert_eq!(
@@ -160,11 +151,11 @@ fn an_ask_through_a_term(term_at_the_ping: bool) {
     );
     if term_at_the_ping {
         service.signal("TERM");
-        assert!(drained_once(&home), "{}", home.log());
+        assert!(drained_once(&home), "{}", home.program().log());
         thread::sleep(DOOR_LATE);
     }
     assert_eq!(service.ended(), None, "{}", service.stderr());
-    door.door_result(&ping.id, &posted("603"))
+    door.door_result(&ping.id, &answer(&posted("603")))
         .expect("the ping's result is taken");
 
     let answer = caller.join().expect("the caller ends").expect("the ask");
@@ -197,18 +188,18 @@ fn an_asks_ping_the_door_answers_after_a_term_is_asked_and_settled_done() {
 
 #[test]
 fn a_team_asks_post_the_door_answers_after_a_term_is_asked_and_settled_done() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.team_ask();
     let post = door_job(&door, &mut jobs);
     assert_eq!(post.kind(), DoorJobKind::Post);
 
     service.signal("TERM");
-    assert!(drained_once(&home), "{}", home.log());
+    assert!(drained_once(&home), "{}", home.program().log());
     thread::sleep(DOOR_LATE);
     assert_eq!(service.ended(), None, "{}", service.stderr());
-    door.door_result(&post.id, &posted("604"))
+    door.door_result(&post.id, &answer(&posted("604")))
         .expect("the result is taken");
 
     let answer = caller.join().expect("the caller ends").expect("the ask");
@@ -229,18 +220,18 @@ fn a_team_asks_post_the_door_answers_after_a_term_is_asked_and_settled_done() {
 
 #[test]
 fn an_inbox_posts_message_the_door_answers_after_a_term_is_posted_and_settled_done() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.inbox_post();
     let job = door_job(&door, &mut jobs);
     assert_eq!(job.kind(), DoorJobKind::Post);
 
     service.signal("TERM");
-    assert!(drained_once(&home), "{}", home.log());
+    assert!(drained_once(&home), "{}", home.program().log());
     thread::sleep(DOOR_LATE);
     assert_eq!(service.ended(), None, "{}", service.stderr());
-    door.door_result(&job.id, &posted("605"))
+    door.door_result(&job.id, &answer(&posted("605")))
         .expect("the result is taken");
 
     let answer = caller
@@ -258,18 +249,18 @@ fn an_inbox_posts_message_the_door_answers_after_a_term_is_posted_and_settled_do
 #[test]
 fn during_a_drain_a_new_post_is_refused_as_teamd_not_running_while_appends_and_status_are_answered()
 {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.post();
     let job = door_job(&door, &mut jobs);
     service.signal("TERM");
-    assert!(drained_once(&home), "{}", home.log());
+    assert!(drained_once(&home), "{}", home.program().log());
 
     let before = home.text();
-    let client = home.client();
+    let client = home.program().client();
     let error = client
-        .post(&home.post_request())
+        .post(&home.post_to_t1())
         .expect_err("a post during a drain is refused");
     assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     assert!(
@@ -294,7 +285,7 @@ fn during_a_drain_a_new_post_is_refused_as_teamd_not_running_while_appends_and_s
     );
     assert_eq!(service.ended(), None, "{}", service.stderr());
 
-    door.door_result(&job.id, &posted("601"))
+    door.door_result(&job.id, &answer(&posted("601")))
         .expect("the result is taken");
     caller.join().expect("the caller ends").expect("the post");
     assert_eq!(service.wait(END_WAIT).code(), Some(0));
@@ -302,13 +293,13 @@ fn during_a_drain_a_new_post_is_refused_as_teamd_not_running_while_appends_and_s
 
 #[test]
 fn a_second_term_ends_the_drain_at_once_and_the_next_start_settles_the_claim_as_interrupted() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let home = built();
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let caller = home.post();
     let job = door_job(&door, &mut jobs);
     service.signal("TERM");
-    assert!(drained_once(&home), "{}", home.log());
+    assert!(drained_once(&home), "{}", home.program().log());
     let cut = Instant::now();
     service.signal("TERM");
     service.wait(CUT_WITHIN);
@@ -318,12 +309,12 @@ fn a_second_term_ends_the_drain_at_once_and_the_next_start_settles_the_claim_as_
         .expect("the caller ends")
         .expect_err("the caller's post was cut");
     assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
-    let _late = door.door_result(&job.id, &posted("601"));
+    let _late = door.door_result(&job.id, &answer(&posted("601")));
     let effects = home.effects();
     assert_eq!(effects.len(), 1, "{effects:?}");
     assert_eq!(effects[0]["event"], json!("effect-claimed"));
 
-    let mut again = home.serve();
+    let again = home.program().serve();
     let settled = home.effects().pop().expect("the settle");
     assert_eq!(settled["event"], json!("effect-settled"));
     assert_eq!(settled["key"], effects[0]["key"]);
@@ -333,9 +324,9 @@ fn a_second_term_ends_the_drain_at_once_and_the_next_start_settles_the_claim_as_
 
 #[test]
 fn with_no_effect_begun_a_term_ends_teamd_at_once() {
-    let home = Home::new();
-    let mut service = home.serve();
-    let (_door, _jobs) = home.door();
+    let home = built();
+    let service = home.program().serve();
+    let (_door, _jobs) = home.program().door();
     let started = Instant::now();
     assert_eq!(service.stop().code(), Some(0));
     assert!(

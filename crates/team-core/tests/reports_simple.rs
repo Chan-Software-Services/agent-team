@@ -1,7 +1,9 @@
 #![cfg(test)]
 
 mod common;
+mod logged_values;
 
+use logged_values::values;
 use serde_json::{Value, json};
 use team_core::reports::{Sender, Unlogged, events};
 use team_model::ids::TaskId;
@@ -24,7 +26,9 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, fields))).unwrap()
+    let reported =
+        common::with_context(|context| events(context, &task(), sender, &body(kind, fields)));
+    values("T7", &reported.unwrap())
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {

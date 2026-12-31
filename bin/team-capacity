@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Hold the team's work in one systemd user slice, each task's in a slice of its own inside it, so
-# the kernel can measure and limit it, and read what the team's work uses and costs on this
-# machine (sops/resources.md), and admit each launch, stack and heavy run that fits the level's
-# budget, new work only while the machine's cores are not full. team-level sets the level's limits
-# on the slice.
+# the kernel can measure and limit it, with the coordinator, the assistant and teamd in a slice of
+# their own ahead of it, and read what the team's work uses and costs on this machine
+# (sops/resources.md), and admit each launch, stack and heavy run that fits the level's budget,
+# new work only while the machine's cores are not full. team-level sets the level's limits on the
+# team's slice.
 #
 # Usage: team-capacity install
 #        team-capacity place [--quiet] [<session id>...]
@@ -38,23 +39,39 @@
 #          that is not empty; with the drop-in without it, the worker login's directory as
 #          GH_CONFIG_DIR) is restarted with `no-mistakes daemon restart`, never --force, which
 #          refuses while a pipeline runs: then the daemon is left as it is, and it says why and that
-#          a later install restarts it. Each file written, the reload and each restart is one line;
-#          with nothing to do it says so. Idempotent. Exit 1 when the user manager does not answer
-#          the reload.
+#          a later install restarts it. For the leads (the coordinator, the assistant and teamd) it
+#          also writes ~/.config/systemd/user/agent-lead.slice, with CPUWeight=1000, ten times a
+#          slice's default 100, so it wins the CPU ten to one against the team's, and
+#          MemoryLow=<N>G, N being lead_memory_gib (settings below), and agent.slice there with the
+#          same MemoryLow, since a cgroup's protection holds only as far as each one above it has
+#          it (the slices above agent.slice are the root step in sops/resources.md), and, when
+#          teamd's unit file agent-team-teamd.service is there, its drop-in
+#          agent-team-teamd.service.d/agent-team.conf holding Slice=agent-lead.slice. It never
+#          restarts teamd: while teamd runs outside the lead slice each run says "teamd runs
+#          outside agent-lead.slice, which counts for it from its next restart". A run that writes
+#          agent-lead.slice says "a coordinator or assistant already running is protected in full
+#          only once it is started again". Each file written, the reload and each restart is one
+#          line; with nothing to do it says so. Idempotent. Exit 1 on a malformed capacity.json and
+#          when the user manager does not answer the reload.
 # place    On Linux, adopts each live team session (claude agents --json: every session named
 #          T<n>-<role>, or T<n>-<role>-<NN> as a ticket's builder is, whose process runs, never
-#          the coordinator, an unnamed one or a load check's T0; with ids, only those, each an
-#          8-hex session id) into the
+#          an unnamed one or a load check's T0) and then each lead, a session named exactly
+#          coordinator or assistant (with ids, only those of either, each an 8-hex session id).
+#          A team session goes into the
 #          transient scope agent-team-T<n>-<id>.scope in the slice agent-team-T<n>.slice, which
 #          systemd nests under agent-team.slice by its name: the session's process, its parent
 #          when that is the claude daemon's bg-pty-host, and every descendant, but those already
-#          in a cgroup under agent-team.slice (a heavy run's scope). With ids, as team-worker
-#          runs it right after a launch, an id the list does not hold yet, holds with no pid or
-#          with a pid that has no process is read again from a fresh list once a second until
-#          TEAM_CAPACITY_PLACE_SECONDS (30) have passed since its wait began, then is a failure
-#          ("no live session has that id", "its process <pid> is gone"); an id listed as no team
-#          session is one at once. It asks the user manager through busctl --user call
-#          org.freedesktop.systemd1 ... StartTransientUnit with the PIDs and CollectMode
+#          in a cgroup under agent-team.slice (a heavy run's scope). A lead goes, its processes
+#          taken the same way, into agent-lead-<id>.scope in agent-lead.slice; without that
+#          slice's file, as install writes it, no lead is moved and nothing is said of it. What
+#          follows of a session's scope holds for both kinds. With ids, as team-worker and the
+#          lead launchers run it right after a launch, an id the list does not hold yet, holds
+#          with no pid or with a pid that has no process is read again from a fresh list once a
+#          second until TEAM_CAPACITY_PLACE_SECONDS (30) have passed since its wait began, then
+#          is a failure
+#          ("no live session has that id", "its process <pid> is gone"); an id listed as neither a
+#          team session nor a lead is one at once. It asks the user manager through busctl --user
+#          call org.freedesktop.systemd1 ... StartTransientUnit with the PIDs and CollectMode
 #          inactive-or-failed, so the scope unloads once it ends, failed too (killed for memory),
 #          and when that call fails
 #          while the session's process runs, once more at once with its pid from a fresh list and
@@ -63,8 +80,8 @@
 #          With no ids, as the heartbeat and the doctor's fix run it, nothing waits. When the call
 #          says the session's scope is still loaded (Unit ... was already loaded), as it is while
 #          it holds what an earlier process of the session left running (one the claude daemon
-#          restarted), those stay there, counted in the task's slice, and the session goes at once
-#          in agent-team-T<n>-<id>-<pid>.scope, named by its process's pid, in the same slice,
+#          restarted), those stay there, counted in that slice, and the session goes at once
+#          in a scope of the same name with -<pid> added, its process's pid, in the same slice,
 #          a refusal of which fails as any other call's. A session already in either scope is
 #          left. Each placed and left session is one line on stdout (with
 #          --quiet, the heartbeat's, only each placed one), each one it cannot place one line on
@@ -75,8 +92,8 @@
 #          app; a process already at 1000 is left, and "raised <n> team process(es) to OOM
 #          priority 1000" is one stdout line unless --quiet or n is 0. A process that ended
 #          meanwhile, or has no oom_score_adj to read, is skipped, any other refusal is one line
-#          on stderr, and neither changes the exit status. macOS has no cgroups, so nothing is
-#          raised.
+#          on stderr, and neither changes the exit status. A lead's processes keep theirs. macOS has
+#          no cgroups, so nothing is raised.
 # check    What the doctor's resources line says, as {os, backend (systemd on Linux, macos on
 #          macOS), verdict (PASS, WARN or FAIL), reason, fix, problems: [{verdict, reason, fix}]}
 #          with --json, else the line "<verdict> <reason>" and "; fix: <fix>" when there is one,
@@ -105,14 +122,27 @@
 #          limits team-level last applied
 #          (~/.local/state/agent-team/level/applied.json) are missing or another mode and level's
 #          than the record's, or the slice's CPUQuota is not theirs (each fixed by team-level
-#          apply). On any OS it WARNs on what the task slots left, which nothing reads since levels
-#          replaced them (~/.config/agent-team/slots.json, ~/.local/state/agent-team/slots/ and
-#          ~/.local/state/agent-team/slots.lock, whichever are present), its fix removing them; and
-#          with --holding (this machine holds the lease, whose heartbeat takes a reading every 5
-#          minutes) when the newest reading is more than 15 minutes old, or there is none, its fix
-#          the heartbeat log's capacity lines, or team-timers enable with --heartbeat disabled. The
-#          passing reason, after the level's words, is "systemd backend: agent-team.slice holds the
-#          team, <n> live team session(s) in it" on Linux, and the macOS words below on macOS.
+#          apply). Of the leads' slice it WARNs on Linux when agent-lead.slice, agent.slice or,
+#          with teamd's unit file there, its drop-in is missing or other than install writes with
+#          the current lead_memory_gib (fixed by install), teamd runs outside the lead slice (the
+#          code checkout's teamd service restart), with agent-lead.slice installed a live
+#          coordinator or assistant runs outside it (team-capacity place), the lead slice's
+#          cpu.weight in the cgroup tree is not ten times agent-team.slice's, and, unless
+#          lead_memory_gib is 0, when memory.low is under it on user.slice, user-<uid>.slice,
+#          user@<uid>.service (these three fixed by the root step in sops/resources.md) or
+#          agent.slice, /sys/fs/cgroup is mounted without memory_recursiveprot, or a lead's scope
+#          holds under half of the memory its processes have of their own, the anon of its
+#          memory.stat and its memory.swap.current against the Anonymous and SwapPss of each one's
+#          smaps_rollup (its fix: start that session again with its launcher); a figure that cannot
+#          be read is not judged. On any OS it WARNs on what the task slots left, which nothing
+#          reads since levels replaced them (~/.config/agent-team/slots.json,
+#          ~/.local/state/agent-team/slots/ and ~/.local/state/agent-team/slots.lock, whichever are
+#          present), its fix removing them; and with --holding (this machine holds the lease, whose
+#          heartbeat takes a reading every 5 minutes) when the newest reading is more than 15
+#          minutes old, or there is none, its fix the heartbeat log's capacity lines, or team-timers
+#          enable with --heartbeat disabled. The passing reason, after the level's words, is
+#          "systemd backend: agent-team.slice holds the team, <n> live team session(s) in it" on
+#          Linux, and the macOS words below on macOS.
 #          With a gate daemon unit and the worker login on but not usable, the reason ends with
 #          install's "the gate's daemon stays on the machine's own GitHub login: <why>", which
 #          changes no verdict.
@@ -446,13 +476,17 @@
 #          fits when its memory and its cores both do. Its estimate is its kind's (costs', else
 #          test_gib or heavy_gib), and its cores its kind's (costs', else its seed). One with a
 #          seed_kind takes the lower of that and the seed_kind's: of memory while it has fewer than
-#          5 samples of its own kind, of cores until its kind's are learned. Its cores fit when they
-#          are at most cores.limit less what the admitted entries, and those the walk admitted or
-#          held before it, hold, an admitted entry holding its own cores, else its kind's; with no
-#          run live and none admitted or held before it they always fit, so a run larger than the
-#          limit runs alone. Its memory fits within its room, the lower of the free room (the
-#          machine's available memory now, less reserve_gib, what the reserved items of stacks,
-#          gates and admissions are over their use, and what each admitted entry holds over its use)
+#          5 samples of its own kind, of cores until its kind's are learned. The size of an
+#          exclusive one is not known while its kind has fewer than 5 samples: when its estimate is
+#          over the idle room (below) and the idle room is test_gib or more, it is estimated at the
+#          idle room, so it is admitted once no run is live, and its entry's unsized is true. Its
+#          cores fit when they are at most cores.limit less what the admitted entries, and those the
+#          walk admitted or held before it, hold, an admitted entry holding its own cores, else its
+#          kind's; with no run live and none admitted or held before it they always fit, so a run
+#          larger than the limit runs alone. Its memory fits within its room, the lower of the free
+#          room (the machine's available memory now, less reserve_gib, what the reserved items of
+#          stacks, gates and admissions are over their use, and what each admitted entry holds over
+#          its use)
 #          and the share room (the level's share of the newest reading's total, less the team's
 #          memory and swap outside its runs, those same claims, and what admitted entries hold). An
 #          admitted entry holds the larger of its estimate and its peak, a test run its peak once
@@ -462,16 +496,23 @@
 #          admitted or held in the walk, the next is passed, taking no room. A waiter that does not
 #          fit is passed by those behind it, unless it has waited 120 seconds since asked and its
 #          memory fits the idle room, the room with no run live, where its cores always would: then
-#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores and
-#          admitted written in its entry; nothing is written to admitted.json. The pass writes
-#          capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with the
-#          reason of every waiting entry it did not admit, and an asking that is not exclusive and
-#          finds a pass under 5 seconds old whose reasons hold its id is answered from it, with no
-#          pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
-#          free for runs before it" on stdout; a waiter left waiting hears one of:
+#          nobody behind it is admitted. Each waiter admitted has state, estimate_bytes, cores,
+#          unsized and admitted written in its entry; nothing is written to admitted.json. The pass
+#          writes capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with
+#          the reason of every waiting entry it did not admit, and an asking that is not exclusive
+#          and finds a pass under 5 seconds old whose reasons hold its id is answered from it, with
+#          no pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
+#          free for runs before it" on stdout, or with unsized "admitted <kind>: its size is not
+#          known yet, so it starts alone, held at the <estimate> free for runs"; a waiter left
+#          waiting hears one of:
 #            "no room for <kind>: it needs <estimate>, and <room> is free for runs now: <available>
 #            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
 #            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
+#            or, for one whose size is not known and whose estimate is over the idle room and over
+#            test_gib, "it needs <estimate>" reads "its size is not known yet, so it starts alone,
+#            held at the <idle room> free for runs with none live", or under test_gib of idle room
+#            "its size is not known yet, so it starts alone once at least <test_gib> GiB (test_gib)
+#            is free for runs with none live";
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
@@ -612,23 +653,25 @@
 #   heavy_cores      above 0, default 3: a heavy run's seed cores, until learned
 #   cores_overbook   above 0, default 2: status's cores limit is this times its base, the cores
 #                    runs can get; 1 makes it strict
+#   lead_memory_gib  0 or more, default 2: the memory install protects for the lead slice, taken
+#                    last; 0 protects none
 # A file that is not one JSON object, a key of the wrong kind and an unknown key are refused by
-# sample, load, status and costs, naming each (exit 1).
+# install on Linux, sample, load, status and costs, naming each (exit 1).
 #
 # On macOS, which has no cgroups, install and place change nothing and say so once on stderr,
 # check passes with "macOS backend, admission and stow only: no cgroups, so no hard CPU or memory
 # limit holds the team's sessions, heavy runs or gate; the team's containers' CPU is held with
 # docker update, and their memory within Docker Desktop's VM", its warnings and failures only
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
-# Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
-# are read by place and check, and the team's slice's and each unit's cgroup by sample, so the tests
-# run on a tree of their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of
-# sysctl's vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads the
-# machine through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on
-# macOS of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and
-# /proc or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
-# seconds, working directory (empty when unreadable) and, optionally, its cgroup v2 path and, as a
-# seventh column, its proportional swap in KiB (a missing column is 0);
+# Test seams: TEAM_CGROUP_ROOT stands for / where the cgroup tree and /proc are read by place and
+# check, and the team's slice's and each unit's cgroup by sample, so the tests run on a tree of
+# their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of sysctl's vm.loadavg, in
+# the former's form (macOS's braces are dropped too); sample reads the machine through its own
+# seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on macOS of sysctl and
+# vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and /proc or lsof, one per
+# line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU seconds, working directory
+# (empty when unreadable) and, optionally, its cgroup v2 path and, as a seventh column, its
+# proportional swap in KiB (a missing column is 0);
 # TEAM_READING_PSS, read only on Linux with no TEAM_READING_PROCS, a file of the processes'
 # proportional set sizes read in place of /proc/<pid>/smaps_rollup, one "<pid><TAB><KiB>" per
 # line with an optional third column, its proportional swap in KiB (a missing column is 0), a
@@ -782,6 +825,11 @@ RELIEF_LOG_LINES=200
 list_read_at=$EPOCHSECONDS
 RECORD=$TEAM_HOME/level.jsonl
 SLICE=agent-team.slice
+# The coordinator's, the assistant's and teamd's slice, the slice above both of the team's, and
+# teamd's unit (crates/teamd/src/service.rs).
+LEAD_SLICE=agent-lead.slice
+AGENT_SLICE=agent.slice
+TEAMD=agent-team-teamd.service
 DROP_IN=agent-team.conf
 # The oom_score_adj every process in the team's slice runs at: the kernel's highest OOM priority,
 # so it kills a team process before a desktop app.
@@ -803,6 +851,27 @@ tilde() {
 slice_unit() {
   printf '%s\n' '[Unit]' "Description=Daniel's agent team: every worker session, heavy run and gate run (team-capacity)" \
     '' '[Slice]'
+}
+
+# The leads' slice and the slice above, each protecting <gib> GiB of memory: lead_slice_unit <gib>,
+# agent_slice_unit <gib>
+lead_slice_unit() {
+  printf '%s\n' '[Unit]' "Description=Daniel's agent team: the coordinator, the assistant and teamd, ahead of the workers (team-capacity)" \
+    '' '[Slice]' 'CPUWeight=1000' "MemoryLow=${1}G"
+}
+
+agent_slice_unit() {
+  printf '%s\n' '[Unit]' "Description=Daniel's agent team's slices, their memory taken last (team-capacity)" \
+    '' '[Slice]' "MemoryLow=${1}G"
+}
+
+teamd_drop_in() {
+  printf '%s\n' '# team-capacity install: teamd in the lead slice.' '[Service]' "Slice=$LEAD_SLICE"
+}
+
+# lead_memory_gib as capacity.json or its default has it, once read_settings has run.
+lead_gib() {
+  jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack"; capacity_settings | .lead_memory_gib * 1' <<<"$GIVEN"
 }
 
 # The GitHub login the gate's daemon gets: GATE_LOGIN the worker login, and GATE_LOGIN_DIR its gh
@@ -858,6 +927,22 @@ in_team_slice() {
   [[ $1 == */agent.slice/$SLICE/* ]]
 }
 
+# Whether the cgroup path <path> is inside the leads' slice.
+in_lead_slice() {
+  [[ $1 == */$AGENT_SLICE/$LEAD_SLICE/* ]]
+}
+
+# Whether the session named <name> is the coordinator or the assistant.
+is_lead() {
+  [[ $1 == coordinator || $1 == assistant ]]
+}
+
+# Whether teamd, its unit installed, runs outside the leads' slice.
+teamd_outside() {
+  [[ -f $UNITS/$TEAMD && $(unit_property "$TEAMD" ActiveState) == active ]] &&
+    ! in_lead_slice "$(unit_property "$TEAMD" ControlGroup)/"
+}
+
 # Whether the gate daemon <unit> runs outside the team's slice.
 daemon_outside() {
   [[ $(unit_property "$1" ActiveState) == active ]] && ! in_team_slice "$(unit_property "$1" ControlGroup)/"
@@ -895,14 +980,19 @@ write_if_changed() {
 }
 
 install() {
-  local changed=0 unit out rc cgroup did=0 outside waits rewritten=()
+  local changed=0 lead=0 unit out rc cgroup did=0 outside waits gib rewritten=()
   if [[ $os == macos ]]; then
     echo "team-capacity: no cgroups on macOS: nothing to install" >&2
     return 0
   fi
+  read_settings
+  gib=$(lead_gib)
   gate_login
   [[ -z $GATE_LOGIN_NOTE || -z $(gate_units) ]] || echo "$GATE_LOGIN_NOTE"
   if slice_unit | write_if_changed "$UNITS/$SLICE"; then changed=1; fi
+  if lead_slice_unit "$gib" | write_if_changed "$UNITS/$LEAD_SLICE"; then changed=1 lead=1; fi
+  if agent_slice_unit "$gib" | write_if_changed "$UNITS/$AGENT_SLICE"; then changed=1; fi
+  if [[ -f $UNITS/$TEAMD ]] && teamd_drop_in | write_if_changed "$UNITS/$TEAMD.d/$DROP_IN"; then changed=1; fi
   while IFS= read -r unit; do
     [[ -n $unit ]] || continue
     if drop_in | write_if_changed "$UNITS/$unit.d/$DROP_IN"; then
@@ -916,6 +1006,8 @@ install() {
     echo "reloaded the user manager"
     did=1
   fi
+  ((!lead)) || echo "a coordinator or assistant already running is protected in full only once it is started again"
+  ! teamd_outside || echo "teamd runs outside $LEAD_SLICE, which counts for it from its next restart"
   # A running daemon restarts when it runs outside the slice, its drop-in was just rewritten, or
   # its process is on another GitHub login than its drop-in names.
   while IFS= read -r unit; do
@@ -940,7 +1032,7 @@ install() {
       echo "restarted the gate's daemon $unit onto the machine's own GitHub login (no pipeline was running)"
     fi
   done < <(gate_units)
-  ((did)) || echo "$SLICE and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  ((did)) || echo "$SLICE, $LEAD_SLICE, $AGENT_SLICE and the drop-ins are installed, and the gate's daemon runs in $SLICE: nothing to do"
 }
 
 # The processes under ROOT's /proc, one "<pid> <ppid>" per line.
@@ -982,11 +1074,11 @@ session_pids() {
 # The scope unloads once it ends, failed too (CollectMode), since a scope the kernel kills for
 # memory ends failed (OOMPolicy=stop) and would stay loaded until a reset-failed.
 start_scope() {
-  local scope=$1 slice=$2
+  local scope=$1 slice=$2 what=${1#agent-}
   shift 2
   busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
     StartTransientUnit 'ssa(sv)a(sa(sv))' "$scope" fail 4 \
-    PIDs au $# "$@" Slice s "$slice" Description s "agent-team session ${scope#agent-team-}" \
+    PIDs au $# "$@" Slice s "$slice" Description s "agent-team session ${what#team-}" \
     CollectMode s inactive-or-failed 0
 }
 
@@ -1013,13 +1105,19 @@ reread_sessions() {
   return 0
 }
 
-# Place one live team session <id> <name> <pid>, its retries bounded by <deadline> (microseconds,
-# empty with no ids); returns 1 when it could not.
+# Place one live session <id> <name> <pid>, a team session's in its task's slice and a lead's in
+# the leads', its retries bounded by <deadline> (microseconds, empty with no ids); returns 1 when it
+# could not. Without the leads' slice file a lead stays where it is.
 place_one() {
   local id=$1 name=$2 pid=$3 deadline=$4 task base scope slice pids out tries=0 sid fresh cgroup
-  task=${name%%-*}
-  base=agent-team-$task-$id
-  scope=$base.scope slice=agent-team-$task.slice
+  if is_lead "$name"; then
+    [[ -f $UNITS/$LEAD_SLICE ]] || return 0
+    base=agent-lead-$id slice=$LEAD_SLICE
+  else
+    task=${name%%-*}
+    base=agent-team-$task-$id slice=agent-team-$task.slice
+  fi
+  scope=$base.scope
   if [[ ! $pid =~ ^[0-9]+$ || ! -d $ROOT/proc/$pid ]]; then
     # A listed session whose process is gone is no live one: only one named by id fails.
     ((${#ids[@]} == 0)) && return 0
@@ -1061,16 +1159,17 @@ place_one() {
   return 1
 }
 
-# The live team sessions, one "<id><TAB><name><TAB><pid>" per line, or with ids only those, and
-# "?<TAB><reason>" for each id the list does not hold and "-<TAB><reason>" for each it holds as no
-# team session: team_sessions [<id>...]
+# The live team sessions and then the leads, one "<id><TAB><name><TAB><pid>" per line, or with ids
+# only those, and "?<TAB><reason>" for each id the list does not hold and "-<TAB><reason>" for each
+# it holds as neither: team_sessions [<id>...]
 team_sessions() {
   jq -r --args '[.[] | {id: (.id // (.sessionId // "" | .[:8])), name: (.name // ""), pid: (.pid // "" | tostring)}] as $live
     | def team: .name | test("^T[1-9][0-9]*-[a-z]+(-[0-9]{2})?$");
-    if $ARGS.positional == [] then $live[] | select(team) | [.id, .name, .pid] | @tsv
+    def lead: .name == "coordinator" or .name == "assistant";
+    if $ARGS.positional == [] then ($live[] | select(team)), ($live[] | select(lead)) | [.id, .name, .pid] | @tsv
     else $ARGS.positional[] as $id | ($live | map(select(.id == $id)) | first) as $s
       | if $s == null then ["?", "\($id): no live session has that id"]
-        elif ($s | team | not) then ["-", "\($id): it is no team session (named \(if $s.name == "" then "nothing" else $s.name end), not T<n>-<role> or T<n>-<role>-<NN>)"]
+        elif ($s | team or lead | not) then ["-", "\($id): it is no team session (named \(if $s.name == "" then "nothing" else $s.name end), not T<n>-<role> or T<n>-<role>-<NN>)"]
         else [$s.id, $s.name, $s.pid] end | @tsv end' "$@" <<<"$LIVE_SESSIONS"
 }
 
@@ -1182,13 +1281,16 @@ check() {
         problem WARN "the gate's daemon $unit still runs on the GitHub login it started with, its restart waiting" "team-capacity install once no gate runs"
       fi
     done < <(gate_units)
+    lead_problems "$manager"
     if ! LIVE_SESSIONS=$(claude agents --json 2>/dev/null | jq -ce 'select(type == "array")' 2>/dev/null); then
       problem WARN "cannot read the live session list (claude agents --json), so no session's placement was checked" "run team-doctor again"
     else
       while IFS=$'\t' read -r id name pid; do
         cgroup=$(cgroup_of "$pid")
         [[ -n $cgroup ]] || continue
-        if [[ $cgroup == */agent-team-${name%%-*}.slice/* ]]; then
+        if is_lead "$name"; then
+          lead_session_problems "$name" "$id" "$cgroup"
+        elif [[ $cgroup == */agent-team-${name%%-*}.slice/* ]]; then
           placed=$((placed + 1))
         else
           problem WARN "$name $id runs outside agent-team-${name%%-*}.slice" "team-capacity place"
@@ -1247,6 +1349,81 @@ check() {
     jq -r '"\(.verdict) \(.reason)" + (if .fix == "" then "" else "; fix: \(.fix)" end)' "$work/check.json"
     [[ $(jq -r .verdict "$work/check.json") == PASS ]] || return 1
   fi
+}
+
+# What the doctor warns about the leads' slice, on Linux: its files and teamd's drop-in, teamd
+# outside it, its cpu.weight against the workers' slice's, and, unless lead_memory_gib is 0, the
+# memory.low of each slice above the leads and the cgroup mount's option that hands it down. Sets
+# LEAD_MEMORY_BYTES, the bytes of lead_memory_gib (0 when capacity.json is malformed, which
+# level_problems reports): lead_problems <manager>
+lead_problems() {
+  local manager=$1 given gib fix lead_weight team_weight dir slice have opts
+  local above=/user.slice/user-$uid.slice/user@$uid.service
+  LEAD_MEMORY_BYTES=0
+  given=$(read_settings 2>/dev/null && printf '%s' "$GIVEN") || return 0
+  GIVEN=$given
+  gib=$(lead_gib)
+  LEAD_MEMORY_BYTES=$(jq -n --argjson gib "$gib" '$gib * 1073741824 | floor')
+  if [[ $(cat "$UNITS/$LEAD_SLICE" 2>/dev/null) != "$(lead_slice_unit "$gib")" ]]; then
+    problem WARN "$LEAD_SLICE is not installed" "team-capacity install (Daniel's yes)"
+  fi
+  fix="systemctl --user daemon-reload"
+  if [[ $(cat "$UNITS/$AGENT_SLICE" 2>/dev/null) != "$(agent_slice_unit "$gib")" ]]; then
+    fix="team-capacity install (Daniel's yes)"
+    problem WARN "$AGENT_SLICE is not installed" "$fix"
+  fi
+  if [[ -f $UNITS/$TEAMD ]]; then
+    if [[ $(cat "$UNITS/$TEAMD.d/$DROP_IN" 2>/dev/null) != "$(teamd_drop_in)" ]]; then
+      problem WARN "teamd's drop-in for $LEAD_SLICE is not installed" "team-capacity install (Daniel's yes)"
+    elif ((manager)) && teamd_outside; then
+      problem WARN "teamd runs outside $LEAD_SLICE" "$(tilde "$TEAM_CODE")/target/release/teamd service restart"
+    fi
+  fi
+  dir=$ROOT/sys/fs/cgroup$above/$AGENT_SLICE
+  { read -r lead_weight <"$dir/$LEAD_SLICE/cpu.weight"; } 2>/dev/null || lead_weight=''
+  { read -r team_weight <"$dir/$SLICE/cpu.weight"; } 2>/dev/null || team_weight=''
+  if [[ $lead_weight =~ ^[0-9]+$ && $team_weight =~ ^[0-9]+$ ]] && ((lead_weight != team_weight * 10)); then
+    problem WARN "$LEAD_SLICE has cpu.weight $lead_weight and $SLICE $team_weight, not ten times it" \
+      "systemctl --user cat $LEAD_SLICE $SLICE shows what sets CPUWeight, then systemctl --user daemon-reload"
+  fi
+  ((LEAD_MEMORY_BYTES > 0)) || return 0
+  for slice in /user.slice "/user.slice/user-$uid.slice" "$above" "$above/$AGENT_SLICE"; do
+    { read -r have <"$ROOT/sys/fs/cgroup$slice/memory.low"; } 2>/dev/null || continue
+    # The kernel keeps whole pages; "max" protects all.
+    [[ $have =~ ^[0-9]+$ ]] || continue
+    ((have + 65536 < LEAD_MEMORY_BYTES)) || continue
+    problem WARN "memory.low of ${slice##*/} is $have bytes, under lead_memory_gib's $gib GiB" \
+      "$([[ $slice == */$AGENT_SLICE ]] && echo "$fix" || echo "Daniel runs the root step in sops/resources.md")"
+  done
+  opts=$(awk '$2 == "/sys/fs/cgroup" && $3 == "cgroup2" { print $4 }' "$ROOT/proc/mounts" 2>/dev/null) || opts=''
+  [[ -z $opts || ,$opts, == *,memory_recursiveprot,* ]] ||
+    problem WARN "/sys/fs/cgroup is mounted without memory_recursiveprot" \
+      "Daniel restores the option, which systemd mounts it with by itself"
+}
+
+# What the doctor warns about one lead session in <cgroup>: that it runs outside the leads' slice,
+# or that its scope holds under half of the memory its processes have of their own (anon and swap
+# against Anonymous and SwapPss; a figure that cannot be read is not judged), since what was
+# allocated before it was placed is not protected: lead_session_problems <name> <id> <cgroup>
+lead_session_problems() {
+  local name=$1 id=$2 dir=$ROOT/sys/fs/cgroup$3 anon swap pid own pids files=()
+  [[ -f $UNITS/$LEAD_SLICE ]] || return 0
+  if ! in_lead_slice "$3/"; then
+    problem WARN "$name $id runs outside $LEAD_SLICE" "team-capacity place"
+    return 0
+  fi
+  ((LEAD_MEMORY_BYTES > 0)) && [[ -r $dir/cgroup.procs ]] || return 0
+  anon=$(awk '$1 == "anon" { print $2 }' "$dir/memory.stat" 2>/dev/null) || return 0
+  { read -r swap <"$dir/memory.swap.current"; } 2>/dev/null || return 0
+  [[ $anon =~ ^[0-9]+$ && $swap =~ ^[0-9]+$ ]] || return 0
+  { mapfile -t pids <"$dir/cgroup.procs"; } 2>/dev/null || return 0
+  for pid in "${pids[@]}"; do files+=("$ROOT/proc/$pid/smaps_rollup"); done
+  # A process that has ended, or whose figures cannot be read, adds nothing.
+  own=$({ cat /dev/null "${files[@]}" 2>/dev/null || true; } |
+    awk '$1 == "Anonymous:" || $1 == "SwapPss:" { sum += $2 } END { printf "%.0f\n", sum * 1024 }')
+  (((anon + swap) * 2 < own)) || return 0
+  problem WARN "$name $id's scope holds $(((anon + swap) / 1048576)) MiB of its processes' $((own / 1048576)) MiB of memory of their own" \
+    "start that session again with its launcher"
 }
 
 # The level's problems for the doctor, and its words into LEVEL_SAYS: capacity.json and
@@ -1889,22 +2066,23 @@ entry_answer() {
 # The pass for entry_id, under capacity.lock after entry_answer: it admits whom capacity_pass says
 # to and writes entry_id's answer into $work/answer. Its variables are admit_entry's.
 entry_pass() {
-  local avail pressure result says pass id bytes cores
+  local avail pressure result says pass id bytes cores unsized
   read -r _ avail < <(memory_now) || exit 1
   read -r pressure _ < <(memory_pressure)
-  # The result, what to say, the pass to keep or null, then an "<id> <bytes> <cores>" line per
-  # admitted.
+  # The result, what to say, the pass to keep or null, then an "<id> <bytes> <cores> <unsized>" line
+  # per admitted.
   # shellcheck disable=SC2016 # jq's variables
   decide '
     capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
                    pressure: $pressure, now: now})
-    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes) \(.cores)")' \
+    | .result, .says, (.pass // null | tojson), (.admitted[] | "\(.id) \(.estimate_bytes) \(.cores) \(.unsized)")' \
     -r --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
   { IFS= read -r result && IFS= read -r says && IFS= read -r pass; } <"$work/decided"
-  while read -r id bytes cores; do
+  while read -r id bytes cores unsized; do
     # shellcheck disable=SC2016 # jq's variables
-    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores | .admitted = $now' \
-      --argjson bytes "$bytes" --argjson cores "$cores" --arg now "$(runs_now)"
+    runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .cores = $cores
+        | .unsized = $unsized | .admitted = $now' \
+      --argjson bytes "$bytes" --argjson cores "$cores" --argjson unsized "$unsized" --arg now "$(runs_now)"
   done < <(tail -n +4 "$work/decided")
   if [[ $pass != null ]]; then
     printf '%s\n' "$pass" >"$RUNS_DIR/pass.$$"

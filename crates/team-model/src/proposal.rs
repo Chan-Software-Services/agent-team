@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 
 use crate::error::{Error, ItemReason};
 use crate::event::{Event, EventKind, ProposalApprovedBy, ProposalKind, ProposalSize};
-use crate::ids::{BodyHash, ProposalId, WordId};
+use crate::ids::{BodyHash, ProposalId, Ts, WordId};
 use crate::lifecycle::named;
 use crate::word::WordInput;
 
@@ -405,20 +405,34 @@ pub fn readiness(state: ProposalState, facts: &[Fact]) -> Option<Readiness> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum FirstApproval {
+    At(Ts),
+    Never,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rank {
     priority: u64,
     unblocks: Reverse<usize>,
     size: ProposalSize,
+    approved: FirstApproval,
     proposal: ProposalId,
 }
 
 impl Rank {
     #[must_use]
-    pub fn new(priority: u64, unblocks: usize, size: ProposalSize, proposal: ProposalId) -> Rank {
+    pub fn new(
+        priority: u64,
+        unblocks: usize,
+        size: ProposalSize,
+        approved: Option<Ts>,
+        proposal: ProposalId,
+    ) -> Rank {
         Rank {
             priority,
             unblocks: Reverse(unblocks),
             size,
+            approved: approved.map_or(FirstApproval::Never, FirstApproval::At),
             proposal,
         }
     }

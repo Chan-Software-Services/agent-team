@@ -1,21 +1,26 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde_json::Value;
 use team_api::wire::{
-    FindingListed, FindingsFate, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
-    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    FindingListed, FindingsApplyAnswer, FindingsApplyRequest, FindingsApplyStep, FindingsFate,
+    FindingsListAnswer, FindingsLookAnswer, FindingsLookNumbers, FindingsLookQuery,
+    FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, QueueAmendRequest, QueueApproveRequest,
+    QueueDropRequest, QueueProposeRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::numbers::{self, Numbers};
+use team_core::queue::{self, ApplyStep, Applying, Look, LookFiles};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
-use team_model::event::{FindingFate, ProposalDropped};
+use team_model::event::{EventKind, FindingFate, NewEvent};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
+use team_model::registry::{Project, Triage};
 use team_platform::Platform;
 use tokio::sync::oneshot;
 
@@ -31,8 +36,14 @@ pub enum Change {
         finding: FindingId,
         fate: FindingFate,
         proposal: Option<ProposalId>,
+        pattern: Option<String>,
     },
     List,
+    Look {
+        project: String,
+        list: bool,
+    },
+    Apply(Box<FindingsApplyRequest>),
     Numbers {
         project: String,
         since: Ts,
@@ -49,6 +60,11 @@ pub enum Changed {
     },
     Triaged(String),
     Listed(Vec<FindingListed>),
+    Looked {
+        look: Box<Look>,
+        list: Option<String>,
+    },
+    Planned(Box<FindingsApplyAnswer>),
     Numbered {
         until: Ts,
         numbers: Box<Numbers>,
@@ -93,6 +109,8 @@ pub async fn record(
         }),
         Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -114,11 +132,14 @@ pub async fn triage(
         finding,
         fate,
         proposal,
+        pattern: request.pattern,
     };
     match run(&shared, change).await? {
         Changed::Triaged(line) => Ok(FindingsTriageAnswer { line }),
         Changed::Recorded { .. }
         | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Numbered { .. }
         | Changed::Expired(_) => Err(unexpected()),
     }
@@ -130,7 +151,146 @@ pub async fn list(shared: Arc<Shared>) -> Result<FindingsListAnswer, Error> {
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Numbered { .. }
+        | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn look(
+    shared: Arc<Shared>,
+    query: FindingsLookQuery,
+) -> Result<FindingsLookAnswer, Error> {
+    let registry = posts::registry(&shared).await?.map_err(refused)?;
+    let project = registry
+        .project(&query.project)
+        .map_err(|reason| refused(reason.to_string()))?;
+    match project.triage() {
+        Triage::Notes => {}
+        Triage::Architecture | Triage::Nobody => {
+            return Err(refused(no_look(&query.project, project)));
+        }
+    }
+    let asked = Change::Look {
+        project: query.project.clone(),
+        list: query.list,
+    };
+    match run(&shared, asked).await? {
+        Changed::Looked { look, list } => Ok(FindingsLookAnswer {
+            look: crate::queue::look_of(&query.project, &look),
+            list,
+        }),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Planned(_)
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+pub async fn apply(
+    shared: Arc<Shared>,
+    request: FindingsApplyRequest,
+) -> Result<FindingsApplyAnswer, Error> {
+    match run(&shared, Change::Apply(Box::new(request))).await? {
+        Changed::Planned(answer) => Ok(*answer),
+        Changed::Recorded { .. }
+        | Changed::Triaged(_)
+        | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Numbered { .. }
+        | Changed::Expired(_) => Err(unexpected()),
+    }
+}
+
+fn planned(
+    platform: &dyn Platform,
+    writer: &Writer,
+    request: &FindingsApplyRequest,
+) -> Result<FindingsApplyAnswer, Error> {
+    let task = TaskId::new(&request.task)?;
+    let files = LookFiles {
+        list: &request.list,
+        rows: &request.rows,
+        causes: &request.causes,
+        bodies: &request.bodies,
+    };
+    let Applying {
+        steps,
+        left,
+        report,
+    } = queue::apply(
+        writer.replay(),
+        &request.project,
+        &task,
+        &files,
+        &bodies_read_once(platform, writer),
+    )
+    .map_err(|why| refused(why.to_string()))?;
+    Ok(FindingsApplyAnswer {
+        steps: steps.into_iter().map(wire_step).collect(),
+        left,
+        report,
+    })
+}
+
+fn wire_step(step: ApplyStep) -> FindingsApplyStep {
+    match step {
+        ApplyStep::Propose {
+            proposal,
+            fields,
+            body,
+        } => FindingsApplyStep::Propose(QueueProposeRequest {
+            proposal: proposal.to_string(),
+            fields: crate::queue_verbs::wire_fields(*fields),
+            body,
+        }),
+        ApplyStep::Triage {
+            finding,
+            fate,
+            proposal,
+            pattern,
+        } => FindingsApplyStep::Triage(FindingsTriageRequest {
+            finding: finding.to_string(),
+            fate: match fate {
+                FindingFate::Patch => FindingsFate::Patch,
+                FindingFate::Design => FindingsFate::Design,
+                FindingFate::Drop => FindingsFate::Drop,
+            },
+            proposal: proposal.map(|proposal| proposal.to_string()),
+            pattern,
+        }),
+        ApplyStep::Amend {
+            proposal,
+            fields,
+            body,
+        } => FindingsApplyStep::Amend(QueueAmendRequest {
+            proposal: proposal.to_string(),
+            fields: crate::queue_verbs::wire_fields(*fields),
+            body: Some(body),
+        }),
+        ApplyStep::Approve { proposal, reason } => {
+            FindingsApplyStep::Approve(QueueApproveRequest {
+                proposal: proposal.to_string(),
+                message: None,
+                reason: Some(reason),
+            })
+        }
+        ApplyStep::Drop { proposal, reason } => FindingsApplyStep::Drop(QueueDropRequest {
+            proposal: proposal.to_string(),
+            reason,
+        }),
+    }
+}
+
+fn no_look(name: &str, project: &Project) -> String {
+    if project.notes_look {
+        format!(
+            "{name} sets design_watch beside notes_look, so its notes go to the architecture review and it has no notes look"
+        )
+    } else {
+        format!("{name} does not set notes_look")
     }
 }
 
@@ -154,6 +314,8 @@ pub async fn numbers(
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Expired(_) => Err(unexpected()),
     }
 }
@@ -181,6 +343,17 @@ fn numbered(query: FindingsNumbersQuery, until: &Ts, found: &Numbers) -> Finding
         notes_left_by_their_reviews: found.own_left,
         tasks_merged: found.merged,
         reviews: found.reviews,
+        looks: found
+            .looks
+            .iter()
+            .map(|look| FindingsLookNumbers {
+                task: look.task.to_string(),
+                opened: look.opened.to_string(),
+                causes: look.causes,
+                tasks_opened: look.tasks,
+                notes_left: look.left,
+            })
+            .collect(),
     }
 }
 
@@ -198,6 +371,8 @@ pub async fn beat(shared: Arc<Shared>) {
             Changed::Recorded { .. }
             | Changed::Triaged(_)
             | Changed::Listed(_)
+            | Changed::Looked { .. }
+            | Changed::Planned(_)
             | Changed::Numbered { .. },
         ) => {}
         Err(error) => tracing::warn!("the findings past their 14 days were not expired: {error}"),
@@ -247,7 +422,7 @@ pub fn changed(
                     events,
                     lines,
                 } => {
-                    bodies::append(platform, writer, &bodies, &batch(&events), &|| false)?;
+                    bodies::append(platform, writer, &bodies, &batch(events), &|| false)?;
                     Ok(Changed::Recorded { proposals, lines })
                 }
             }
@@ -256,9 +431,17 @@ pub fn changed(
             finding,
             fate,
             proposal,
+            pattern,
         } => {
-            let event = findings::triage(writer.replay(), &finding, fate, proposal.as_ref(), &at)?;
-            writer.append_all_unless_gone(platform, &batch(&[event]), &|| false)?;
+            let event = findings::triage(
+                writer.replay(),
+                &finding,
+                fate,
+                proposal.as_ref(),
+                pattern.as_deref(),
+                &at,
+            )?;
+            writer.append_all_unless_gone(platform, &batch(vec![event]), &|| false)?;
             Ok(Changed::Triaged(match (fate, proposal) {
                 (FindingFate::Drop, _) | (_, None) => format!("let go finding {finding}"),
                 (FindingFate::Patch | FindingFate::Design, Some(proposal)) => format!(
@@ -268,6 +451,22 @@ pub fn changed(
             }))
         }
         Change::List => Ok(Changed::Listed(listed(platform, writer))),
+        Change::Look { project, list } => {
+            let list = list.then(|| {
+                queue::list(
+                    writer.replay(),
+                    &project,
+                    &at,
+                    &bodies_read_once(platform, writer),
+                )
+            });
+            let look = Box::new(queue::look(writer.replay(), &project));
+            Ok(Changed::Looked { look, list })
+        }
+        Change::Apply(request) => {
+            let answer = planned(platform, writer, &request)?;
+            Ok(Changed::Planned(Box::new(answer)))
+        }
         Change::Numbers {
             project,
             since,
@@ -285,35 +484,57 @@ pub fn changed(
             if events.is_empty() {
                 return Ok(Changed::Expired(Vec::new()));
             }
-            writer.append_all_unless_gone(platform, &batch(&events), &|| false)?;
-            Ok(Changed::Expired(events.iter().map(expired).collect()))
+            let lines = events.iter().filter_map(expired).collect();
+            writer.append_all_unless_gone(platform, &batch(events), &|| false)?;
+            Ok(Changed::Expired(lines))
         }
     }
 }
 
-fn batch(events: &[Value]) -> Batch {
+fn batch(events: Vec<NewEvent>) -> Batch {
     Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: None,
     }
 }
 
-fn expired(event: &Value) -> String {
-    let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
-    if text("event") == ProposalDropped::KIND {
-        format!(
+fn expired(event: &NewEvent) -> Option<String> {
+    if let EventKind::ProposalDropped(dropped) = event.kind() {
+        return Some(format!(
             "proposal {} was dropped: {}",
-            text("proposal"),
-            text("reason")
-        )
-    } else {
-        format!(
+            dropped.proposal, dropped.reason
+        ));
+    }
+    if let EventKind::FindingExpired(expired) = event.kind() {
+        return Some(format!(
             "finding {} expired: no triage reached it in {} days",
-            text("finding"),
+            expired.finding,
             findings::KEPT_PENDING_DAYS
-        )
+        ));
+    }
+    None
+}
+
+fn body_text(platform: &dyn Platform, writer: &Writer, hash: &BodyHash) -> Option<String> {
+    bodies::read(platform, writer.home(), hash)
+        .ok()
+        .flatten()
+        .map(|body| String::from_utf8_lossy(&body).into_owned())
+}
+
+fn bodies_read_once(
+    platform: &dyn Platform,
+    writer: &Writer,
+) -> impl Fn(&BodyHash) -> Option<String> {
+    let texts: RefCell<HashMap<BodyHash, Option<String>>> = RefCell::default();
+    move |hash| {
+        texts
+            .borrow_mut()
+            .entry(hash.clone())
+            .or_insert_with(|| body_text(platform, writer, hash))
+            .clone()
     }
 }
 
@@ -331,12 +552,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 .and_then(|proposal| {
                     texts
                         .entry(proposal.body.clone())
-                        .or_insert_with(|| {
-                            bodies::read(platform, writer.home(), &proposal.body)
-                                .ok()
-                                .flatten()
-                                .map(|body| String::from_utf8_lossy(&body).into_owned())
-                        })
+                        .or_insert_with(|| body_text(platform, writer, &proposal.body))
                         .as_deref()
                 })
                 .and_then(|body| findings::noted(body, &found.review, found.number));
@@ -358,6 +574,7 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
                 project: replay.queue.project(kept_in).map(str::to_owned),
                 fate: found.fate.map(|fate| fate.as_str().to_owned()),
                 ended: found.ended.as_ref().map(ToString::to_string),
+                pattern: found.pattern.clone(),
                 head: noted.as_ref().and_then(|noted| noted.head.clone()),
                 text: noted.map(|noted| noted.text),
             }

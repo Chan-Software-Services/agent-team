@@ -22,7 +22,7 @@ setup() {
   after=$(date +%s)
   assert_equal "$stderr" ""
   assert_equal "$output" "stowed at $(date -u -d "@$(jq .stowed_at "$record")" +%H:%M) UTC; no auto-compaction is held"
-  assert_equal "$(jq -c 'del(.stowed_at)' "$record")" '{"held_at":null,"told_at":null,"released_at":null,"blocks":0}'
+  assert_equal "$(jq -c 'del(.stowed_at)' "$record")" '{"held_at":null,"told_at":null,"released_at":null,"blocks":0,"summary_due":false}'
   (($(jq .stowed_at "$record") >= before && $(jq .stowed_at "$record") <= after))
   assert_equal "$(jq -c 'del(.at)' "$log")" "{\"session\":\"$session\",\"event\":\"stowed\"}"
   jq -e '.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")' "$log"
@@ -34,7 +34,7 @@ setup() {
   echo '{"held_at":1763200000,"told_at":1763200005,"stowed_at":1763100000,"released_at":null,"blocks":2}' >"$record"
   CLAUDE_CODE_SESSION_ID=$session run_bin -0 team-stowed
   assert_equal "$output" "stowed at $(date -u -d "@$(jq .stowed_at "$record")" +%H:%M) UTC; the held auto-compaction runs at its next check"
-  assert_equal "$(jq -c 'del(.stowed_at)' "$record")" '{"held_at":1763200000,"told_at":1763200005,"released_at":null,"blocks":2}'
+  assert_equal "$(jq -c 'del(.stowed_at)' "$record")" '{"held_at":1763200000,"told_at":1763200005,"released_at":null,"blocks":2,"summary_due":false}'
   (($(jq .stowed_at "$record") > 1763200000))
 }
 

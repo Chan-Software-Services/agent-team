@@ -11,6 +11,7 @@ use team_core::items::owes::{self, Adding, End, Ending, Kind, List, Owes, Places
 use team_core::replay::{self, Replay};
 use team_model::chain::sha256_hex;
 use team_model::error::Error;
+use team_model::event::NewEvent;
 use team_model::ids::{DoorRef, TaskId, Ts};
 use team_platform::fake::{FakePlatform, Operation};
 
@@ -58,8 +59,9 @@ impl Ledger {
         self.log(json!({"task": task, "event": "asked", "id": id, "text": format!("{id}?")}))
     }
 
-    fn append(&mut self, events: &[Value]) {
-        self.lines.extend(events.iter().map(Value::to_string));
+    fn append(&mut self, events: &[NewEvent]) {
+        self.lines
+            .extend(events.iter().map(|event| value(event).to_string()));
         let bad = self.replay().report.bad;
         assert!(bad.is_empty(), "{bad:?}");
     }
@@ -94,6 +96,10 @@ fn owe(list: List, by: List, task: &str, text: &str, ending: Ending) -> Adding {
         ending,
         key: None,
     }
+}
+
+fn value(event: &NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
 }
 
 fn long_id(number: u64) -> String {
@@ -131,7 +137,7 @@ fn an_added_owe_is_a_request_owed_to_daniel_whose_id_is_the_lines_hash() {
     assert_eq!(opened.owe.line(), line);
     assert_eq!(opened.owe.hex(), hex);
     assert_eq!(
-        opened.event,
+        value(&opened.event),
         json!({"ts": at.as_str(), "task": "team", "event": "item-opened", "item": format!("request/T5/{hex}"),
             "kind": "request", "owes": "coordinator", "waits": "daniel", "text": "the retro",
             "where": "https://github.com/o/r/pull/9", "since": at.as_str(), "close": "task T5 merged"})
@@ -172,10 +178,10 @@ fn a_team_owe_is_dashed_in_its_line_and_the_assistants_owe_says_so() {
             "owe - the walk notes | https://github.com/o/r/pull/9 | review 2026-12-11 | added {at}"
         )
     );
-    assert_eq!(opened.event["owes"], "assistant");
-    assert_eq!(opened.event["review"], "2026-12-11");
+    assert_eq!(value(&opened.event)["owes"], "assistant");
+    assert_eq!(value(&opened.event)["review"], "2026-12-11");
     assert!(
-        opened.event["item"]
+        value(&opened.event)["item"]
             .as_str()
             .is_some_and(|item| item.starts_with("request/team/"))
     );
@@ -329,8 +335,9 @@ fn an_open_owe_is_refused_twice_on_one_list_and_done_closes_it() {
         .done(prefix, List::Coordinator, &later)
         .expect("done");
     assert_eq!(done.id, opened.owe.id);
-    assert_eq!(event["event"], "item-closed");
-    assert_eq!(event["reason"], "done");
+    let closed = value(&event);
+    assert_eq!(closed["event"], "item-closed");
+    assert_eq!(closed["reason"], "done");
     ledger.append(&[event]);
     assert!(ledger.owes().open().is_empty());
     let refused = why(ledger.owes().done(prefix, List::Coordinator, &later));
@@ -399,9 +406,9 @@ fn renew_supersedes_a_review_item_with_a_new_date_and_refuses_a_conditioned_one(
         )
         .expect("renewed");
     assert_eq!(renewed.owe.end, Some(End::Review("2026-12-14".to_owned())));
-    assert_eq!(renewed.events[0]["reason"], "superseded");
+    assert_eq!(value(&renewed.events[0])["reason"], "superseded");
     assert_eq!(
-        renewed.events[0]["note"],
+        value(&renewed.events[0])["note"],
         format!(
             "renewed as {} to 2026-12-14: Daniel is away",
             renewed.owe.hex()
@@ -436,10 +443,10 @@ fn an_imported_line_keeps_its_id_and_a_rerun_moves_nothing() {
         .expect("moved");
     assert_eq!(imported.owe.kind, Kind::Ask);
     assert_eq!(imported.owe.hex(), owes::hex(&line[2..]));
-    assert_eq!(imported.event["owes"], "daniel");
-    assert_eq!(imported.event["waits"], "assistant");
-    assert_eq!(imported.event["since"], "2026-12-07T09:00:00Z");
-    assert_eq!(imported.event["review"], "2026-12-10");
+    assert_eq!(value(&imported.event)["owes"], "daniel");
+    assert_eq!(value(&imported.event)["waits"], "assistant");
+    assert_eq!(value(&imported.event)["since"], "2026-12-07T09:00:00Z");
+    assert_eq!(value(&imported.event)["review"], "2026-12-10");
     ledger.append(&[imported.event]);
     let replayed = ledger.replay();
     assert!(
@@ -469,11 +476,11 @@ fn an_imported_line_keeps_its_id_and_a_rerun_moves_nothing() {
         .expect("imported")
         .expect("moved");
     assert!(
-        imported.event["item"]
+        value(&imported.event)["item"]
             .as_str()
             .is_some_and(|item| item.starts_with("request/team/"))
     );
-    assert_eq!(imported.event["review"], "2026-12-11");
+    assert_eq!(value(&imported.event)["review"], "2026-12-11");
     let refused = why(replayed.owes.import(
         List::Coordinator,
         "- next T5 merge | x",
@@ -581,9 +588,9 @@ fn a_team_ask_is_keyed_and_listed_as_an_ask() {
             &at,
         )
         .expect("asked");
-    assert_eq!(opened.event["owes"], "daniel");
-    assert_eq!(opened.event["waits"], "coordinator");
-    assert_eq!(opened.event["key"], "ask q1");
+    assert_eq!(value(&opened.event)["owes"], "daniel");
+    assert_eq!(value(&opened.event)["waits"], "coordinator");
+    assert_eq!(value(&opened.event)["key"], "ask q1");
     ledger.append(&[opened.event]);
     let owes = ledger.owes();
     assert!(owes.keyed(&TaskId::team(), "ask q1").is_some());
@@ -632,6 +639,7 @@ fn a_team_ask_is_found_by_the_hex_its_note_is_named_by_and_closes_with_the_answe
     let (_, closing) = owes
         .answered("q1", &message, "Five a minute.\n", &at)
         .expect("open");
+    let closing = value(&closing);
     assert_eq!(closing["answer"], "Five a minute.\n");
     assert_eq!(closing["reason"], "answered");
     assert!(owes.answered("other", &message, "x", &at).is_none());
@@ -640,12 +648,12 @@ fn a_team_ask_is_found_by_the_hex_its_note_is_named_by_and_closes_with_the_answe
 #[test]
 fn an_open_to_do_is_no_owe_and_no_ask() {
     let mut ledger = Ledger::new();
-    ledger.append(&[
+    ledger.log(
         json!({"ts": "2026-12-08T09:00:00Z", "task": "team", "event": "item-opened",
         "item": "todo/20261208T090000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel",
         "text": "pay the bill", "where": "https://discord.com/channels/1/2/3",
         "since": "2026-12-08"}),
-    ]);
+    );
     let replayed = ledger.replay();
     assert!(
         replayed

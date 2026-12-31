@@ -52,15 +52,27 @@
 #     (<project>, priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
+#   **Refused calls**: the period's denied events, any task's, one line for each guard,
+#     "- <guard>: <count>, in <tasks>; such as: <why>", at most three tasks, the lowest numbers
+#     first, then "and <n> more"; <why> is the newest's, on one line and cut at 160 characters. The
+#     guard with most comes first, then by name, none left out. A refusal's guard is the one its
+#     why, else its what, names first: command-guard (or its rules:<id>), scratch-only-edits,
+#     session-records-guard (or its table:<rule>), team-heavy (or exit 77), content-scan,
+#     reply-scan, pre-commit hook, deny or permission rule, Claude Code's built-in check or auto
+#     mode. One naming none of these is auto mode's when the hook logged it (a session, no report,
+#     a tool's name as its what), else "no reason given". A denial the hook logged and the worker
+#     also reported as allowed-way counts twice.
 #   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
-#     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
-#     quota reading yet"; then each notice of a digest source (quota, github and tmp, which teamd
-#     keeps and never posts), as team notice list --digest prints it, oldest first; each
-#     alert of this machine's janitor report of the day at now, janitor/<local date>.md, "- Docker:
-#     <kind>: <alert>"; and each level.jsonl change of the period, "- Resources: auto lowered (or
-#     raised) the team to <level> at <ddd HH:MM>: <reason>" or "- Resources: <by> set the team to
-#     <mode> <level> at <ddd HH:MM>", in the zone.
+#     HH:MM>" in the zone; when the status gives a forecast, "; at the last day's rate launches stop
+#     about <ddd or today>, <time> before that (a rough guess)" after it, the time between the
+#     forecast and the reset in days from 48 hours on and in hours under that; ", read <n> min ago"
+#     after it when the reading is stale; or "- Week: no quota reading yet"; then each notice of a
+#     digest source (quota, github and tmp, which teamd keeps and never posts), as team notice list
+#     --digest prints it, oldest first; each alert of this machine's janitor report of the day at
+#     now, janitor/<local date>.md, "- Docker: <kind>: <alert>"; and each level.jsonl change of the
+#     period, "- Resources: auto lowered (or raised) the team to <level> at <ddd HH:MM>: <reason>"
+#     or "- Resources: <by> set the team to <mode> <level> at <ddd HH:MM>", in the zone.
 #   **Topics**: each open topic, "- <task> <title> <#thread>: session <live, stowed or none>, last
 #     message <n> min, h or days ago", its session live when claude agents --json lists <task>-topic
 #     ("unknown" when that cannot be read), and the last message's time from the thread's
@@ -306,13 +318,35 @@ head_line() {
   echo "**Digest: $2**, $(TZ=$ZONE LC_ALL=C date -d "@$shown" '+%a %F %H:%M') $ZONE$due"
 }
 
+# What the week's line says of the day launches stop, in the zone: stop_clause <forecast's at>
+# <resets_at>
+stop_clause() {
+  local at end day hours gap
+  at=$(date -d "$1" +%s 2>/dev/null) && end=$(date -d "$2" +%s) || return 0
+  day=$(TZ=$ZONE LC_ALL=C date -d "@$at" '+%F %a')
+  if [[ ${day% *} > $(TZ=$ZONE date -d "@$NOW" +%F) ]]; then day=${day#* }; else day=today; fi
+  hours=$(((end - at + 1800) / 3600))
+  if ((end - at >= 48 * 3600)); then
+    gap="$(((hours + 12) / 24)) days"
+  elif ((end - at < 3600)); then
+    gap="under an hour"
+  elif ((hours == 1)); then
+    gap="1 hour"
+  else
+    gap="$hours hours"
+  fi
+  echo -n "; at the last day's rate launches stop about $day, $gap before that (a rough guess)"
+}
+
 # The week line of team-quota status --json's object <quota>, or its unread line: week_line <quota>
 week_line() {
-  local error reading used resets reset stale age
+  local error reading used resets reset stale age stop resets_at
   json_vars error=.error reading='.reading != null' \
     used='[.windows[]? | select(.name == "seven_day")][0].used | numbers | floor' \
     resets='[.windows[]? | select(.name == "seven_day")][0].resets_at' \
-    reset='[.windows[]? | select(.name == "seven_day")][0].reset' stale='.fresh != true' age='.age_minutes | numbers | floor' <<<"$1"
+    reset='[.windows[]? | select(.name == "seven_day")][0].reset' stale='.fresh != true' age='.age_minutes | numbers | floor' \
+    stop='.forecast.at' <<<"$1"
+  resets_at=$resets
   if [[ -n $error ]]; then
     echo "-# Usage and warnings unread: $error"
   elif [[ $reading != true ]]; then
@@ -326,6 +360,7 @@ week_line() {
       echo -n "- Week: reset $resets, since the latest reading"
     else
       echo -n "- Week: $left% left, resets $resets"
+      [[ -z $stop ]] || stop_clause "$stop" "$resets_at"
     fi
     if [[ $stale == true && -n $age ]]; then echo ", read $age min ago"; else echo; fi
   fi
@@ -466,6 +501,31 @@ compose() {
       | if $s < 3600 then "\([$s / 60 | floor, 0] | max) min ago"
         elif $s < 172800 then "\($s / 3600 | floor) h ago" else "\($s / 86400 | floor) days ago" end;
     def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
+    def guard_in:
+      . as $text
+      | [["command-guard", "command-guard|\\brules:[a-z0-9]"],
+         ["scratch-only-edits", "scratch-only-edits"],
+         ["session-records-guard", "session[- ]records[- ]guard|\\btable:[a-z0-9]"],
+         ["team-heavy", "team-heavy|\\bexit 77\\b"],
+         ["content-scan", "content-scan"],
+         ["reply-scan", "reply-scan"],
+         ["pre-commit hook", "pre-commit"],
+         ["deny or permission rule", "\\b(?:deny rule|permission rule)\\b|permission to use"],
+         ["Claude Code\u0027s built-in check", "built-in (?:[a-z-]+ ){0,4}check"],
+         ["auto mode", "auto[- ]mode"]]
+      | map(.[0] as $name | .[1] as $re | $text | match($re; "i") | {$name, at: .offset})
+      | min_by(.at) | .name;
+    def refusing_guard:
+      (.why | tostring | guard_in) // (.what | tostring | guard_in)
+      // if .session != null and .report_kind == null
+            and (.what | tostring | test("^(?:[A-Z][A-Za-z]+|mcp__[A-Za-z0-9_-]+)$"))
+         then "auto mode" else "no reason given" end;
+    def few_tasks: map(.task) | unique | sort_by(.[1:] | tonumber)
+      | (.[:3] | join(", ")) + if length > 3 then " and \(length - 3) more" else "" end;
+    def refusals_by_guard:
+      map(. + {guard: refusing_guard}) | group_by(.guard) | sort_by([-length, .[0].guard])
+      | map("- \(.[0].guard): \(length), in \(few_tasks); such as: "
+          + (sort_by(.ts) | last | .why | tostring | gsub("\\s+"; " ") | clip(160)));
     $tasks[0] as $tasks
     | $inbox_f[0] as $inbox | $sweep_f[0] as $sweep | $uptime_f[0] as $uptime | $queue_f[0] as $queue
     | $warnings_f[0] as $warnings
@@ -497,6 +557,8 @@ compose() {
          else $sweep | map("- \(.text | tostring | clip(300))") | capped($stuck) end)
         + [$tasks | awaiting_resume[] | "- \({task: ., title: $titles[.]} | named): stowed, waiting to resume"]
         | if . == [] then [] else ["**Stuck**"] + . end),
+       ([$events[] | select(.event == "denied" and in_period)] | refusals_by_guard
+        | if . == [] then [] else ["**Refused calls**"] + . end),
        (if $uptime.error != null then [$uptime | unread("Production")]
         elif $uptime.line == null then [] else [$uptime.line] end),
        ["**Usage and warnings**", $week] + $warnings,

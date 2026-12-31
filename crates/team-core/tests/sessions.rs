@@ -18,7 +18,7 @@ use team_core::sessions::{
 };
 use team_harness::fake::{FakeHarness, ScriptedCall, ScriptedTranscript};
 use team_harness::harness::{
-    Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, transcript_timed_out,
+    Harness, HarnessCapabilities, LaunchSpec, Launched, transcript_timed_out,
 };
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::{Error, PlatformReason};
@@ -421,10 +421,6 @@ impl Harness for Slow {
             quiet: 9000,
             running: None,
         }))
-    }
-
-    fn tool_calls(&self, _: &str, _: Duration) -> Result<Option<SessionCalls>, Error> {
-        unreachable!("observe reads no calls")
     }
 
     fn capabilities(&self) -> HarnessCapabilities {

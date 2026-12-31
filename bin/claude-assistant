@@ -56,7 +56,10 @@
 # bin/lib/launch.sh). It runs with the user settings' Remote Control, as the coordinator does, and
 # compacts at 200k tokens by the launch's --autocompact flag, idle from 100k.
 # Once claude --bg has started it, the launch appends what it runs on to the team home's
-# sessions.jsonl, as the coordinator's does (launch_log).
+# sessions.jsonl, as the coordinator's does (launch_log). Then it places the session
+# (team-capacity place <id>), on Linux into the lead slice where team-capacity install wrote it; a
+# failed placement is a warning, and the launch stands (launch_place). The load check's
+# T0-assistant is not placed.
 #
 # It refuses (exit 1), in this order: while another launch holds the non-blocking flock on
 # ~/.local/state/agent-team/assistant-launch.lock; while `claude agents --json --all` lists a
@@ -158,7 +161,7 @@ if [[ -n $load_check ]]; then
     --plugin-dir "$code/plugins/assistant-skills" \
     --settings "$settings" \
     "$prompt")
-  id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
+  id=$(launch_id "$out") || die "could not read the session id from: $out"
   echo "$id"
   exit 0
 fi
@@ -220,4 +223,5 @@ out=$(claude --bg --name assistant \
   {LAUNCH_LOCK_FD}>&-) || status=$?
 [[ -z $out ]] || printf '%s\n' "$out"
 ((status != 0)) || launch_log assistant "$out"
+((status != 0)) || launch_place assistant "$out"
 exit "$status"

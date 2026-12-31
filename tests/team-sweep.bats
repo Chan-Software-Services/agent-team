@@ -375,6 +375,27 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   assert_contains "$output" "T12 waiting-input: T12-builder 5fcd3daf"
 }
 
+@test "waiting-input: a pr logged on a pass's behalf is no builder's delivery" {
+  opened T12
+  launch T12 builder 5fcd3daf
+  # A second PR still to be reviewed keeps the task in-review after the pass on the first: of the
+  # workers of a task awaiting its merge the sweep reports only an open dialog.
+  event T12 pr '{url: "https://github.com/owner/other/pull/6", head: "bbbbbbb"}'
+  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T12", event: "launch", role: "builder", session: "6a6a6a6a",
+    worktree: "/w/2", toolkits: [], project: "other", branch: "feat/T12-work"}'
+  event T12 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  event T12 review '{verdict: "findings", head: "1234567", findings: {blocking: 1}, sent_back: [1]}'
+  # The first builder's round ends as review-ready, which logs no pr.
+  event T12 'done' '{role: "builder", session: "5fcd3daf", report_kind: "review-ready"}'
+  launch T12 reviewer 7e7e7e7e
+  event T12 'done' '{role: "reviewer", session: "7e7e7e7e"}'
+  event T12 review '{verdict: "pass", head: "89abcde", findings: {blocking: 0}}'
+  event T12 pr '{url: "https://github.com/owner/proj/pull/5", head: "89abcde", on_pass: true}'
+  sessions "$(session 6a6a6a6a T12-builder idle blocked)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T12 waiting-input: T12-builder 6a6a6a6a is waiting for input"
+}
+
 @test "waiting-input: never for a builder idle after the pr it delivered, while nothing is asked of it since" {
   # Claude Code calls a session blocked when its last turn's summary says it waits on someone
   # (here "awaiting Daniel's go to merge"), with no dialog open: status idle, no waitingFor.
@@ -1073,6 +1094,45 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
     sessions "$(session 22222222 T4-builder idle blocked)" "$(session 33333333 T4-reviewer idle)"
     run_bin -0 team-sweep
   done
+}
+
+@test "a guard reviewer that is gone leaves its task no worker, and one at work does not" {
+  opened T3
+  launch T3 builder 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  launch T3 reviewer 22222222
+  # Just now, so the checks wait beside the guard review is not overdue.
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "1234567", guarded: ["ci"]}'
+  event T3 'done' '{role: "reviewer", session: "22222222"}'
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 11111111 T3-builder idle blocked)" "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","no-worker"]]'
+}
+
+@test "a guard reviewer that is gone leaves its task no worker though a reviewer of its other project was launched later" {
+  opened T3
+  launch T3 builder 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "1234567"}'
+  launch T3 reviewer 22222222
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "1234567", guarded: ["ci"]}'
+  event T3 'done' '{role: "reviewer", session: "22222222"}'
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  event T3 launch '{role: "reviewer", session: "44444444", worktree: "/w/2", toolkits: [], project: "other",
+    branch: "feat/T3-work", brief: "brief-review-2"}'
+  ledger_line --arg ts "$(minutes_ago 1)" '{ts: $ts, task: "T3", event: "review", verdict: "pass", head: "7654321", guarded: []}'
+  event T3 'done' '{role: "reviewer", session: "44444444"}'
+  sessions "$(session 11111111 T3-builder idle blocked)" "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T3","no-worker"]]'
 }
 
 @test "a pending ask parks a task until it is answered" {
@@ -1932,11 +1992,10 @@ SH
   approved T3
   event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
   local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
-  # Guarded areas the reviewer named hold nothing back.
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"]}"
   ci T3 passed a1b2c3d4e5
   run_bin -1 team-sweep
-  assert_equal "$output" "$(due)"
+  assert_equal "$output" "$(merge_held "the change is guarded (ci) and no guard review has passed a1b2c3d: have the head reviewed again")"
   # A pass that logged no such list, or one that counted a security finding, does.
   local latest="the latest review of the head a1b2c3d, at 2026-10-22T02:00:00Z,"
   event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts}"
@@ -1956,6 +2015,57 @@ SH
   run_bin -1 team-sweep
   assert_equal "$output" "$(merge_held "T3's plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1563000000000000002: approve the plan again (and 1 more)")"
   no_github
+}
+
+@test "merge-held: none for a guarded change while the head's guard review runs, and merge-due once it passed" {
+  opened T3
+  launch T3 reviewer 11111111
+  approved T3
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
+  event T3 'done' '{role: "reviewer", session: "11111111", report: "report-1"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"], report: \"report-1\"}"
+  ci T3 passed a1b2c3d4e5
+  sessions
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(merge_held "the change is guarded (ci) and no guard review has passed a1b2c3d: run team-next T3 --report report-1")"
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 33333333 T3-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  event T3 'done' '{role: "reviewer", session: "33333333", report: "report-2"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [], report: \"report-2\"}"
+  ci T3 passed a1b2c3d4e5
+  sessions
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
+}
+
+@test "merge-held: a guard review running for one PR's head hides no other PR of the task" {
+  local other=https://github.com/owner/other/pull/9
+  local counts='{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
+  local step='clear it (sops/merging.md, "When a gate does not hold"), then run team-merge T3 --pr'
+  register other
+  opened T3
+  event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
+  approved T3
+  launch T3 reviewer 11111111
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  event T3 'done' '{role: "reviewer", session: "11111111", report: "report-1"}'
+  event T3 review "{verdict: \"pass\", head: \"a1b2c3d4e5\", findings: $counts, guarded: [\"ci\"], report: \"report-1\"}"
+  ci T3 passed a1b2c3d4e5
+  event T3 launch '{role: "reviewer", session: "22222222", worktree: "/w/2", toolkits: [], project: "other",
+    branch: "feat/T3-work", brief: "brief-review-2"}'
+  event T3 pr "{url: \"$other\", head: \"b1b2c3d\", project: \"other\"}"
+  event T3 'done' '{role: "reviewer", session: "22222222", report: "report-2"}'
+  event T3 review "{verdict: \"pass\", head: \"b1b2c3d4e5\", findings: ($counts + {security: 1}), guarded: [], report: \"report-2\"}"
+  event T3 ci "{url: \"$other\", head: \"b1b2c3d4e5\", outcome: \"passed\"}"
+  event T3 launch '{role: "reviewer", session: "33333333", worktree: "/w/1", toolkits: [], project: "proj",
+    branch: "feat/T3-work", brief: "brief-guard-review-1"}'
+  sessions "$(session 33333333 T3-reviewer busy working)"
+  run_bin -1 team-sweep
+  assert_equal "$output" "T3 merge-held: $other at b1b2c3d does not merge: the latest review of the head b1b2c3d, at 2026-10-22T02:00:00Z, counted 1 security finding: fix each and have the head reviewed again; next: $step $other"
 }
 
 @test "merge-held: a PR team-merge refused at its head, in merge-due's place, until a new pass" {

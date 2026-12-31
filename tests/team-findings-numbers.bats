@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # team findings numbers: how many of a project's tasks in a window fix review notes, how long their
-# chains are and what became of the notes, counted by a served teamd from the ledger.
+# chains are, what became of the notes and what each look's causes left, counted by a served teamd
+# from the ledger.
 # crates/team-core/tests/numbers.rs holds the counting cases.
 
 load helpers/common
@@ -103,7 +104,34 @@ those tasks: 1 merged, 1 reviews"
      tasks_opened: 3, fix_notes: 2, fix_notes_percent: 67, fix_notes_per_hundred_notes: 50,
      fix_notes_after_another: 1, deepest_chain: 3, deepest_chain_task: "T3", notes_recorded: 4,
      notes_user: 0, notes_dropped: 0, notes_expired: 0, notes_taken: 3, notes_taken_left: 1,
-     notes_taken_left_percent: 33, notes_left_by_their_reviews: 2, tasks_merged: 1, reviews: 1}')"
+     notes_taken_left_percent: 33, notes_left_by_their_reviews: 2, tasks_merged: 1, reviews: 1,
+     looks: []}')"
+}
+
+# A cause a look proposes, approved: cause <proposal> <look task>
+cause() {
+  event team 2026-01-02T00:00:00Z proposal-proposed "$(jq -cn --arg proposal "$1" --arg look "$2" \
+    '{proposal: $proposal, kind: "work", project: "proj", summary: "s", priority: 3, size: "S",
+      body: ("0" * 64), from: [$look]}')"
+  event team 2026-01-02T00:00:00Z proposal-approved "{\"proposal\":\"$1\",\"by\":\"daniel\"}"
+}
+
+@test "a line for each look opened in the window says its causes and what their tasks left" {
+  opened_task T4 notes-look
+  opened_task T5
+  cause taken T4
+  cause waiting T4
+  event T5 2026-01-03T00:00:00Z proposal-opened '{"proposal":"taken"}'
+  proposed left
+  note T5 1 left
+  teamd_test_stop
+  run_bin -0 team findings numbers proj --since "$since" --until "$until"
+  assert_equal "${#lines[@]}" 6
+  assert_equal "${lines[5]}" \
+    "look T4, opened 2026-01-01T00:00:00Z: 2 causes, 1 opened as tasks, whose reviews left 1 notes"
+  run_bin -0 --separate-stderr team findings numbers proj --since "$since" --until "$until" --json
+  assert_equal "$(jq -cS .looks <<<"$output")" \
+    '[{"causes":2,"notes_left":1,"opened":"2026-01-01T00:00:00Z","task":"T4","tasks_opened":1}]'
 }
 
 @test "with no --until the ledger is read as it stands now" {

@@ -1,10 +1,10 @@
 use std::cell::OnceCell;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
-use team_model::event::{EffectClaimed, EffectSettled};
-use team_model::ids::DoorRef;
+use team_model::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, NewEvent};
+use team_model::ids::{DoorRef, TaskId, Ts};
 use team_vcs::vcs::Vcs;
 
 use crate::replay::Replay;
@@ -52,9 +52,19 @@ pub fn claim(
     task: &str,
     key: &EffectKey,
     ts: &str,
-) -> Result<String, Error> {
+) -> Result<NewEvent, Error> {
+    let (ts, task) = (Ts::new(ts)?, TaskId::new(task)?);
     effects.step(key, EffectInput::Claim)?;
-    Ok(line(task, "effect-claimed", key, ts, Map::new()))
+    Ok(NewEvent::new(
+        &ts,
+        &task,
+        EffectClaimed {
+            effect: key.effect.word().to_owned(),
+            target: key.target.clone(),
+            key: key.key.clone(),
+            note: None,
+        },
+    ))
 }
 
 pub fn settle(
@@ -63,7 +73,7 @@ pub fn settle(
     key: &EffectKey,
     settle: &Settle,
     ts: &str,
-) -> Result<String, Error> {
+) -> Result<NewEvent, Error> {
     settled(effects, task, key, settle, ts, None)
 }
 
@@ -74,15 +84,8 @@ pub fn settle_posted(
     settle: &Settle,
     messages: &[DoorRef],
     ts: &str,
-) -> Result<String, Error> {
-    let messages = (*settle == Settle::Done).then(|| {
-        Value::Array(
-            messages
-                .iter()
-                .map(|message| serde_json::to_value(message).unwrap_or(Value::Null))
-                .collect(),
-        )
-    });
+) -> Result<NewEvent, Error> {
+    let messages = (*settle == Settle::Done).then(|| messages.to_vec());
     settled(effects, task, key, settle, ts, messages)
 }
 
@@ -92,22 +95,31 @@ fn settled(
     key: &EffectKey,
     settle: &Settle,
     ts: &str,
-    messages: Option<Value>,
-) -> Result<String, Error> {
+    messages: Option<Vec<DoorRef>>,
+) -> Result<NewEvent, Error> {
+    let (ts, task) = (Ts::new(ts)?, TaskId::new(task)?);
     let (input, outcome, detail) = match settle {
-        Settle::Done => (EffectInput::SettleDone, "done", None),
-        Settle::Failed(detail) => (EffectInput::SettleFailed, "failed", Some(detail)),
+        Settle::Done => (EffectInput::SettleDone, EffectSettledOutcome::Done, None),
+        Settle::Failed(detail) => (
+            EffectInput::SettleFailed,
+            EffectSettledOutcome::Failed,
+            Some(detail.clone()),
+        ),
     };
     effects.step(key, input)?;
-    let mut extra = Map::new();
-    extra.insert("outcome".to_owned(), Value::from(outcome));
-    if let Some(messages) = messages {
-        extra.insert("messages".to_owned(), messages);
-    }
-    if let Some(detail) = detail {
-        extra.insert("detail".to_owned(), Value::from(detail.as_str()));
-    }
-    Ok(line(task, "effect-settled", key, ts, extra))
+    Ok(NewEvent::new(
+        &ts,
+        &task,
+        EffectSettled {
+            effect: key.effect.word().to_owned(),
+            target: key.target.clone(),
+            key: key.key.clone(),
+            outcome,
+            detail,
+            messages,
+            note: None,
+        },
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,18 +160,6 @@ pub fn sent(events: &[Value], key: &str) -> Option<Sent> {
 
 fn text<'value>(value: &'value Value, field: &str) -> &'value str {
     value.get(field).and_then(Value::as_str).unwrap_or_default()
-}
-
-fn line(task: &str, event: &str, key: &EffectKey, ts: &str, extra: Map<String, Value>) -> String {
-    let mut line = Map::new();
-    line.insert("ts".to_owned(), Value::from(ts));
-    line.insert("task".to_owned(), Value::from(task));
-    line.insert("event".to_owned(), Value::from(event));
-    line.insert("effect".to_owned(), Value::from(key.effect.word()));
-    line.insert("target".to_owned(), Value::from(key.target.as_str()));
-    line.insert("key".to_owned(), Value::from(key.key.as_str()));
-    line.extend(extra);
-    Value::Object(line).to_string()
 }
 
 #[must_use]

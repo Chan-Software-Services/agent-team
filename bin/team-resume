@@ -110,23 +110,22 @@
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the
 #                   latest time any of it was saved (its snapshots, its archive's last commit) or
 #                   null, and the roles whose latest launch of a ticket or none since that stowed
-#                   nothing ended (a done of the role, a review, a ticket-done or a pr; for a
-#                   ticket builder a done of its session or its ticket's ticket-done), and the
-#                   builder a standing round brought back after its launch ended, or a worker that
-#                   answered its STOW with work left after its launch ended, with no stowed since;
-#                   unstowed null unless the task did not crash and a launch, but ops',
-#                   follows its latest stowed (or it was never stowed), then {roles}: its
-#                   unfinished work, to relaunch in place of the stowed's roles, as after a
-#                   restart of this machine with no handoff; hold, asks and waits what stands on
-#                   the task whatever its stow says: hold "held: <reason>" of Daniel's hold, else
-#                   null, asks every open ask, one neither answered nor passed by a launch, {id,
-#                   text, tickets (null for one that holds the whole task)}, and waits every other
-#                   waiting, blocked or held that stands, {id, kind, on, reason, since, ticket},
-#                   on and ticket null when the line names none, but no paused, which every stop
-#                   logs, and no ask's own wait, which asks holds; stow_failures the
-#                   stow-step-failed events since the task's latest launch but ops', one per step,
-#                   project and reason ({ts, machine, step, reason, project}); worktrees
-#                   team-open's facts
+#                   nothing ended (a done of the role, a review, a ticket-done or a pr not marked
+#                   on_pass; for a ticket builder a done of its session or its ticket's
+#                   ticket-done), and the builder a standing round brought back after its launch
+#                   ended, or a worker that answered its STOW with work left after its launch ended,
+#                   with no stowed since; unstowed null unless the task did not crash and a launch,
+#                   but ops', follows its latest stowed (or it was never stowed), then {roles}: its
+#                   unfinished work, to relaunch in place of the stowed's roles, as after a restart
+#                   of this machine with no handoff; hold, asks and waits what stands on the task
+#                   whatever its stow says: hold "held: <reason>" of Daniel's hold, else null, asks
+#                   every open ask, one neither answered nor passed by a launch, {id, text, tickets
+#                   (null for one that holds the whole task)}, and waits every other waiting,
+#                   blocked or held that stands, {id, kind, on, reason, since, ticket}, on and
+#                   ticket null when the line names none, but no paused, which every stop logs, and
+#                   no ask's own wait, which asks holds; stow_failures the stow-step-failed events
+#                   since the task's latest launch but ops', one per step, project and reason ({ts,
+#                   machine, step, reason, project}); worktrees team-open's facts
 #                   ({project, branch, worktree, from, moved, head, archive, snapshot}, with
 #                   ticket for a ticket worktree, archive null when no scratch was restored,
 #                   snapshot null unless the worktree resumed from one, after a crash or a
