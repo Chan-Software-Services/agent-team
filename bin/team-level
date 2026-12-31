@@ -93,6 +93,8 @@
 #          ~/.local/state/agent-team/level/allowance.json, {schema: "allowance/1", at, left,
 #          shrink, limited, episode, figure, burst, counters}, left in core-hours and counters in
 #          CPU seconds, which nothing else writes; apply, a change and the statuses read that file.
+#          When the slice's quota cannot be set, burst keeps the limit the slice still holds, for
+#          them to read, until a later tick sets it.
 #          The machine's host limits it when the kernel's steal time says so (bin/lib/capacity.jq's
 #          host_limit): limited is since when, null when it does not, and shrink the share of
 #          allowance_core_hours (figure) in force, a quarter less after each such episode, never
@@ -257,15 +259,18 @@ slice_bytes() {
 # Apply the level's limits, as the header's apply says, by the allowance's record in <record file>;
 # each limit set is a line on stdout, unless <quiet> is 1, and each one not set a line on stderr,
 # but with <standing> 0 (tick's, every 5 minutes) not the machine's standing state, macOS or a slice
-# not installed; returns 1 when one could not be set:
+# not installed; returns 1 when one could not be set, and sets quota_unset to 1 when the slice's
+# quota was not, else to 0:
 # apply_limits <quiet> [<standing>, default 1] [<record file>, default the kept one]
 apply_limits() {
+  quota_unset=0
   local allowance=${3:-$ALLOWANCE}
   local quiet=$1 standing=${2:-1} failed=0 current=null previous=null out quota high max cpus high_words max_words kept rc silence
   local -a ids=()
   say() { ((quiet)) || printf '%s\n' "$*"; }
   if [[ $(state '.budget.memory_bytes') == null ]]; then
     echo "${0##*/}: no reading of the machine's load, so no limit is set: team-capacity sample says why it takes none" >&2
+    quota_unset=1
     return 1
   fi
   if [[ $os == linux && -f $SLICE_FILE ]]; then
@@ -290,7 +295,7 @@ apply_limits() {
     say "held $SLICE to CPUQuota=$quota% MemoryHigh=$high_words MemoryMax=$max_words"
   else
     echo "${0##*/}: could not set $SLICE's limits (systemctl --user set-property: $(grep -m1 . <<<"$out" || echo "no reason given"))" >&2
-    failed=1
+    failed=1 quota_unset=1
   fi
   rc=0
   out=$(docker_bounded ps --quiet --filter "label=$OWNER_LABEL" 2>&1) || rc=$?
@@ -473,8 +478,14 @@ tick() {
   # The stops' lines on stderr come before the limits', so a failed stop's own reason is the first
   # line the heartbeat logs.
   apply_limits 1 0 "$record" 2>"$work/apply.err" || failed=1
-  # Kept after the quota is set, so no run is admitted by the new limit before the slice has it; a
-  # quota that cannot be set does not hold the record back.
+  # Kept after the quota is set, so no run is admitted by the new limit before the slice has it. A
+  # quota that cannot be set does not hold the record back: it keeps the limit the slice holds.
+  if ((quota_unset)) && [[ -s $work/allowance.json ]]; then
+    jq -c -L "$TEAM_LIB" --rawfile was <(cat "$ALLOWANCE" 2>/dev/null || true) \
+      'include "capacity"; include "stack"; unset_quota($was)' "$work/allowance.json" >"$work/unset.json" ||
+      die "could not keep the limit the slice holds in the allowance's record"
+    mv "$work/unset.json" "$work/allowance.json"
+  fi
   keep_allowance "$work/allowance.json"
   if ((planned)); then stop_finished || failed=1; fi
   cat "$work/apply.err" >&2

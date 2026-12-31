@@ -980,6 +980,48 @@ SH
   assert_equal "$(jq '.burst.on' "$HOME/.local/state/agent-team/level/allowance.json")" true
 }
 
+@test "tick keeps the limit that admission and the slowed line read at the base until the quota is set" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json since
+  burst_machine
+  # A spent allowance that the hour since fills back in, and a user manager that is down.
+  hour_old_record 0 '.burst = {on: false, base_since: .at, base_seconds: 0}'
+  since=$(jq -r .burst.base_since "$record")
+  touch "$HOME/.fake-systemd/down"
+  run_bin -1 --separate-stderr team-level tick
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq '.cores.ceiling' <<<"$output")" false
+  assert_equal "$(jq -r .burst.base_since "$record")" "$since"
+  # A second look that cannot set it holds the same.
+  run_bin -1 --separate-stderr team-level tick
+  assert_equal "$(jq -r .burst.base_since "$record")" "$since"
+  # Once it is set, the limit is the ceiling again.
+  rm "$HOME/.fake-systemd/down"
+  run_bin -0 --separate-stderr team-level tick
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq '.cores.ceiling' <<<"$output")" true
+  assert_equal "$(jq '.burst.base_since' "$record")" null
+}
+
+@test "tick keeps the base after the host's limit lifts until the quota is set" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json since
+  local readings=$HOME/.local/state/agent-team/capacity/readings.jsonl
+  burst_machine
+  # A limit of an hour ago, and half an hour of readings with no steal time, which lifts it.
+  hour_old_record 5 '.limited = .at | .burst = {on: true, base_since: .at, base_seconds: 0}'
+  since=$(jq -r .burst.base_since "$record")
+  jq -c 'range(1800; -1; -300) as $ago | .at = (now - $ago | floor | todate)
+    | .cpu = {cpus: 12, seconds: 300, team: 0, stacks: 0, others: 0, steal: 0, busy: 1, idle: 0}' "$readings" >"$readings.new"
+  mv "$readings.new" "$readings"
+  touch "$HOME/.fake-systemd/down"
+  run_bin -1 --separate-stderr team-level tick
+  assert_equal "$(jq '.limited' "$record")" null
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq '.cores.ceiling' <<<"$output")" false
+  assert_equal "$(jq -r .burst.base_since "$record")" "$since"
+  # A run that starts now is slowed by the limit the slice holds, and its last line says whose.
+  assert_equal "$(jq -Rs -L "$REPO_ROOT/bin/lib" 'include "capacity"; include "stack"; host_limited_since(now + 60)' "$record")" true
+}
+
 @test "tick says a quota it cannot set and still writes the allowance's record" {
   burst_machine
   hour_old_record 1

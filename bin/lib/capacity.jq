@@ -1601,6 +1601,7 @@ def host_limit($s; $record; $host; $now):
 #   containers    the containers' mean use in cores between the record before and this one
 #   side          the coordinator's side's, likewise: teamd's service, the lead slice and the
 #                 processes counted by pid that are neither team's nor the gate's
+#   held          only after a look that could not set the quota (unset_quota)
 # With no record before, containers and side are 0; at one within a second of the record before,
 # they are that record's.
 def capacity_allowance($s; $in):
@@ -1667,9 +1668,21 @@ def capacity_allowance($s; $in):
   end;
 
 # The burst of the allowance's record from that file's text <.> (capacity_allowance's), with the
-# record's limited while the host limits the machine, or null with no record that can be read.
+# record's limited while the host limits the machine, and held's on and limited over both
+# (unset_quota); null with no record that can be read.
 def stored_burst:
-  (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited} else {} end) catch null) // null;
+  (try (fromjson | (.burst | objects // {}) + if .limited != null then {limited} else {} end
+    | . + (.held // {})) catch null) // null;
+
+# The record <.> (capacity_allowance's) of a look that could not set the quota, after the record
+# before, that file's text <$was>: the slice holds what that one said, so its burst keeps those
+# times and means, and held, that one's {on, limited}, until a look sets the quota.
+def unset_quota($was):
+  ($was | stored_burst) as $then
+  | if $then == null then .
+    else .burst += ($then | {base_since, base_seconds, containers, side}
+                   + {held: {on: (.on != false), limited: .limited}})
+    end;
 
 # The parts of the team's steady use, its use but for heavy work, of each of the readings <readings>
 # that has them, as [{at (seconds), seconds (the time the parts are means over), sessions,
@@ -1806,9 +1819,10 @@ def allowance_wait($s; $level; $in):
   end;
 
 # Whether that file's text <.> says the host's limit was in force at some time from <$start> on: it
-# is, or it was lifted since.
+# is, the slice still holds it (unset_quota), or it was lifted since.
 def host_limited_since($start):
-  try (fromjson | .limited != null or (.episode.lifted | fromdateiso8601) >= $start) catch false;
+  try (fromjson | .limited != null or .burst.held.limited != null
+    or (.episode.lifted | fromdateiso8601) >= $start) catch false;
 
 # The seconds the burst <.> (stored_burst's) says a limit has been held at the base, by the spent
 # allowance or the host's limit, up to <$now> (capacity_allowance's base_since and base_seconds), 0
