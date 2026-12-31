@@ -4,8 +4,9 @@ mod home;
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::panic::{self, AssertUnwindSafe};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events, Next};
@@ -383,6 +384,46 @@ fn an_opening_whose_caller_goes_while_it_waits_for_its_turn_is_never_made() {
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 4);
     engine.stop();
+}
+
+#[test]
+fn a_stop_fails_with_teamds_log_while_an_effect_it_began_is_not_settled() {
+    let home = held(&[OPENED]);
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let _caller = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
+    job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let stopping = Instant::now();
+    let failure = panic::catch_unwind(AssertUnwindSafe(|| engine.stop()))
+        .expect_err("the stop passed with the opening unanswered");
+    let waited = stopping.elapsed();
+    let said = failure
+        .downcast_ref::<String>()
+        .expect("the failure's words");
+    assert!(
+        said.contains("stops once the 1 begun are settled"),
+        "{said}"
+    );
+    assert!(waited < END_WAIT * 2, "{waited:?}");
+}
+
+#[test]
+fn an_engine_dropped_with_an_effect_it_began_still_open_does_not_wait_for_it() {
+    let home = held(&[OPENED]);
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let _caller = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
+    job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let dropping = Instant::now();
+    drop(engine);
+    let waited = dropping.elapsed();
+    assert!(waited < END_WAIT, "{waited:?}");
 }
 
 #[test]
