@@ -290,32 +290,33 @@
 # copies the checkout's bin/ under it into a directory of its own (code_snapshot in
 # bin/lib/code-follow.sh) and starts again from the copy, so the run, team-land and every script
 # they start read the copy, however the checkout moves meanwhile; the copy goes as the run ends, but
-# by SIGKILL. It lets its hold go while team-land lands, and takes it back, with the same wait,
-# before it reads the PR again and logs, going on without it past the wait. The follow runs under
-# the lock exclusive (follow_code), taken with flock -w 300 once the run lets its own hold go, as
-# the run ends, whatever its project and however it ends (but by a signal, or as a --holds run),
-# when it merged the checkout's project or an earlier run left the follow due in
+# by SIGKILL. It lets its hold go while the project's local checks run, while each of the PR's own
+# checks runs and while team-land lands, and takes it back, with the same wait, before it reads or
+# logs again, going on without it past the wait and saying so. The follow runs under the lock
+# exclusive (follow_code), taken with flock -w 300 once the run lets its own hold go, as the run
+# ends, whatever its project and however it ends (but by a signal, or as a --holds run), when it
+# merged the checkout's project or an earlier run left the follow due in
 # ~/.local/state/agent-team/merge/code-follow-due: so a run waits while another follows, a follow
-# waits for each run copying, checking, merging or logging but for none landing, and two runs that
-# end together follow one after the other, the second finding the checkout up to date. team-open and
-# team-resume follow the checkout under the same lock. A run whose wait at its start runs out, or
-# whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>); run team-merge
-# <args> again"), is exit 75, changing nothing; one whose wait to follow runs out says "the code
-# checkout <path> follows the base when the next team-merge ends (another team-merge held <lock>
-# past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base branch and
-# clean (untracked files aside), it is fast-forwarded to origin's, said on one line; on another
-# branch or a detached HEAD, with local changes, ahead or diverged, with untracked files in the way,
-# or with origin out of reach, it is left as it is, with the reason and the command to run, and the
-# exit stays 0. Once fast-forwarded, when settings files' hooks differ between the checkout's old
-# and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant and the open
-# tasks' workers that are not stopped and whose hooks are in those files, each name once, since they
-# keep the hooks they started with until relaunched (hooks_changed_sessions in bin/lib/ledger.jq,
-# over claude agents --json --all): the workers to relaunch on a resume brief where they have work
-# left, and the coordinator and the assistant to tell Daniel of. It names none when no such
-# session's hooks changed; a session list that cannot be read is said, naming the settings files,
-# the exit staying 0. Then it says what follow_code says of the build and of teamd service ensure
-# (bin/lib/code-follow.sh's header gives each line, those of the once-only moves after the ensure
-# among them), the exit staying 0 whatever fails there.
+# waits for each run copying, reading, merging or logging but for none in those checks or landing,
+# and two runs that end together follow one after the other, the second finding the checkout up to
+# date. team-open and team-resume follow the checkout under the same lock. A run whose wait at its
+# start runs out, or whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>);
+# run team-merge <args> again"), is exit 75, changing nothing; one whose wait to follow runs out
+# says "the code checkout <path> follows the base when the next team-merge ends (another team-merge
+# held <lock> past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base
+# branch and clean (untracked files aside), it is fast-forwarded to origin's, said on one line; on
+# another branch or a detached HEAD, with local changes, ahead or diverged, with untracked files in
+# the way, or with origin out of reach, it is left as it is, with the reason and the command to run,
+# and the exit stays 0. Once fast-forwarded, when settings files' hooks differ between the
+# checkout's old and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant
+# and the open tasks' workers that are not stopped and whose hooks are in those files, each name
+# once, since they keep the hooks they started with until relaunched (hooks_changed_sessions in
+# bin/lib/ledger.jq, over claude agents --json --all): the workers to relaunch on a resume brief
+# where they have work left, and the coordinator and the assistant to tell Daniel of. It names none
+# when no such session's hooks changed; a session list that cannot be read is said, naming the
+# settings files, the exit staying 0. Then it says what follow_code says of the build and of teamd
+# service ensure (bin/lib/code-follow.sh's header gives each line, those of the once-only moves
+# after the ensure among them), the exit staying 0 whatever fails there.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
 # GitHub login its session names (use_owner_login in bin/lib/github-login.sh).
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -339,13 +340,14 @@ use_owner_login
 why=$(worker_refusal "" "merges no PR") && die "$why"
 
 # The code checkout's lock, held shared by every run while it copies the checkout's bin/ and, but
-# for its landing, from there to the follow, so no follow moves the code it copies or restarts
-# teamd under its calls (TEAM_MERGE_CODE_FD, closed by without_merge_lock). Taken, a run from the
-# checkout copies its bin/ (code_snapshot) and starts again from the copy, which keeps the
-# descriptor and goes on (TEAM_MERGE_CODE_PID, the pid exec keeps, owning the copy), so the run and
-# every script it starts read the copy, however the checkout moves meanwhile. A run already in a
-# copy (a --holds run under team-land) takes its own hold and copies nothing. Test seam:
-# TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
+# for its checks and its landing (without_code_hold), from there to the follow, so no follow moves
+# the code it copies or restarts teamd as it reads or logs (TEAM_MERGE_CODE_FD, closed by
+# without_merge_lock). Taken, a run from the checkout copies its bin/ (code_snapshot) and starts
+# again from the copy, which keeps the descriptor and goes on (TEAM_MERGE_CODE_PID, the pid exec
+# keeps, owning the copy), so the run and every script it starts read the copy, however the checkout
+# moves meanwhile. A run already in a copy (a --holds run under team-land) takes its own hold and
+# copies nothing; the --holds run team-merge makes itself before gh pr merge shares that run's.
+# Test seam: TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
 # shellcheck source=bin/lib/code-follow.sh
 source "$TEAM_LIB/code-follow.sh"
 code_lock=$CODE_FOLLOW_LOCK code_wait=$CODE_FOLLOW_WAIT
@@ -371,6 +373,25 @@ if [[ ! ${TEAM_MERGE_CODE_FD:-} =~ ^[0-9]+$ || ! -e /dev/fd/$TEAM_MERGE_CODE_FD 
 fi
 # The run exec kept owns its copy, which goes as it ends.
 [[ -z $TEAM_SNAPSHOT || ${TEAM_MERGE_CODE_PID:-} != "$$" ]] || team_tmp_add "$TEAM_SNAPSHOT"
+
+# Run <command>... with this run's hold of the code checkout's lock let go, for a wait that can
+# outlast a follow's (the local checks, a PR's own check, the landing), so the checkout may follow
+# meanwhile. The command has no descriptor of the lock, so nothing it leaves behind keeps it. The
+# hold is taken back before the run reads or logs again, waiting for a follow's teamd service
+# ensure to end; past the wait it says that <what> ended and goes on without it. Returns the
+# command's status: without_code_hold <what> <command>...
+without_code_hold() {
+  local what=$1 rc=0
+  shift
+  flock -u "$TEAM_MERGE_CODE_FD" || true
+  (
+    exec {TEAM_MERGE_CODE_FD}>&-
+    TEAM_MERGE_CODE_FD='' "$@"
+  ) || rc=$?
+  flock -s -w "$code_wait" "$TEAM_MERGE_CODE_FD" ||
+    echo "team-merge: another team-merge held $code_lock past a wait of $code_wait seconds as $what ended; going on without it" >&2
+  return "$rc"
+}
 
 # The code checkout this runs from, the base its project's merge left to follow, and whether this
 # run followed it yet.
@@ -423,12 +444,13 @@ follow_due_base() {
 # (code_merged_base), or an earlier run left the follow to the next one to end (CODE_FOLLOW_DUE
 # names the base). It lets its shared hold go, a merge's base first written there, so no other run
 # ends between seeing nothing due and this one's hold going. It takes the lock exclusive, whatever
-# other run is landing, waiting for every run that holds it shared (copying, checking, merging or
-# logging; a landing holds none) to let its hold go, and fast-forwards the checkout to origin's base
-# when it is on the base and clean, otherwise leaving it as it is, saying why and how, its binaries
-# built and teamd's service ensured (follow_code), all under the lock, so two runs that end together
-# follow one after the other, the second finding it up to date. A wait that runs out leaves the
-# follow due to the run that held the lock. It never fails the run: code_follow
+# other run is in its checks or landing, waiting for every run that holds it shared (copying,
+# reading, merging or logging; checks and a landing hold none) to let its hold go, and fast-forwards
+# the checkout to origin's base when it is on the base and clean, otherwise leaving it as it is,
+# saying why and how, its binaries built and teamd's service ensured (follow_code), all under the
+# lock, so two runs that end together follow one after the other, the second finding it up to date.
+# A wait that runs out leaves the follow due to the run that held the lock. It never fails the run:
+# code_follow
 code_follow() {
   local due_base='' dir
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
@@ -1273,7 +1295,8 @@ if ((${#local_checks[@]})); then
     refuse_on_problems
   fi
   rc=0
-  without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
+  without_code_hold 'the local checks' without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" \
+    "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
   if ((rc)); then
     why="the local checks did not pass on the head ${head:0:7} (team-checks exit $rc):"$'\n'"$({ grep -v "' passed on the head " "$scratch/checks" || true; } | sed 's/^/    /')"
     # Exit 75: team-checks could not run them now (the heavy-run lock stayed held), and nothing
@@ -1338,6 +1361,12 @@ log_lines() {
   tail -n 20 "$1" | sed 's/^/      /'
 }
 
+# Run <command>... in <dir>, with no input and its output in <log>: logged <dir> <log> <command>...
+logged() (
+  exec </dev/null >"$2" 2>&1
+  cd "$1" && shift 2 && "$@"
+)
+
 # Run <command>, the <n>th check box, in a fresh checkout of the head, log it and judge it; a
 # reason the merge stops for joins merge_reasons, and check_stopped is set: run_check <command> <n>
 run_check() {
@@ -1366,11 +1395,11 @@ run_check() {
   # The command is the argument list of each program in turn, never text a shell reads; the marker
   # says the heavy-run lock was had and the check started.
   # shellcheck disable=SC2016 # the marker's shell expands its own arguments
-  (cd "${check_dirs[0]}" &&
+  without_code_hold "the check \`$command\`" logged "${check_dirs[0]}" "$log" \
     without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-heavy" run \
-      --label "team-merge $task: $command on ${head:0:7}" --kind "checks:$project" -- \
-      bash -c ': >"$0" && exec "$@"' "$scratch/started" env "${CHECK_ENV[@]}" \
-      timeout --kill-after=10 "${TEAM_MERGE_CHECK_SECONDS:-1800}" "$program" "${words[@]:1}") </dev/null >"$log" 2>&1 || rc=$?
+    --label "team-merge $task: $command on ${head:0:7}" --kind "checks:$project" -- \
+    bash -c ': >"$0" && exec "$@"' "$scratch/started" env "${CHECK_ENV[@]}" \
+    timeout --kill-after=10 "${TEAM_MERGE_CHECK_SECONDS:-1800}" "$program" "${words[@]:1}" || rc=$?
   remove_check_dirs
   if [[ ! -e $scratch/started ]]; then
     later merge_reasons "PR #$number's pre-merge check \`$command\` could not start on ${head:0:7} (exit $rc), so try again later: $(tail -n 1 "$log")"
@@ -1490,16 +1519,14 @@ if [[ -n $landing ]]; then
   fi
   # team-land holds the gates and the checks again (--holds) before each trial commit's
   # agent-review, by the task it is given.
-  # The landing, the hours it waits on the queue, holds no code lock, so the checkout may follow
-  # meanwhile: team-land runs from this run's copy, and its --holds runs take their own hold. The
-  # hold is taken back before the run reads and logs again, waiting for a follow's teamd service
-  # ensure to end; past the wait it goes on without it.
-  rc=0 land_code_fd=$TEAM_MERGE_CODE_FD
-  flock -u "$TEAM_MERGE_CODE_FD" || true
-  TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' without_checks_lock "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" {land_code_fd}>&- |
-    tee "$scratch/land" >&2 || rc=${PIPESTATUS[0]}
-  flock -s -w "$code_wait" "$TEAM_MERGE_CODE_FD" ||
-    echo "team-merge: another team-merge held $code_lock past a wait of $code_wait seconds as the landing ended; going on without it" >&2
+  # The landing, the hours it waits on the queue, holds no code lock: team-land runs from this
+  # run's copy, and its --holds runs take their own hold.
+  land() {
+    TEAM_HOME=$TEAM_HOME without_checks_lock "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" |
+      tee "$scratch/land" >&2 || return "${PIPESTATUS[0]}"
+  }
+  rc=0
+  without_code_hold 'the landing' land || rc=$?
   landed_as=$(tail -n 1 "$scratch/land")
   # Whether the PR is in no queue now, and not merged, read again from GitHub: an end of team-land
   # that is neither merged nor dequeued leaves a queued standing only for a PR that may be in the
@@ -1626,7 +1653,11 @@ else
   # them again.
   if [[ -n $checks_fd ]] || ((${#local_checks[@]})); then
     rc=0
-    TEAM_HOME=$TEAM_HOME without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-merge" "$task" \
+    # It shares this run's hold of the code lock, held or gone on without (without_code_hold), so
+    # it waits for none of its own.
+    hold_fd=$TEAM_MERGE_CODE_FD
+    TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' without_merge_lock without_checks_lock \
+      env TEAM_MERGE_CODE_FD="$hold_fd" "$(dirname "$TEAM_LIB")/team-merge" "$task" \
       --pr "$url" --holds "$head" </dev/null >/dev/null 2>"$scratch/hold" || rc=$?
     if ((rc)); then
       cat "$scratch/hold" >&2
