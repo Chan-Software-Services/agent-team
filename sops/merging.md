@@ -182,7 +182,8 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   As it ends `dequeued`, `team-land` looks again, so a dropped PR's own trial run is cancelled, at the cost of up to 30 more seconds.
   Only a landing looks: a run replaced while none waits goes on until the next one does.
   A cancelled `rust-macos` run whose `rust-macos` job was queued and ended cancelled with no runner is rerun once by `rust-macos-rerun`, and a landing that looks cancels that attempt too.
-  A wait on a trial commit the queue gave up leaves out, beside its cancelled and pending checks, a roll-up such as `test` that failed beside shards that were each cancelled with their run, so a cancel is not read as the PR's own failure; a shard cut off at its time limit, or annotations that cannot be read, leave the roll-up a failure.
+  A wait on a trial commit the queue gave up leaves out, beside its cancelled and pending checks, a roll-up such as `test` that failed beside shards that were each cancelled with their run, so such a cancel is not read as the PR's own failure; a shard cut off at its time limit, or annotations that cannot be read, leave the roll-up a failure.
+  A run cancelled before `shard-plan` passed keeps `test` a failure, since the jobs it never expanded carry no annotation.
 - A trial commit `team-land` cannot mark is said, since it holds the PR and every PR behind it until the queue's check timeout.
   Each look that did not end in a post is one line of the PR's look log, `~/.local/state/agent-team/merge/land/<owner>/<name>/<n>.log`: the time, the trial commit, the step (`hold` or `post`), the exit and the reason line.
   As a run starts, it cuts the PR's log to its last 1000 lines and removes every look log untouched for 30 days.

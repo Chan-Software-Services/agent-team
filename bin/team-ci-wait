@@ -296,14 +296,16 @@
 # were each cancelled with their run: a failure annotation of the shard's check run names a cancel
 # of the run, by someone or by a newer run of its concurrency group, and each other one is such a
 # name or the line of any cancel, so that a shard cut off at its time limit, or annotations that
-# cannot be read, leave the roll-up a failure; and each required check no check of the whole look
-# lists (a cancelled or pending one counts as listed) named in its class (infrastructure while a
-# workflow run of that look is still open, else the rules'), that reading first held for 2 minutes
-# of looks as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
-# refused with it. With --look it takes one readable look at the trial commit, as for a PR, with no
-# grace, for team-land to say whether a trial commit it cannot mark is green on its other checks: a
-# required check no check of the look lists is named pending, "<name> (not reported)", and an entry
-# no longer on the trial commit ends the look at once, with no settle.
+# cannot be read, leave the roll-up a failure, and `test` stays one in a run cancelled before
+# `shard-plan` passed, since the jobs it never expanded carry no annotation; and each required
+# check no check of the whole look lists (a cancelled or pending one counts as listed) named in its
+# class (infrastructure while a workflow run of that look is still open, else the rules'), that
+# reading first held for 2 minutes of looks as above; else exit 1 (other-head), naming where the
+# entry is. A <sha> after the URL is refused with it. With --look it takes one readable look at the
+# trial commit, as for a PR, with no grace, for team-land to say whether a trial commit it cannot
+# mark is green on its other checks: a required check no check of the look lists is named pending,
+# "<name> (not reported)", and an entry no longer on the trial commit ends the look at once, with no
+# settle.
 # With --run, the wait is on the one workflow run, read as a PR's checks are, but for what follows.
 # Each look reads, through the reader as above, the run (repos/<repo>/actions/runs/<id>), its jobs,
 # the latest attempt's (repos/<repo>/actions/runs/<id>/jobs?per_page=100), and the repository's runs
