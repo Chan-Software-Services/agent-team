@@ -179,6 +179,6 @@ pub fn stamped(
 ) -> Result<NewEvent, Error> {
     match reported {
         Reported::Typed(event) => Ok(event.stamped(ts, task, stamp)),
-        Reported::Gate(pairs) => ledger::read_value(pairs.given(ts, task, stamp), writer),
+        Reported::Gate(pairs) => ledger::read(&pairs.given(ts, task, stamp).to_string(), writer),
     }
 }

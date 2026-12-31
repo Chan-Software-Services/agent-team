@@ -10,7 +10,8 @@ use team_core::reports::intake::{self, Caller, Handling, caller};
 use team_core::reports::reviewer::{self, Facts};
 use team_harness::listing::SessionListing;
 use team_model::authority;
-use team_model::event::{Failed, GatePairs, ReportStamp, Reported};
+use team_model::error::Error;
+use team_model::event::{Failed, GatePairs, NewEvent, ReportStamp, Reported};
 use team_model::ids::{TaskId, Ts};
 use team_model::report::{Outcome, Report};
 use team_model::role::Role;
@@ -258,15 +259,18 @@ fn a_kinds_own_refusals_are_the_verdicts_problems() {
     );
 }
 
-fn stamped_line(reported: Reported, kind: &str) -> String {
-    let event = intake::stamped(
+fn stamped(reported: Reported, kind: &str) -> Result<NewEvent, Error> {
+    intake::stamped(
         reported,
         &Ts::new("2026-12-02T21:33:01Z").unwrap(),
         &TaskId::new("T7").unwrap(),
         &ReportStamp::new(ID, kind, FULL_ID),
         "teamd",
-    );
-    event.unwrap().line("teamd", "p").unwrap()
+    )
+}
+
+fn stamped_line(reported: Reported, kind: &str) -> String {
+    stamped(reported, kind).unwrap().line("teamd", "p").unwrap()
 }
 
 fn written(start: &str, kind: &str) -> String {
@@ -301,6 +305,28 @@ fn a_gates_pairs_never_forge_the_stamp_of_its_line() {
             "gate"
         )
     );
+}
+
+fn gate_nesting(arrays: usize) -> Reported {
+    let extra = (0..arrays).fold(json!(1), |inner, _| json!([inner]));
+    let Value::Object(pairs) = json!({
+        "extra": extra, "head": "abc1234", "outcome": "pushed", "run": "r"
+    }) else {
+        panic!("pairs are an object");
+    };
+    GatePairs::read(pairs).unwrap().into()
+}
+
+#[test]
+fn a_gates_pair_nested_as_deep_as_a_ledger_line_can_be_read_is_stamped() {
+    let line = stamped_line(gate_nesting(126), "gate");
+    assert!(serde_json::from_str::<Value>(&line).is_ok());
+}
+
+#[test]
+fn a_gates_pair_nested_too_deep_for_its_ledger_line_to_be_read_is_refused() {
+    let refused = stamped(gate_nesting(127), "gate").unwrap_err().to_string();
+    assert!(refused.contains("not a JSON object"), "{refused}");
 }
 
 fn fields_of(kind: &str) -> Value {
