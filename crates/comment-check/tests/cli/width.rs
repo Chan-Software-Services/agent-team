@@ -595,11 +595,13 @@ fn the_check_help_says_what_a_shell_file_is_and_what_is_exempt_there() {
     for part in [
         "A shell file is one named .sh or .bash, or one with no extension whose #! line names sh or bash.",
         "A .bats file is not one.",
+        "never a # in a\nstring, a word or an expansion.\nNone is counted in a here-document's body, not one in a $( ) or backticks there, which bash runs.",
         "Exempt there are the #! line, the license header (the file's first comment, with no code before it,\nnaming an SPDX license or starting with Copyright)",
         "ShellCheck directive",
         "disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=",
         "any\nwords after the directive on its line included",
-        "Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,\na ${ } that holds a blank or an operator or a $' ' that holds a backslash, a here-document in\nbackticks ended by the closing backtick, and an esac after a | in a case pattern with no ( before\nit. Rewrite the line it names, or name the file in exclude.",
+        "a shell file with a quote, a parenthesis, a\nhere-document or a case left open among them.",
+        "Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,\na ${ } that holds a blank or an operator or a $' ' that holds a backslash, a here-document whose\nsubstitution, a $( ), a <( ), a >( ) or backticks, closes before its body, and an esac after a | in\na case pattern with no ( before it.\nSo are backticks that hold a backslash, and those whose first closing backtick is in a quote or a\nhere-document's body: write $( ) in place of the backticks.\nSo is a substitution between single quotes, or a $' ' escape that can write one, in arithmetic, a\nsubscript or a ${ } that takes no pattern, where bash may run it.\nRewrite the line it names, or name the file in exclude.",
     ] {
         assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
     }

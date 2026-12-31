@@ -143,6 +143,7 @@ enum Inside {
     DoubleQuotes,
     Parameter {
         quotes: bool,
+        takes_a_pattern: bool,
     },
     Arithmetic {
         depth: usize,
@@ -170,9 +171,7 @@ struct Heredoc {
     joins_continued_lines: bool,
     strips_tabs: bool,
     opened_at: usize,
-    substitutions_around: usize,
-    is_in_a_substitution: bool,
-    is_in_backticks: bool,
+    depth: usize,
 }
 
 enum BodyEnd {
@@ -294,14 +293,20 @@ impl<'text> ShellReader<'text> {
         self.frames.pop();
         self.at += length;
         self.at_word_start = at_word_start;
-        if !self.heredocs.is_empty() {
-            let around = self.substitutions();
-            for heredoc in &mut self.heredocs {
-                if heredoc.substitutions_around > around {
-                    heredoc.substitutions_around = usize::MAX;
-                }
-            }
+    }
+
+    fn close_substitution(&mut self) -> Result<(), String> {
+        self.check_ended()?;
+        let depth = self.depth();
+        if let Some(heredoc) = self.heredocs.iter().find(|heredoc| heredoc.depth == depth) {
+            return Err(self.lost(
+                "a here-document",
+                heredoc.opened_at,
+                "is in a substitution that closes before its body, a form it does not read",
+            ));
         }
+        self.close(1, false);
+        Ok(())
     }
 
     fn take(&mut self, length: usize) {
@@ -389,7 +394,7 @@ impl<'text> ShellReader<'text> {
         self.is_directly_in(|inside| {
             matches!(
                 inside,
-                Inside::DoubleQuotes | Inside::Parameter { quotes: false }
+                Inside::DoubleQuotes | Inside::Parameter { quotes: false, .. }
             )
         })
     }
@@ -410,6 +415,7 @@ impl<'text> ShellReader<'text> {
                 if self.is_in_backticks() {
                     return Err(self.lost("a backtick", self.at, "closes a quote it did not open"));
                 }
+                self.refuse_a_backslash_in_backticks()?;
                 self.push(Inside::Commands(Commands::new(Opener::Backtick)), 1);
             }
             (b'$', Some(b'(')) => {
@@ -436,6 +442,42 @@ impl<'text> ShellReader<'text> {
         Ok(true)
     }
 
+    fn refuse_a_backslash_in_backticks(&self) -> Result<(), String> {
+        let from = self.at + 1;
+        let backslash = self
+            .text
+            .bytes()
+            .skip(from)
+            .take_while(|byte| *byte != b'`')
+            .position(|byte| byte == b'\\');
+        match backslash {
+            Some(length) => Err(self.lost(
+                "a backslash in backticks",
+                from + length,
+                "is a form it does not read: write `$( )` in place of the backticks",
+            )),
+            None => Ok(()),
+        }
+    }
+
+    fn close_backtick(&mut self) -> Result<(), String> {
+        let opened_at = self.frames.last().map_or(0, |frame| frame.opened_at);
+        let first_closing = self
+            .text
+            .bytes()
+            .skip(opened_at + 1)
+            .position(|byte| byte == b'`')
+            .map(|length| opened_at + 1 + length);
+        if first_closing != Some(self.at) {
+            return Err(self.lost(
+                "a backtick",
+                opened_at,
+                "opens a substitution whose first closing backtick is in a quote or a here-document's body, a form it does not read: write `$( )` in place of the backticks",
+            ));
+        }
+        self.close_substitution()
+    }
+
     fn opened_by(&self, opener: Opener) -> usize {
         self.frames
             .iter()
@@ -453,6 +495,10 @@ impl<'text> ShellReader<'text> {
         self.opened_by(Opener::Backtick) > 0
     }
 
+    fn depth(&self) -> usize {
+        self.substitutions() + self.opened_by(Opener::Backtick)
+    }
+
     fn single_quotes(&mut self, opening: usize) -> Result<(), String> {
         let from = self.at + opening;
         let length = self
@@ -461,21 +507,68 @@ impl<'text> ShellReader<'text> {
             .skip(from)
             .position(|byte| byte == b'\'')
             .ok_or_else(|| self.unclosed("a single quote", self.at))?;
+        self.refuse_a_substitution_in_quotes(from..from + length, false)?;
         self.take(opening + length + 1);
         Ok(())
     }
 
     fn escaped_quotes(&mut self) -> Result<(), String> {
-        let mut at = self.at + 2;
+        let from = self.at + 2;
+        let mut at = from;
+        let mut may_write_one = false;
         loop {
             match self.byte_at(at) {
-                Some(b'\\') => at += 2,
+                Some(b'\\') => {
+                    may_write_one |= self.escape_may_write_a_substitution(at + 1);
+                    at += 2;
+                }
                 Some(b'\'') => break,
                 Some(_) => at += 1,
                 None => return Err(self.unclosed("a `$'` quote", self.at)),
             }
         }
+        self.refuse_a_substitution_in_quotes(from..at, may_write_one)?;
         self.take(at + 1 - self.at);
+        Ok(())
+    }
+
+    fn escape_may_write_a_substitution(&self, at: usize) -> bool {
+        let writes_a_number = matches!(self.byte_at(at), Some(b'x' | b'u' | b'U' | b'0'..=b'7'));
+        let writes_a_control_character = matches!(
+            (self.byte_at(at), self.byte_at(at + 1)),
+            (Some(b'x'), Some(b'0' | b'1')) | (Some(b'0'), Some(b'0'..=b'3'))
+        );
+        writes_a_number && !writes_a_control_character
+    }
+
+    fn refuse_a_substitution_in_quotes(
+        &self,
+        quoted: Range<usize>,
+        may_write_one: bool,
+    ) -> Result<(), String> {
+        const OPENINGS: [&str; 8] = ["`", "$(", "${ ", "${\t", "${\n", "${|", "${\\", "$\\"];
+        let may_run = self.frames.last().is_some_and(|frame| match &frame.inside {
+            Inside::Arithmetic { .. } | Inside::Subscript { .. } => true,
+            Inside::Parameter {
+                takes_a_pattern, ..
+            } => !takes_a_pattern,
+            Inside::Commands(_)
+            | Inside::DoubleQuotes
+            | Inside::Glob { .. }
+            | Inside::Regex { .. } => false,
+        });
+        let holds_one = || {
+            self.text
+                .get(quoted)
+                .is_some_and(|quoted| OPENINGS.iter().any(|opening| quoted.contains(opening)))
+        };
+        if may_run && (may_write_one || holds_one()) {
+            return Err(self.lost(
+                "a substitution between single quotes, or a `$'` escape that can write one,",
+                self.at,
+                "is in arithmetic, a subscript or a `${ }` that takes no pattern, where bash may run it, a form it does not read",
+            ));
+        }
         Ok(())
     }
 
@@ -483,9 +576,12 @@ impl<'text> ShellReader<'text> {
         if matches!(self.byte(2), Some(b' ' | b'\t' | b'\n' | b'|')) {
             return Err(self.lost("the `${ command; }`", self.at, "is a form it does not read"));
         }
-        let quotes =
-            !self.quotes_as_sh || !self.quotes_are_literal() || self.parameter_takes_a_pattern();
-        self.push(Inside::Parameter { quotes }, 2);
+        let takes_a_pattern = self.parameter_takes_a_pattern();
+        let parameter = Inside::Parameter {
+            quotes: !self.quotes_as_sh || !self.quotes_are_literal() || takes_a_pattern,
+            takes_a_pattern,
+        };
+        self.push(parameter, 2);
         Ok(())
     }
 
@@ -587,11 +683,7 @@ impl<'text> ShellReader<'text> {
                 return Ok(());
             }
             b')' => return self.close_parenthesis(),
-            b'`' if self.commands().opener == Opener::Backtick => {
-                self.check_ended()?;
-                self.close(1, false);
-                return Ok(());
-            }
+            b'`' if self.commands().opener == Opener::Backtick => return self.close_backtick(),
             _ => {}
         }
         if self.at_word_start && !(byte == b'\\' && self.byte(1) == Some(b'\n')) {
@@ -677,11 +769,6 @@ impl<'text> ShellReader<'text> {
             match byte {
                 b'\n' => break,
                 b'`' if in_backticks => break,
-                b'\\'
-                    if in_backticks && self.byte_at(end + 1).is_some_and(|next| next != b'\n') =>
-                {
-                    end += 2;
-                }
                 _ => end += 1,
             }
         }
@@ -715,15 +802,12 @@ impl<'text> ShellReader<'text> {
         }
         let (word, is_quoted) = self.heredoc_word()?;
         self.at_word_start = false;
-        let substitutions_around = self.substitutions();
         self.heredocs.push(Heredoc {
             word,
             joins_continued_lines: !is_quoted,
             strips_tabs,
             opened_at,
-            substitutions_around,
-            is_in_a_substitution: substitutions_around > 0,
-            is_in_backticks: self.is_in_backticks(),
+            depth: self.depth(),
         });
         Ok(())
     }
@@ -807,17 +891,14 @@ impl<'text> ShellReader<'text> {
         if self.heredocs.is_empty() {
             return Ok(());
         }
-        let around = self.substitutions();
-        let in_backticks = self.is_in_backticks();
+        let depth = self.depth();
         let (due, waiting): (Vec<Heredoc>, Vec<Heredoc>) = std::mem::take(&mut self.heredocs)
             .into_iter()
-            .partition(|heredoc| {
-                heredoc.substitutions_around >= around && (heredoc.is_in_backticks || !in_backticks)
-            });
+            .partition(|heredoc| heredoc.depth == depth);
         self.heredocs = waiting;
         let mut due = due.into_iter();
         for heredoc in due.by_ref() {
-            match self.heredoc_body(&heredoc, around)? {
+            match self.heredoc_body(&heredoc)? {
                 BodyEnd::Line => {}
                 BodyEnd::Parenthesis => break,
             }
@@ -826,12 +907,9 @@ impl<'text> ShellReader<'text> {
         Ok(())
     }
 
-    fn heredoc_body(&mut self, heredoc: &Heredoc, around: usize) -> Result<BodyEnd, String> {
+    fn heredoc_body(&mut self, heredoc: &Heredoc) -> Result<BodyEnd, String> {
         loop {
             if self.at >= self.text.len() {
-                if heredoc.is_in_a_substitution {
-                    return Ok(BodyEnd::Line);
-                }
                 return Err(self.unclosed("a here-document", heredoc.opened_at));
             }
             let line_from = self.at;
@@ -845,8 +923,7 @@ impl<'text> ShellReader<'text> {
             if after_the_tabs == heredoc.word.as_slice() {
                 return Ok(BodyEnd::Line);
             }
-            if around > 0
-                && heredoc.is_in_a_substitution
+            if self.substitutions() > 0
                 && !heredoc.word.is_empty()
                 && after_the_tabs
                     .strip_prefix(heredoc.word.as_slice())
@@ -938,7 +1015,8 @@ impl<'text> ShellReader<'text> {
                 self.commands().starts_a_command();
                 Ok(())
             }
-            Opener::Substitution | Opener::Array => {
+            Opener::Substitution => self.close_substitution(),
+            Opener::Array => {
                 self.check_ended()?;
                 self.close(1, false);
                 Ok(())
@@ -1082,11 +1160,7 @@ impl<'text> ShellReader<'text> {
             };
             return Err(self.unclosed(what, frame.opened_at));
         }
-        if let Some(heredoc) = self
-            .heredocs
-            .iter()
-            .find(|heredoc| !heredoc.is_in_a_substitution)
-        {
+        if let Some(heredoc) = self.heredocs.first() {
             return Err(self.unclosed("a here-document", heredoc.opened_at));
         }
         self.check_ended()
@@ -1169,6 +1243,7 @@ mod tests {
             ("x=`echo a` # b\n", &["# b"]),
             ("x=`case a in a) echo;; esac` # b\n", &["# b"]),
             ("echo `echo a # b` c\n", &["# b"]),
+            ("x=`echo 'a # b' \"$y\" # c` # d\n", &["# c", "# d"]),
             ("x=`\n# a\necho a\n`\n", &["# a"]),
             ("case in in in) echo in ;; esac # a\n", &["# a"]),
             ("echo case # a\nx=$(echo case) # b\n", &["# a", "# b"]),
@@ -1408,8 +1483,6 @@ mod tests {
             ("x=$(\ncat <<-EOF\n\t# b\n\tEOF) # a\n", &["# a"]),
             ("x=$(cat <<EOF\n# b\nEO\\\nF) # a\n", &["# a"]),
             ("diff <(cat <<EOF\n# b\nEOF) f # a\n", &["# a"]),
-            ("x=$(cat <<EOF) # a\n# b\n", &["# a"]),
-            ("x=$(cat <<EOF) # a", &["# a"]),
             (
                 "cat <<EOF; x=$(\necho # a\n)\n# b\nEOF\n# c\n",
                 &["# a", "# c"],
@@ -1425,26 +1498,6 @@ mod tests {
             ("x=$(&>case echo) # a\n", &["# a"]),
             ("x=$(>|[[ echo) # a\n", &["# a"]),
             ("x=$(&>>case echo) # a\n", &["# a"]),
-            (
-                "x=$(cat <<EOF) y=$(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
-                &["# real", "# c", "# d"],
-            ),
-            (
-                "cat <<A; x=$(cat <<B) y=$(\n# b\nB\necho b # real\n) # e\n# a\nA\necho d # d\n",
-                &["# real", "# e", "# d"],
-            ),
-            (
-                "diff <(cat <<EOF) <(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
-                &["# real", "# c", "# d"],
-            ),
-            (
-                "tee >(cat <<EOF) >(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
-                &["# real", "# c", "# d"],
-            ),
-            (
-                "echo \"$(cat <<EOF)\" \"$(\n# body\nEOF\necho a # real\n)\" # c\necho d # d\n",
-                &["# real", "# c", "# d"],
-            ),
             ("select x do m[issue #12]=bug; done # a\n", &["# a"]),
             ("select x do case $x in x) ;; esac; done # a\n", &["# a"]),
             (
@@ -1455,6 +1508,20 @@ mod tests {
                 "cat <<EOF; x=`\nEOF\n`\n# body\nEOF\necho a # after\n",
                 &["# after"],
             ),
+            ("echo \"${y:-'a # b'}\" # a\n", &["# a"]),
+            ("echo \"${y:-$'a\\n\\\\x60 # b'}\" # a\n", &["# a"]),
+            ("echo $((m['a # b'] + 1)) # a\n", &["# a"]),
+            ("m['a # b']=1 # a\n", &["# a"]),
+            (
+                "echo ${y:+$'\\x04'$y} \"${y:-$'\\033[0m\\e'}\" # a\n",
+                &["# a"],
+            ),
+            ("echo \"${s#'`'}\" \"${s//'$('/b}\" # a\n", &["# a"]),
+            ("echo ${s%$'`# b\\x60'} # a\n", &["# a"]),
+            (
+                "echo '`# b`' $'$(# b)\\x60' \"$(echo '`# b')\" # a\n",
+                &["# a"],
+            ),
         ];
 
         for (script, expected) in cases {
@@ -1463,6 +1530,145 @@ mod tests {
             assert_eq!(read.unreadable, None, "{script:?}");
             assert_eq!(comments_read(script), *expected, "{script:?}");
         }
+    }
+
+    #[test]
+    fn a_here_document_whose_substitution_closes_before_its_body_is_refused() {
+        let cases = [
+            "x=$(cat <<EOF) # a\n# b\n",
+            "x=$(cat <<EOF) # a",
+            "cat <<A; x=$(cat <<B)\n# one\nB\n# two\nA\necho d # d\n",
+            "cat <<A; x=$(cat <<B)\n# one\nA\n# two\nB\necho d # d\n",
+            "x=\"$(cat <<EOF)\n# one\nEOF\n# two\n\"\necho d # d\n",
+            "x=`cat <<EOF`\n# c\necho `true`\ncat <<EOF\nb\nEOF\necho d # d\n",
+            "x=$(cat <<EOF) `\n# body\nEOF\necho a # in\n` # c\necho d # d\n",
+            "x=$(cat <<EOF) y=$(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+            "cat <<A; x=$(cat <<B) y=$(\n# b\nB\necho b # real\n) # e\n# a\nA\necho d # d\n",
+            "diff <(cat <<EOF) <(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+            "tee >(cat <<EOF) >(\n# body\nEOF\necho a # real\n) # c\necho d # d\n",
+            "echo \"$(cat <<EOF)\" \"$(\n# body\nEOF\necho a # real\n)\" # c\necho d # d\n",
+            "x=$(cat <<A; echo $(cat <<B)\nb\nB\na\nA\n)",
+            "x=$( (cat <<EOF) )\n# b\nEOF\n",
+            "x=$(cat <<A <<B\n# a\nA)\n# b\nB\n",
+        ];
+
+        for script in cases {
+            assert_eq!(
+                comments(script).unreadable.as_deref(),
+                Some(
+                    "a here-document on line 1 is in a substitution that closes before its body, a form it does not read"
+                ),
+                "{script:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_backslash_in_backticks_is_refused() {
+        let cases = [
+            (
+                "x=`echo a # b \\\nc; echo d # e`\n",
+                "joins the second line to the first's comment",
+            ),
+            ("x=`echo \\$${x # y}`\n", "has the comment `# y}`"),
+            ("x=`echo \\$\\\n{y:-a # b}`\n", "has no comment"),
+            (
+                "x=`echo \\`echo a # one\\`; echo b # two`\n",
+                "has the comments `# one` and `# two`",
+            ),
+            ("x=`echo \\\\ # b`\n", "has no comment"),
+            ("x=`echo \\${y:-a # b}`\n", "has no comment"),
+            ("x=\"`echo \\\"a # b\\\"`\"\n", "has no comment"),
+            ("x=`echo \\\"a # b\\\"`\n", "has the comment `# b\\\"`"),
+            ("x=`echo \\$y # b`\n", "has the comment `# b`"),
+        ];
+
+        for (script, bash) in cases {
+            assert_eq!(
+                comments(script).unreadable.as_deref(),
+                Some(
+                    "a backslash in backticks on line 1 is a form it does not read: write `$( )` in place of the backticks"
+                ),
+                "{script:?}, where bash {bash}"
+            );
+        }
+    }
+
+    #[test]
+    fn backticks_read_past_their_first_closing_backtick_are_refused() {
+        let cases = [
+            "x=`cat <<EOF\nbody`; y=`echo b # c\nEOF\n`\n",
+            "x=`echo 'a` # b' `\n",
+            "x=`echo $'a` # b' `\n",
+            "x=`echo $(echo 'a` # b') `\n",
+        ];
+
+        for script in cases {
+            assert_eq!(
+                comments(script).unreadable.as_deref(),
+                Some(
+                    "a backtick on line 1 opens a substitution whose first closing backtick is in a quote or a here-document's body, a form it does not read: write `$( )` in place of the backticks"
+                ),
+                "{script:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_substitution_between_single_quotes_that_bash_may_run_is_refused() {
+        let cases = [
+            "echo \"${y:-'`echo k # c`'}\"\n",
+            "echo \"${y:-'$(echo k # c\n)'}\"\n",
+            "echo \"${y:-'${ echo k # c\n}'}\"\n",
+            "echo \"${y:-'${| echo k # c\n}'}\"\n",
+            "echo \"${y:-$'`echo k # c`'}\"\n",
+            "echo \"${y:-$'$(echo k # c\n)'}\"\n",
+            "echo \"${y:-$'${\\necho k # c\n}'}\"\n",
+            "echo \"${y:-$'\\x60echo k # c\\x60'}\"\n",
+            "echo \"${y:-$'\\140echo k # c\\140'}\"\n",
+            "echo \"${y:-$'\\044(echo k # c\\n)'}\"\n",
+            "echo \"${y:-$'\\x{60}echo k # c\\x{60}'}\"\n",
+            "echo \"${y:-$'$\\x28echo k # c\\n)'}\"\n",
+            "echo \"${y:-$'\\u0060echo k # c\\u0060'}\"\n",
+            "echo \"${y:-$'\\U00000024(echo k # c\n)'}\"\n",
+            "echo \"${y:-\"${z:-'`echo k # c`'}\"}\"\n",
+            "echo \"$(echo ${y:-$'`echo k # c`'})\"\n",
+            "echo \"${m[$'`echo k # c`']}\"\n",
+            "echo \"${s/a/${y:-$'`echo k # c`'}}\"\n",
+            "echo $(('`echo k # c`'))\n",
+            "echo $(('$(echo k # c\n)'))\n",
+            "echo $(($'`echo k # c`'))\n",
+            "echo $['`echo k # c`']\n",
+            "echo $((m['`echo k # c`'] + 1))\n",
+            "echo $((${y:-'`echo k # c`'}))\n",
+            "echo ${a['`echo k # c`']}\n",
+            "echo ${s:'`echo k # c`'}\n",
+            "echo ${s:0:'`echo k # c`'}\n",
+            "((x = '`echo k # c`'))\n",
+            "for ((i='`echo k # c`'; i<1; i++)); do :; done\n",
+            "a['`echo k # c`']=1\n",
+            "a['`echo k # c`']+=1\n",
+            "a[${y:-'`echo k # c`'}]=1\n",
+            "a=(['`echo k # c`']=1)\n",
+        ];
+
+        for script in cases {
+            assert_eq!(
+                comments(script).unreadable.as_deref(),
+                Some(
+                    "a substitution between single quotes, or a `$'` escape that can write one, on line 1 is in arithmetic, a subscript or a `${ }` that takes no pattern, where bash may run it, a form it does not read"
+                ),
+                "{script:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_comment_in_a_substitution_in_a_here_document_body_is_not_counted() {
+        let script = "cat <<EOF\n$(echo a # b\n)\n`echo a # c`\nEOF\necho d # d\n";
+
+        assert_eq!(comments(script).unreadable, None);
+        assert_eq!(comments_read(script), ["# d"]);
     }
 
     #[test]

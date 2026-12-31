@@ -14,10 +14,18 @@ Measured against bash's own parse, that grammar gave an error node in 48 of this
 Counting such a file hides comments, and refusing it refuses a valid script.
 
 So the crate has a small reader of shell that finds only where comments are, tracking quotes, expansions, here-documents, `case` patterns and regexes.
-It is judged by what bash itself reads as a comment (`bash --posix` for a script of `sh`), and it agreed with bash on every comment outside backticks of 868 scripts.
-A script that leaves a quote, an expansion, a parenthesis, a subscript, a backtick, a `case`, a `[[` outside a `( )` subshell or a here-document outside a substitution open at its end, has a `)` that closes nothing, or uses a form the reader does not take, is named as unreadable and fails the check, never counted as holding no comments, unless it is marked generated, which skips it.
+It is judged by what bash itself reads as a comment (`bash --posix` for a script of `sh`), and it agreed with bash on every comment outside backticks of 842 scripts, this repository's 277 among them.
+It refused by name 27 more, none of them this repository's, for a backslash in backticks.
+A script that leaves a quote, an expansion, a parenthesis, a subscript, a backtick, a `case`, a `[[` outside a `( )` subshell or a here-document open at its end, has a `)` that closes nothing, or uses a form the reader does not take, is named as unreadable and fails the check, never counted as holding no comments, unless it is marked generated, which skips it.
 An unclosed `if`, `do` or `{` is not noticed, nor is a `[[` left open inside a `( )` subshell.
-Those forms are `${ command; }` and a here-document's word that the reader would have to expand or decode, which `comment-check check --help` names.
+The forms it does not take include `${ command; }`, a here-document's word that the reader would have to expand or decode, and a here-document whose substitution, `$(…)`, `<(…)`, `>(…)` or backticks, closes before its body; `comment-check check --help` names them all.
+Backticks are refused when they hold a backslash, or when their first closing backtick is in a quote or a here-document's body: bash takes the backslashes off and ends the backticks at the first bare one before it reads their text, so what the reader would read there is not what bash reads, and `$( )` says the same with neither rule.
+A substitution between single quotes, or a `$'…'` escape that can write one, is refused in arithmetic, in a subscript and in a `${ }` that takes no pattern: bash runs it in some of those places and keeps it as text in others, such as the quotes of an unquoted `${x:-'…'}`, and the reader refuses it in all of them rather than tell them apart.
+
+Two kinds of comment are stated limits, neither counted nor refused:
+
+- A comment inside a substitution in a here-document's body: bash runs the substitution, and the reader takes the whole body as text.
+- A comment in a string that a command evaluates only when it runs, `eval`, `trap` or a quoted subscript of `declare`, `unset`, `read`, `let` or `[[ ]]`: it is text to the reader, as it is to bash's parser.
 
 ## Consequences
 
