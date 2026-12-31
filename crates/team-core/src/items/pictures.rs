@@ -45,7 +45,10 @@ impl fmt::Display for Fault {
                 } else {
                     named
                 };
-                write!(f, "{place} names {named}, which is missing")
+                write!(
+                    f,
+                    "{place} names {named}, which is no file at an absolute or ~/ path"
+                )
             }
             Fault::TooMany {
                 place,

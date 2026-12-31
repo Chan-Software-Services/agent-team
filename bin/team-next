@@ -2329,7 +2329,8 @@ write_unlinked() (
 # asked_file and asked_role to the file and its sender's role, and page_dirs to the pictures'
 # directories that hold a page; any other report leaves them as they are.
 picture_ask() {
-  # A line team ask reads pictures from (the label may be indented, bold or a list item).
+  # A line that names pictures (the label may be indented, bold or a list item), one inside a code
+  # fence too, which team ask does not read.
   local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
   local file role picture directory
   local -A dirs=()

@@ -755,8 +755,8 @@ fn every_fault_of_the_pictures_is_given_together() {
     assert_eq!(
         faults.iter().map(ToString::to_string).collect::<Vec<_>>(),
         [
-            "the round names gone.png, which is missing",
-            "Q2 names an empty path, which is missing",
+            "the round names gone.png, which is no file at an absolute or ~/ path",
+            "Q2 names an empty path, which is no file at an absolute or ~/ path",
             "Q1 names 3 pictures, and one question takes 2",
             "A is named under both Q1 and Q3, and a name means one look in the whole ask",
         ]
