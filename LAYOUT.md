@@ -85,7 +85,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
     - `probe.json`: the refusal probe's data: each attempt `team-load-check --probe` has a worker role or the assistant make, the layer that should refuse it or a read's marker, each deny rule in a family, their PreToolUse hooks with an attempt or why none, and its GitHub calls as the worker login.
     - `quota.sh`: the Bash reader of `team-quota status --json`, its timeout and its reasons, that `team-capacity status`, `admit` and `plan` and the heartbeat's coordinator and quota steps share, and `team-tokens` keeps in Python.
-    - `reading.sh`: one reading of the machine (its memory, processes by directory and descent, team stacks, 5-minute load average), which `team-capacity sample` takes, the memory pressure's reading, and the load average and core count each launch's admission reads.
+    - `reading.sh`: one reading of the machine (its memory, processes by directory and descent, team stacks, 5-minute load average), which `team-capacity sample` takes, the memory pressure's reading, and the load and core count admissions read, the count `team-quota status` too.
     - `records`: the team home's paths, which no tracked path matches.
     - `records-push`: `records_push` for `team zone set`, which commits and pushes the named records after `teamd` wrote them, until the records' push moves into the engine.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.
