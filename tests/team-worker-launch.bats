@@ -4,6 +4,8 @@
 # directory it starts in, its environment and the shell program its settings name, each case held
 # to a fixture under tests/fixtures/launch/.
 #
+# Then what the launch does without its teamd or with a claude that fails.
+#
 # A launch that is meant to change writes its fixtures anew, whose diff is then the change's review:
 #   LAUNCH_RECORD=1 tests/vendor/bats-core/bin/bats tests/team-worker-launch.bats
 
@@ -191,4 +193,68 @@ role_cases() {
   (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) || skip "this machine's kernel holds no lead to a write set"
   open_task '{"builder_setup": "lead", "builder_model": "opus"}'
   launched_as builder-lead T7 builder "$wt1" -- "$PROMPT"
+}
+
+# team-worker for a T0 builder, whose launch asks nothing of a running teamd serve, with the
+# checkout's own teamd, which only the stub cargo makes.
+unbuilt_launch() {
+  guard_sandbox
+  BUILT_TEAMD=$TEAM_TEAMD run --separate-stderr env -u TEAM_TEAMD \
+    "$CODE_CHECKOUT/bin/team-worker" T0 builder "$wt1" -- "$PROMPT"
+}
+
+# How many sessions the stub claude was asked to start.
+sessions_started() {
+  stub_calls claude | grep -c '^\["--bg"' || true
+}
+
+@test "a launch with no teamd built builds it first, and one whose build fails is refused with the build's last line and starts no session" {
+  stub_command cargo
+  stub_script cargo <<'CARGO'
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$BUILT_TEAMD" >target/release/teamd
+chmod +x target/release/teamd
+CARGO
+  : >"$STUB_FIXTURES/cargo-fails"
+  unbuilt_launch
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_contains "$stderr" 'team-worker: cannot build teamd: error: could not compile `teamd` (bin "teamd") due to 1 previous error; the log: '
+  assert_equal "$(grep -c . <<<"$stderr")" 1
+  assert_equal "$(sessions_started)" 0
+
+  rm "$STUB_FIXTURES/cargo-fails"
+  unbuilt_launch
+  assert_equal "$stderr" ""
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(sessions_started)" 1
+  [[ -x $CODE_CHECKOUT/target/release/teamd ]]
+}
+
+@test "a launch works with teamd's service stopped, and starts none" {
+  teamd_test_stop
+  run_bin -0 --separate-stderr team-worker T0 builder "$wt1" -- "$PROMPT"
+  assert_equal "$output" 4f2a9c1e
+  assert_equal "$(tr '\0' '\n' <"$STUB_FIXTURES/session.words" | tail -n 2)" "$PROMPT"
+  run -1 lock_held "$(teamd_test_instance)"
+}
+
+@test "a claude that fails to start a session is one line of refusal, with nothing logged" {
+  open_task
+  local logged
+  logged=$(cat "$TEAM_HOME/ledger.jsonl")
+  stub_script claude <<'CLAUDE'
+if [[ $* == "agents --json" ]]; then echo '[]'; exit 0; fi
+echo "Starting"
+echo "Error: no such model" >&2
+exit 3
+CLAUDE
+  run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- "$PROMPT"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: claude --bg failed: exit 3: Error: no such model"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$logged"
 }

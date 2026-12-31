@@ -4497,7 +4497,7 @@ fi
 echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
 EOF
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
-  assert_equal "$stderr" ""
+  assert_equal "$stderr" "team-worker: claude --bg failed: exit 1"
   assert_equal "$(jq -c . "$HOME/.local/state/agent-team/capacity/admitted.json")" "[]"
   assert_equal "$(launches)" ""
 
@@ -4526,8 +4526,9 @@ EOF
   local id
   id=$(admitted_id)
   [[ $id =~ ^[0-9a-f]{12}$ ]]
-  [[ $stderr == "team-worker: warning: could not release admission $id: "*"Permission denied; it ends 10 minutes after it was made" ]]
-  assert_equal "$(grep -c . <<<"$stderr")" 1
+  assert_equal "${stderr_lines[0]}" "team-worker: claude --bg failed: exit 1"
+  [[ ${stderr_lines[1]} == "team-worker: warning: could not release admission $id: "*"Permission denied; it ends 10 minutes after it was made" ]]
+  assert_equal "${#stderr_lines[@]}" 2
   assert_equal "$(launches)" ""
 }
 

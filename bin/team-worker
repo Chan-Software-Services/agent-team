@@ -106,6 +106,13 @@
 # end of the launch, a failed step, die, TERM, HUP or INT, so a launch that dies after its
 # admission frees its room at once, and only a KILL leaves it to end 10 minutes after it was made.
 # A release that fails is a warning on stderr, and the launch's exit status stays its own.
+# The session itself is started by `teamd session launch`, a process of its own that asks the
+# running service nothing, so a launch works with teamd stopped wherever it otherwise would. A
+# teamd that is missing or older than its sources is built first, and a build that fails refuses
+# the launch with the build's last line. A harness that fails to start the session, that gives no
+# id, or that gives no answer in 10 minutes, which names the session to look for before launching
+# again, is each refused in one line (exit 1, never 75, which says there was no room), with no
+# launch logged.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
@@ -221,7 +228,7 @@
 # CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
 # file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
 # starts the server settings/worker.json names with the session tmp as its TMPDIR and a directory
-# in it for its browser's crash database. Once claude --bg has printed the session's id,
+# in it for its browser's crash database. Once the launch has given the session's id,
 # confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the
 # launch stands, with a warning that its commands cannot remove or rename there. A builder with
 # "off" or no key has an env holding none of them, but for the test route's below, and no directory
@@ -492,13 +499,9 @@ if [[ $role != ops ]]; then
     login_line="This session's GitHub login is $login, an account that pushes branches and opens pull requests; merging is team-merge's."
 fi
 
-# A builder compacts at the builders' window, passed as claude --autocompact. No other role is
-# given one.
-compact_args=() autocompact=''
-if [[ $role == builder ]]; then
-  autocompact=$BUILDER_AUTOCOMPACT_WINDOW
-  compact_args=(--autocompact "$autocompact")
-fi
+# A builder compacts at the builders' window. No other role is given one.
+autocompact=''
+if [[ $role == builder ]]; then autocompact=$BUILDER_AUTOCOMPACT_WINDOW; fi
 
 # A worker runs only in a linked worktree, so it can never edit a primary checkout. Its git
 # directory comes from the repository's record (worktree_git_dir), never from its own .git file, and
@@ -935,12 +938,11 @@ if [[ -z $model && -z $to_config && $role == builder && $task != T0 ]]; then
   [[ -z $task_model || $task_model == default ]] || model=$task_model model_from=task
 fi
 if [[ -z $model && -n $config_model ]]; then model=$config_model model_from=config; fi
-model_args=()
-if [[ -n $model ]]; then model_args=(--model "$model"); fi
-# The effort is the config's alone (config), passed as --effort; with none, the settings' word,
-# read below.
-effort=$config_effort effort_from='' effort_args=()
-if [[ -n $effort ]]; then effort_from=config effort_args=(--effort "$effort"); fi
+# The effort is the config's alone (config); with none, the settings' word, read below. The launch
+# asks for these two alone, never for a settings' word.
+effort=$config_effort effort_from=''
+if [[ -n $effort ]]; then effort_from=config; fi
+asked_model=$model asked_effort=$effort
 
 taskdir=$TEAM_HOME/tasks/$task
 mkdir -p "$taskdir"
@@ -1282,12 +1284,12 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
 # AGENT_TEAM_ROLE=ops in their own
 # environment, which the 1Password read they share (servers/op-secret.mjs) refuses to run without.
 mcp=$taskdir/mcp.$stem.json
-plugin_args=()
+toolkit_dirs=()
 mcp_files=()
 roles_files=()
 for kit in "${toolkits[@]}"; do
   dir=$code/toolkits/$kit
-  plugin_args+=(--plugin-dir "$dir")
+  toolkit_dirs+=("$dir")
   if [[ -f $dir/.mcp.json ]]; then mcp_files+=("$dir/.mcp.json"); fi
   if [[ -f $dir/mcp-roles.json ]]; then roles_files+=("$dir/mcp-roles.json"); fi
 done
@@ -1420,11 +1422,10 @@ write_system_prompt() {
 # Every other role loads user settings only, so nothing of the worktree's .claude/ and none of its
 # instruction files reach it, and its system prompt is generated: the role's prompt, then its
 # toolkits' duties for the role, then its project's instructions from the base branch.
-restricted=() sources=() system_prompt=$code/roles/$role.md
+tools='' system_prompt=$code/roles/$role.md
 if [[ $role == ops ]]; then
-  restricted=(--restricted --tools "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill")
+  tools='Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill'
 else
-  sources=(--setting-sources user)
   mkdir -p "$prompts"
   system_prompt=$prompts/$stem.md
   tmp=$(team_mktemp "$system_prompt.XXXXXX")
@@ -1454,23 +1455,34 @@ if [[ -z $effort ]]; then
   if [[ -n $effort ]]; then effort_from=settings; else effort=default effort_from=default; fi
 fi
 
-# --mcp-config and --tools take several values, so neither may come right before the prompt.
-out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
-  --strict-mcp-config --mcp-config "$mcp" \
-  "${plugin_args[@]}" \
-  --settings "$settings" \
-  --append-system-prompt-file "$system_prompt" \
-  --permission-mode auto \
-  "${model_args[@]}" "${effort_args[@]}" "${compact_args[@]}" \
-  --name "$name" \
-  "$prompt")
+# teamd starts the session in a process of its own, with no call to the running service, from the
+# worktree, whose path the session then holds as its working directory.
+launch_err=$(team_mktemp)
+teamd=$(teamd_path 2>"$launch_err") || die "$(tail -n 1 "$launch_err")"
+launch=$(jq -cn --arg name "$name" --arg model "$asked_model" --arg effort "$asked_effort" \
+  --arg compact "${autocompact%k}" --arg settings "$settings" --arg mcp "$mcp" --arg tools "$tools" \
+  --arg system_prompt "$system_prompt" --arg directory "$worktree" --arg prompt "$prompt" --args '
+  def given: if . == "" then null else . end;
+  {name: $name, model: ($model | given), effort: ($effort | given),
+    compact_at: ($compact | given | if . == null then . else tonumber * 1000 end),
+    settings: $settings, user_settings_only: ($tools == ""), mcp_config: $mcp, mcp_only: true,
+    toolkit_dirs: $ARGS.positional, system_prompt_file: $system_prompt, permissions: "auto",
+    restricted: ($tools != ""), tools: ($tools | given), directory: $directory, prompt: $prompt}' \
+  -- ${toolkit_dirs[@]+"${toolkit_dirs[@]}"})
+launch_exit=0
+out=$(exec 2>"$launch_err" && cd "$worktree" && exec "$teamd" session launch <<<"$launch") || launch_exit=$?
+if ((launch_exit != 0)); then
+  said=$(tail -n 1 "$launch_err")
+  die "${said:-teamd exited $launch_exit and said nothing}"
+fi
 # The session runs from here on and its id is not printed yet, so nothing this script says on
 # stderr may end it before the id: its caller would never learn of the session. PIPE, which a write
 # to a stderr that is a pipe nobody reads any more raises, is ignored from here to the script's
 # end, and each warning below passes over a write that fails.
 trap '' PIPE
-[[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
-id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
+cat "$launch_err" >&2 || true
+[[ $(jq -r '.promptless' <<<"$out") == false ]] || die "the session started without its prompt: $out"
+id=$(jq -re '.id' <<<"$out") || die "could not read the session id from: $out"
 
 # A confined session's job tmp is a root only once its id is known; the session is already
 # running, so a failure here is a warning, and its commands are only refused a removal there; a
