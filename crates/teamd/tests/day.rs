@@ -4,8 +4,7 @@ mod home;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -70,11 +69,7 @@ fn listing(name: &str) -> Listed {
 
 fn day_home(session: &Session) -> Home {
     let home = Home::new();
-    symlink(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
-        home.code().join("bin/lib"),
-    )
-    .expect("the scanner");
+    home.link_real_scanner();
     home.released();
     home.registered();
     if let Session::Worker(role) = session {
@@ -87,11 +82,7 @@ fn day_home(session: &Session) -> Home {
 
 impl Home {
     fn registered(&self) {
-        fs::write(
-            self.config().join("home"),
-            format!("{}\n", self.records().display()),
-        )
-        .expect("the team home's name");
+        self.name_team_home();
         self.register_proj_with_a_slot();
         self.mark_no_real_data();
     }

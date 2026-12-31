@@ -10,7 +10,6 @@ use home::{Engine, Home, RAN, executable, now};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events, Next};
 use team_api::wire::{AppendRequest, DoorJob, DoorJobResult, PostInboxRequest, StreamFrame};
-use team_model::lease::RECORD;
 use teamd::background::Background;
 use teamd::merge_list::Spacing;
 
@@ -76,14 +75,7 @@ fn world(setup: Setup, candidates: &Value) -> World {
     let home = Home::new();
     if let Some(holder) = setup.held_elsewhere {
         home.probe(None);
-        let at = now();
-        fs::write(
-            home.state().join(RECORD),
-            json!({"commit": "c0ffee", "holder": holder, "epoch": 1, "state": "held",
-                "taken_at": at, "written_at": at})
-            .to_string(),
-        )
-        .expect("the lease record");
+        home.record_lease(holder, &now());
     }
     let rules = home.code().join("bin/lib");
     fs::create_dir_all(&rules).expect("the rules' directory");

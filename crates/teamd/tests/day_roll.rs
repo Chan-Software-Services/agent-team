@@ -5,7 +5,7 @@ mod home;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -351,16 +351,8 @@ impl Town {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let home = Home::new();
         home.write_ledger(&text);
-        symlink(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
-            home.code().join("bin/lib"),
-        )
-        .expect("the scanner");
-        fs::write(
-            home.config().join("home"),
-            format!("{}\n", home.records().display()),
-        )
-        .expect("the team home is named");
+        home.link_real_scanner();
+        home.name_team_home();
         hold(&home, setup.holder.unwrap_or(HERE));
         if let Some(zone) = setup.zone {
             set_zone(&home.records(), zone);

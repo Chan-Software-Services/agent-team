@@ -210,6 +210,22 @@ impl Home {
         executable(&self.bin().join(name), script);
     }
 
+    pub fn link_real_scanner(&self) {
+        symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
+            self.code().join("bin/lib"),
+        )
+        .expect("the scanner");
+    }
+
+    pub fn name_team_home(&self) {
+        fs::write(
+            self.config().join("home"),
+            format!("{}\n", self.records().display()),
+        )
+        .expect("the team home is named");
+    }
+
     pub fn accept_every_scan(&self) {
         self.scanner("#!/bin/sh\nexit 0\n");
     }

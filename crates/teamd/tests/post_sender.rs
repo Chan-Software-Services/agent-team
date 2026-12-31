@@ -17,7 +17,9 @@ use team_api::wire::{
 };
 use team_clock::SystemClock;
 use team_core::lease::Ports;
+use team_core::sessions::Listed;
 use team_harness::fake::FakeHarness;
+use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::lease::{LOCK, Lease, LocalLease, PROBE, Probe, RECORD, State};
 use team_platform::Platform;
@@ -70,11 +72,13 @@ fn built(launched: Option<&str>) -> Home {
     home
 }
 
+fn worker_session() -> Value {
+    json!({"id": "aaaa1111", "name": "T1-worker", "state": "working", "sessionId": SESSION_ID,
+        "pid": std::process::id()})
+}
+
 fn stub_claude(home: &Home) {
-    let list = json!([
-        {"id": "aaaa1111", "name": "T1-worker", "state": "working", "sessionId": SESSION_ID,
-            "pid": std::process::id()},
-    ]);
+    let list = json!([worker_session()]);
     home.stub("claude", &format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n"));
 }
 
@@ -159,6 +163,12 @@ fn engine_reading_the_lease(home: &Home) -> Engine {
     let user = home.root().join("home");
     let code = home.code();
     home.serve_with(&[], |parts| {
+        parts.observe = Arc::new(|| {
+            Ok(vec![Listed {
+                listing: SessionListing::from_value(&worker_session()).expect("a listing"),
+                transcript: None,
+            }])
+        });
         parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         parts.lease = Arc::new(move || {
             Ok(Box::new(LeaseOverGit {
