@@ -398,7 +398,7 @@ def capacity_reading($in):
   # that none of those counters or the team's slice holds (on macOS, which has no counters, of
   # teamd's tree and of every team or gate process outside runs too); in_runs, those of each process
   # inside a macOS run, which the run is charged for, so that one that outlives it counts from
-  # there; workers, procs' keys of the team or gate processes, which are no part of the
+  # there; worker_procs, procs' keys of the team or gate processes, which are no part of the
   # coordinator's side; and cores, the containers' CPU as Docker gives it, which macOS counts for
   # the time since the last look. What Docker or systemd did not answer for is kept from the reading
   # before, and with no session list, or no pid of teamd's, each process counted before is counted

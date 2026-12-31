@@ -46,9 +46,9 @@
 # `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes`, none
 # of them out of usage, with no one attending logging a line since alerts, and so does new work
 # that has waited for full cores, or a full base, for
-# `cores_minutes`; a host's limit alerts as soon as it is read, and so does a run that has waited an
-# hour for CPU allowance, whose alert stands until no run was read as waiting so for
-# `allowance_quiet_minutes`.
+# `cores_minutes`; a host's limit that shrank the allowance alerts as soon as it is read, and so
+# does a run that has waited an hour for CPU allowance, whose alert stands until no run was read as
+# waiting so for `allowance_quiet_minutes`.
 def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60, cores_minutes: 60,
   allowance_quiet_minutes: 60};
 

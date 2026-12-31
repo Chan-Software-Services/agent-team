@@ -173,7 +173,7 @@ While it is limited, `L` is the base, no heavy run, test run or stack is admitte
 A gate run still starts, and on Linux it works within the base like all the team's work.
 The allowance in force shrinks by a quarter at each new episode, never under a quarter of `allowance_core_hours`, until that figure is changed.
 It lifts after a quiet half hour, or a longer one, up to four hours, when it came back within six hours of a lift.
-The doctor warns while it stands, and one alert names it; correct the figures as "Correcting a figure" says.
+The doctor warns while it stands, and one alert names each new episode; correct the figures as "Correcting a figure" says.
 `team-capacity status` says it in its `cores:` line, and `team-level status` in its line about the load, unless that line names a full machine or a full base.
 
 The team's memory use is its working set plus its swap, everywhere the team measures itself: each session's, task's, run's and gate's use, the learned costs, admission, the stow plan, `team-capacity status` and `team-level status`, while the reading's `team` total stays RAM with its swap beside it as `team_swap`.
@@ -257,7 +257,7 @@ Rootful Docker keeps its containers outside every user slice, so their CPU is he
 A slice that is not installed is said with its fix, `team-capacity install` (Daniel's yes), and the containers are still held.
 On macOS only the containers' CPU is held.
 
-With `base_cores` set, the quota already takes the containers' and the coordinator's side's use off `L`, so the team's total stays within it, but for a container that starts to work hard between two looks.
+With `base_cores` set, the quota already takes the containers' and the coordinator's side's use off `L`, down to `min_cores`, so the team's total stays within it, but for a container that starts to work hard between two looks and for containers that together use more than `L` leaves.
 Without it, the quota and the containers' `--cpus` are each the whole CPU budget: the stacks' cores are not taken off, so a stack's cores come on top of the quota for as long as it works, and only the runs' limit counts from the budget less the stacks ("The cores runs may use").
 There, on Linux, raising `reserve_cores` is what lowers the total, never lowering `cores_overbook`, which only says how many runs share it: a lower one makes them finish later.
 
@@ -748,7 +748,7 @@ No bypass by time lets one in, since it would add load to what is still full; th
 
 - The load is the second field of `/proc/loadavg` on Linux, and the second number of `LC_ALL=C sysctl -n vm.loadavg` on macOS; the cores are `nproc --all`, so a worker's own launch and the coordinator's judge one figure.
 - The idle share is the newest reading's, from the kernel's own idle time, of which time the host withheld is no part.
-- `team-capacity load [--json]` says the load now, and takes no reading and no lock.
+- `team-capacity load [--json]` says the load now and takes no reading, and no lock but, with `--json` while a run has waited for allowance, the one it reads the run table under.
 - A load that cannot be read (no file, a failing `sysctl`, text without three numbers, no count of the cores) admits by memory, the admission's line ending `; the load average could not be read (<reason>), so memory alone decides`.
 - Each reading keeps the load, so the figure can be judged against real days.
   "Full since" is the earliest of the unbroken run of latest readings that are each full at today's figure, each at most 15 minutes after the one before and the newest at most 15 minutes old, so time nobody read is never counted.
@@ -785,7 +785,7 @@ To raise the figure, on Daniel's word, set `load_per_core` in the machine's `~/.
 - Once the cores have been full for 60 minutes, the heartbeat posts one alert in `#coordinator`, "The cores on <machine> have been full since <HH:MM>, so new tasks and stowed ones wait while the work in flight goes on: ...", which names `load_per_core`, and marks it resolved once they ease or the load cannot be read.
   It is no sweep finding, since there is nothing for the coordinator to fix.
 - A base full for 60 minutes raises the same alert in its own words, "The team on <machine> has been at its base since <HH:MM>, so new tasks and stowed ones wait ...", which names `session_share` and `base_cores`.
-- A host that limits the machine raises its own alert ("The host's limit" above), and so does a run that waits an hour for allowance ("A test run's wait" above).
+- Each new episode of the host's limit raises its own alert ("The host's limit" above), and so does a run that waits an hour for allowance ("A test run's wait" above).
 - Of the load, `team-doctor` warns only when the average cannot be read, and fails when the cores cannot be counted ("What the doctor says" below).
 
 ## Stowing

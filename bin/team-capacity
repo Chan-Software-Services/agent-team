@@ -288,17 +288,19 @@
 #          new work also waits while the team's base is full (capacity.jq's team_waits), or while
 #          the limit is the base, the allowance spent or the host limiting the machine. It reads
 #          the settings and the load now, with the load at load_per_core or more, or with base_cores
-#          set, the stored files too, takes no reading and no lock, and exits 0 whatever it finds
-#          but malformed settings (1). It prints one line: "load 4.8 on 12 cores over 5 minutes, 0.4
-#          per core; new work waits at 1.5 or more"; or "the machine's cores are full since 22:19:
-#          load 29.02 on 8 cores over 5 minutes, 3.63 per core, 4% idle, and new work waits at 1.5
-#          or more" (the time in Daniel's zone, left out with none); or, the load high on a machine
-#          a tenth or more idle, "load 30 on 10 cores over 5 minutes, 3 per core; the team is at its
-#          own limit of 4 cores, its work queues there; the machine is 55% idle"; or "the team's
-#          base is full: its sessions, containers and coordinator use 2.7 cores, and new sessions
-#          stop at 2.8 of the base of 4"; or "the allowance is spent, so sessions and runs share
-#          the base"; or "the host limits this machine since 14:02, so sessions and runs share the
-#          base"; or, with the load unread, "the load average could not be read (<reason>), so
+#          set, the stored files too, and takes no reading. It takes no lock and exits 0 whatever
+#          it finds but malformed settings (1), but that with --json, while an entry of the run
+#          table has waited for allowance, it reads that table under capacity.lock and fails when
+#          the table or the ledger cannot be read. It prints one line: "load 4.8 on 12 cores over 5
+#          minutes, 0.4 per core; new work waits at 1.5 or more"; or "the machine's cores are full
+#          since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, 4% idle, and new work
+#          waits at 1.5 or more" (the time in Daniel's zone, left out with none); or, the load high
+#          on a machine a tenth or more idle, "load 30 on 10 cores over 5 minutes, 3 per core; the
+#          team is at its own limit of 4 cores, its work queues there; the machine is 55% idle"; or
+#          "the team's base is full: its sessions, containers and coordinator use 2.7 cores, and new
+#          sessions stop at 2.8 of the base of 4"; or "the allowance is spent, so sessions and runs
+#          share the base"; or "the host limits this machine since 14:02, so sessions and runs share
+#          the base"; or, with the load unread, "the load average could not be read (<reason>), so
 #          memory alone decides".
 #          With --json the object {load, cpus, per_core (both at two decimals at most; null when
 #          unread), figure, full (new work waits), why ("machine", "team" or "allowance"; null
@@ -475,18 +477,18 @@
 #          kind is a session with a --task; a ledger that cannot be read then fails the admission
 #          with its reason, exit 1. With the load unread the admission goes by memory, its line (a
 #          dry run's too) ending "; the load average could not be read (<reason>), so memory alone
-#          decides". What it judges from, but for the run table, the level, admitted.json and, for a
-#          stack or --entry, costs.jsonl, is read before the lock is taken, so that on a slow
-#          machine none of it holds another admission up: the load, the week, the stored readings,
-#          with a reading taken first when the newest is over 10 minutes old, as status does, the
-#          estimates, with a session admission within its 10 minutes the launches and the session
-#          list, and, for a stack or a stored reading that holds a running one, the project
-#          registry, through the team binary, which team_cli_path (bin/lib/teamd.sh) builds when it
-#          is missing or stale; and, for a stack or --entry with base_cores set, what the allowance
-#          counts (status's). Under the lock it reads the run table, and one jq program reads the
-#          level and admitted.json and judges by them and by what was read before, so what another
-#          admission wrote meanwhile is reserved. With base_cores set a session's share of the
-#          team's base is in the load's verdict, so for a session that verdict, when it found no
+#          decides". What it judges from, but for the run table, the level, the allowance's record,
+#          admitted.json and, for a stack or --entry, costs.jsonl, is read before the lock is taken,
+#          so that on a slow machine none of it holds another admission up: the load, the week, the
+#          stored readings, with a reading taken first when the newest is over 10 minutes old, as
+#          status does, the estimates, with a session admission within its 10 minutes the launches
+#          and the session list, and, for a stack or a stored reading that holds a running one, the
+#          project registry, through the team binary, which team_cli_path (bin/lib/teamd.sh) builds
+#          when it is missing or stale; and, for a stack or --entry with base_cores set, what the
+#          allowance counts (status's). Under the lock it reads the run table, and one jq program
+#          reads the level and admitted.json and judges by them and by what was read before, so what
+#          another admission wrote meanwhile is reserved. With base_cores set a session's share of
+#          the team's base is in the load's verdict, so for a session that verdict, when it found no
 #          reason to wait, is judged again under the lock if admitted.json has changed since, and
 #          two asks at once cannot both take the last room. It counts an admission's 10 minutes to
 #          when the stored readings were read, not to now, so however long it then waits for the

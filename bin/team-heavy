@@ -91,7 +91,7 @@
 #         its last line on stderr: "team-heavy: this run was slowed for <n> of its <m> minutes,
 #         since the allowance was empty: a time limit in it may be what failed, so run it again
 #         before you read it as a broken test", with "the host limited this machine" as the reason
-#         when the record holds a limit as the run ends.
+#         when the record holds a limit as the run ends, or one lifted since the run started.
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.

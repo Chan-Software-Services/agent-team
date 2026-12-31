@@ -12,10 +12,11 @@
 #               the pass admitted it with, or, for a run that went on without admission, its
 #               kind's estimate and null; unsized, which the pass writes as it admits, is true
 #               for a heavy run of a size not known that it held at the idle room; seed_kind,
-#               task, role, asked, estimate_bytes, cores and admitted may be null. short_since
-#               is there while the last pass to walk the waiting entry found that the CPU
-#               allowance does not cover it, since that time, and short_seconds is what it
-#               waited like that before, both set by team-capacity
+#               task, role, asked, estimate_bytes, cores and admitted may be null. short_since,
+#               set by team-capacity, is there while the last pass to walk the waiting entry
+#               found that the CPU allowance does not cover it, since that time, and
+#               short_seconds, set by runs_make from a wait carried over and by team-capacity,
+#               is what it waited like that before
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said, and the
