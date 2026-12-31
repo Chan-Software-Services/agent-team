@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Number, Value};
 use team_api::wire::{
     ErrorEnvelope, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome,
     LeaseReleaseRequest, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest,
 };
 use team_core::lease::{Done, Leases, Place, Ports, Shown};
 use team_model::error::{Error, TeamdReason};
-use team_model::event::LedgerAccepted;
-use team_model::ids::TaskId;
+use team_model::event::{LedgerAccepted, NewEvent};
+use team_model::ids::Ts;
 use team_model::lease::{Accepted, Anchor, Ask, Typed};
 
 pub const ACCEPTED_KIND: &str = LedgerAccepted::KIND;
@@ -28,10 +28,10 @@ pub struct LeaseService {
     code: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Taken {
     pub answer: LeaseAnswer,
-    pub record: Option<Value>,
+    pub record: Option<NewEvent>,
 }
 
 impl LeaseService {
@@ -64,6 +64,7 @@ impl LeaseService {
 
     pub async fn take(&self, request: LeaseTakeRequest) -> Result<Taken, Error> {
         self.run(move |leases, ports| {
+            let at = Ts::new(format!("{:.0}", ports.clock.now()))?;
             let typed = request.steal.as_ref().and_then(|steal| {
                 steal.holder.as_ref().map(|typed| Typed {
                     shown: steal.shown.clone().unwrap_or_default(),
@@ -83,7 +84,7 @@ impl LeaseService {
                 Done::Written { .. } | Done::Nothing(_) => None,
             };
             let (answer, accepted) = answer(done);
-            let record = accepted.map(|accepted| record(ports, &accepted));
+            let record = accepted.map(|accepted| record(&at, *accepted));
             Ok((Taken { answer, record }, fenced_now))
         })
         .await
@@ -139,20 +140,27 @@ impl LeaseService {
     }
 }
 
-fn record(ports: Ports<'_>, accepted: &Accepted) -> Value {
-    json!({
-        "ts": format!("{:.0}", ports.clock.now()),
-        "task": TaskId::team().as_str(),
-        "event": ACCEPTED_KIND,
-        "machine": accepted.machine,
-        "epoch": accepted.epoch,
-        "anchor": anchor_value(&accepted.anchor),
-        "ledger": anchor_value(&accepted.ledger),
-    })
+fn record(at: &Ts, accepted: Accepted) -> NewEvent {
+    NewEvent::team(
+        at,
+        LedgerAccepted {
+            machine: accepted.machine,
+            epoch: accepted.epoch.into(),
+            anchor: anchor_value(accepted.anchor),
+            ledger: anchor_value(accepted.ledger),
+            note: None,
+        },
+    )
 }
 
-fn anchor_value(anchor: &Anchor) -> Value {
-    json!({"lines": anchor.lines, "head": anchor.head})
+fn anchor_value(anchor: Anchor) -> Map<String, Value> {
+    Map::from_iter([
+        (
+            "lines".to_owned(),
+            Value::Number(Number::from(anchor.lines)),
+        ),
+        ("head".to_owned(), Value::String(anchor.head)),
+    ])
 }
 
 fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {

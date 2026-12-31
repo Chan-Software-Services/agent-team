@@ -136,7 +136,8 @@ checks() {
 # classic protection, any base's, from branch.json, its rulesets' rules from rules.json and
 # ruleset <id> from ruleset-<id>.json, which pinned and with_queue write; the GraphQL read of the
 # PR's queue entry from entry.json, which with_queue and in_queue write, after running entry.sh
-# when a test wrote one; a dequeue is kept in $GH_DIR/dequeues, its last argument, and fails with
+# when a test wrote one; the PR's files from files.json, after running files.sh when a test wrote
+# one; a dequeue is kept in $GH_DIR/dequeues, its last argument, and fails with
 # dequeue.error's text when a test wrote one). pr edit keeps the body it was given (or fails with
 # edit.error's text when a test wrote one). pr merge marks the PR merged (or runs merge.sh when
 # a test wrote one); anything unplanned fails.
@@ -151,7 +152,9 @@ case "$*" in
   "api repos/owner/proj/rules/branches/"*" --paginate") cat "$GH_DIR/rules.json" ;;
   "api repos/owner/proj/rulesets/"*) cat "$GH_DIR/ruleset-${2##*/}.json" ;;
   "api repos/owner/proj/pulls/5/commits --paginate") cat "$GH_DIR/commits.json" ;;
-  "api repos/owner/proj/pulls/5/files --paginate") cat "$GH_DIR/files.json" ;;
+  "api repos/owner/proj/pulls/5/files --paginate")
+    if [[ -f $GH_DIR/files.sh ]]; then source "$GH_DIR/files.sh"; fi
+    cat "$GH_DIR/files.json" ;;
   "api repos/owner/proj/commits/"*"/check-runs?check_name=agent-review&filter=latest&per_page=100") cat "$GH_DIR/check-runs.json" ;;
   "api repos/owner/proj/commits/"*"/status") cat "$GH_DIR/status.json" ;;
   "api repos/owner/proj/compare/"*" --jq .behind_by")
@@ -530,6 +533,34 @@ plan_approved() {
 passed() {
   event T14 review "{verdict: \"pass\", head: \"${1:-$head}\",
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
+}
+
+# A guard review of <head> (the PR's by default) with <verdict>, pass by default, its reviewer
+# launched on the guard brief and its report handed in, its findings counted none, logged now:
+# guard_reviewed [<head>] [<verdict>]
+guard_reviewed() {
+  local n
+  n=$(jq -s length "$TEAM_HOME/ledger.jsonl")
+  event T14 launch "{role: \"reviewer\", project: \"proj\", session: \"guard-$n\", brief: \"brief-guard-review-1\"}"
+  event T14 "done" "{role: \"reviewer\", session: \"guard-$n\", report_id: \"report-$n\"}"
+  event T14 review "{verdict: \"${2:-pass}\", head: \"${1:-$head}\", report: \"report-$n\",
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
+}
+
+# The refusal of paths outside the plan's scope that no review confirms, one path, or <count> of
+# them joined by commas: outside_scope <paths> <scope> [<count>]
+outside_scope() {
+  local why="outside the approved plan's scope ($2), and the review that stands for the head does not confirm that the change needs"
+  local ways="Have the builder take the change out, or put it to Daniel as a plan ask"
+  if [[ -n ${3:-} ]]; then echo "$3 changed paths are $why them: $1. $ways"; else echo "$1 is $why it. $ways"; fi
+}
+
+# A passing review of PR #5's head, logged now, that confirms each <path> outside the plan's scope
+# for its <reason>: confirmed <path> <reason>...
+confirmed() {
+  event T14 review "$(jq -cn --arg h "$head" '{verdict: "pass", head: $h,
+    findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: [],
+    confirmed: [$ARGS.positional as $a | range(0; $a | length; 2) | {path: $a[.], reason: $a[. + 1]}]}' --args "$@")"
 }
 
 # The line a refusal ends with: refusal_foot [<kind>], kind clear (the default: a reason the team

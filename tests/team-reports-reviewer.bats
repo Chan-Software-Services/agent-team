@@ -19,7 +19,7 @@ setup() {
   launched ops o0000001 ops
   launched reviewer r0000001 review brief-review
   mkdir -p "$TEAM_HOME/tasks/T7"
-  jq -cn --arg head "$HEAD_SHA" '{template: "reviewer-review", values: {head: $head}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  jq -cn --arg head "$HEAD_SHA" '{template: "reviewer-review", values: {head: $head}, outside_scope: ["src/a.rs"]}' >"$TEAM_HOME/tasks/T7/brief-review.json"
 }
 
 teardown() {
@@ -106,6 +106,19 @@ send() {
       mv "$BATS_TEST_TMPDIR/brief-review.json" "$TEAM_HOME/tasks/T7/brief-review.json"
     fi
   done
+}
+
+@test "a resumed reviewer's pass confirms a path that the brief it was resumed on lists" {
+  local id confirmed='[{"path":"src/a.rs","reason":"The rule lives here."}]'
+  make_team_home >/dev/null
+  jq -cn '{template: "resume", values: {role: "reviewer", brief: "tasks/T7/brief-review.md"}}' \
+    >"$TEAM_HOME/tasks/T7/brief-resume-reviewer.json"
+  jq -cn '{template: "resume-crash", values: {role: "reviewer", brief: "brief-resume-reviewer"}}' \
+    >"$TEAM_HOME/tasks/T7/brief-resume-reviewer-2.json"
+  launched reviewer r0000001 review brief-resume-reviewer-2
+  send reviewer "$(jq -c --arg head "$HEAD_SHA" --argjson confirmed "$confirmed" \
+    '{kind, fields: (.fields | .target = $head | .confirmed = $confirmed)}' "$FIXTURES/confirmed.json")"
+  assert_equal "$(jq -c '.pending[0].confirmed' <<<"$VERDICT") $ANSWER" "$confirmed $ANSWER"
 }
 
 @test "a verdict that sends findings back names --sent-back in its next step, and an ops done logs its length and never its text" {

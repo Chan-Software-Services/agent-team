@@ -10,6 +10,11 @@ use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, W
 use crate::lifecycle::TABLE;
 use crate::role::Role;
 
+mod line;
+mod required;
+
+pub use line::{NewEvent, compact};
+
 pub trait WireField {
     const FIELD_TYPE: FieldType;
     const OPTIONAL: bool = false;
@@ -261,6 +266,12 @@ macro_rules! events {
                 pub const FIELDS: &[FieldSpec] = &[
                     $(($wire, <$type as WireField>::FIELD_TYPE, <$type as WireField>::OPTIONAL),)*
                 ];
+            }
+
+            impl From<$variant> for EventKind {
+                fn from(fields: $variant) -> EventKind {
+                    EventKind::$variant(Box::new(fields))
+                }
             }
         )+
 
@@ -919,6 +930,7 @@ events! {
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
         checks: Option<Vec<Value>> = "checks",
+        confirmed: Option<Vec<Value>> = "confirmed",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",

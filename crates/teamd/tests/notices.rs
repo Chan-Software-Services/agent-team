@@ -380,8 +380,12 @@ fn went(at: &str, post: (&str, &str), outcome: &str) -> [Value; 2] {
     ]
 }
 
+fn value(event: &team_model::event::NewEvent) -> Value {
+    Value::Object(event.object().expect("an event"))
+}
+
 fn door_notice(wanted: &team_core::items::notices::Wanted) -> Value {
-    team_core::items::notices::opened_line(&team_core::items::notices::Notice {
+    let opened = team_core::items::notices::opened_line(&team_core::items::notices::Notice {
         id: team_model::ids::ItemId::new(format!("notice/door/{}", wanted.key))
             .expect("an item id"),
         source: "door".to_owned(),
@@ -398,6 +402,8 @@ fn door_notice(wanted: &team_core::items::notices::Wanted) -> Value {
         ended: None,
         holding: None,
     })
+    .expect("the notice opens");
+    value(&opened)
 }
 
 fn opened_t5() -> Value {
@@ -761,13 +767,13 @@ fn posted_notice(source: &str, key: &str) -> [Value; 2] {
         holding: None,
     };
     [
-        team_core::items::notices::opened_line(&notice),
-        team_core::items::notices::surfaced_line(
+        value(&team_core::items::notices::opened_line(&notice).expect("the notice opens")),
+        value(&team_core::items::notices::surfaced_line(
             &notice,
             &[],
             &notice.text,
-            "2026-12-07T10:11:00Z",
-        ),
+            &team_model::ids::Ts::new("2026-12-07T10:11:00Z").expect("a time"),
+        )),
     ]
 }
 

@@ -13,11 +13,18 @@
 #               builder for a fix round after the holder stowed), reviewer, rereview (pr, head,
 #               reviewed and since derived), verify (the same but since, and findings derived; the
 #               re-review of a round that edited only the PR body, which reads only the fix and
-#               the claims check's doc and PR-body fixes beside it), ops, retro,
+#               the claims check's doc and PR-body fixes beside it), guard-review (pr, head and
+#               since derived; the second review of a PR whose change is guarded, which asks the
+#               guard question alone: --set-file guarded= the guarded areas and paths, a list), ops,
+#               retro,
 #               architecture (the weekly architecture review's planner, whose report.md,
 #               report.html and report.png are the deliverable),
+#               queue-audit (the weekly queue audit's planner, whose rows and report.md are the
+#               deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
+#               guide (a builder that makes an edition of the guide: --set edition=,
+#               edition_model= (Fable or Opus) and previous= (the last edition's date, or none)),
 #               resume (a worker relaunched after a stow, for a handoff, a shutdown or the level:
 #               --set role=, brief= its last brief, from= what it resumes after, snapshot= what
 #               became of the uncommitted changes the stow found),
@@ -53,7 +60,7 @@
 # branch_ci too, local_checks or not, "Run only the tests you wrote or changed, never the whole
 # suite, which CI runs on your branch's head: " and its changed_tests; with a list in force of
 # test_commands (team project <name> test_commands), each of these ends "Run each test command in a
-# call of its own, and it starts once the machine has memory for it: when its call moves to the
+# call of its own, and it starts once the machine has room for it: when its call moves to the
 # background, wait for it there and never start it a second time, and when it exits 75, do what its
 # last line says: report paused with that line, or run it again."), ui, pick, task_branch and
 # task_worktree (the task worktree's branch and path, the same as branch and worktree without
@@ -138,10 +145,8 @@
 # the team's own project (own_project) gets. A {{> invented-examples}} line, in planner-feature,
 # planner-interview, planner-research and builder-fix, is the rule that an example in a plan is
 # invented, with the comparison that checks it, from templates/briefs/invented-examples/rule.md, the
-# one place that states it. A {{> guards}} line, in the reviewer and rereview templates, is what a
-# review says of a change to a guarded area, from templates/briefs/guards.md, a partial and no
-# template of its own. A {{> review-rules}} line, in the reviewer, rereview and verify templates
-# where their checks are listed, is the project's standing review rules, the team home's
+# one place that states it. A {{> review-rules}} line, in the reviewer, rereview and verify
+# templates where their checks are listed, is the project's standing review rules, the team home's
 # projects/<project>/review-rules.md: the coordinator's records, never code, read as written before
 # the placeholders, so they may use any, and put in as a paragraph of their own, but for its ## Gate
 # parks section (to its next ## heading); with no file, or nothing left, the line is left out. One
@@ -160,11 +165,12 @@
 # and GitHub. The task's latest review is, here and below, the latest made in the brief's project
 # (project_reviews in bin/lib/ledger.jq: a review is of the project its reviewer was launched in,
 # one logged with no reviewer's done counting in every project), and a failed ci after it one on a
-# PR of that project's repo. reviewed is the head of the task's latest review; pr the URL of the
-# task's latest pr event in the project's repo while that PR has no merged event; head that event's
-# head (moved by any history-rewritten), or the PR's head on GitHub (gh pr view) when it differs,
-# which stderr says; builder-round's pr is none before the PR, as above: a gated project's before
-# its gate, a Disclosure task's before its first push. So are findings, findings_file and goal:
+# PR of that project's repo. reviewed is the head of the task's latest review, or for a guard-review
+# brief of its phase's latest guard review; pr the URL of the task's latest pr event in the
+# project's repo while that PR has no merged event; head that event's head (moved by any
+# history-rewritten), or the PR's head on GitHub (gh pr view) when it differs, which stderr says;
+# builder-round's pr is none before the PR, as above: a gated project's before its gate, a
+# Disclosure task's before its first push. So are findings, findings_file and goal:
 # findings the latest review's sent_back, as "3, 5 and 6"; findings_file the newest (by mtime, a
 # tie by name) of review.md and rereview*.md in the worktree's <task_dir>/, written
 # <task_dir>/<file>; for a round on a pass's failed checks (the latest review sent nothing back,
@@ -175,9 +181,9 @@
 # (team-next's, on the findings verdict) logged such a ci, findings adds ", and the failed checks
 # <names> in <that report>", refused as unfilled while the report does not exist;
 # goal the first sentence of the plan's ## Goal section, its first line of text past any HTML
-# comment, a list marker dropped. A derived fact with no source is refused as unfilled, naming its
-# --set, only when the template uses it; GitHub unreadable for head is
-# refused naming --set head=.
+# comment, a list marker dropped, and for guide the guide's own when the plan has none. A derived
+# fact with no source is refused as unfilled, naming its --set, only when the template uses it;
+# GitHub unreadable for head is refused naming --set head=.
 # since is always derived, the caller's --set or --set-file since= added after it as "The
 # coordinator adds: <text>": after fetching origin/<base> into the worktree (and reviewed and head,
 # when it lacks them; a failed fetch of the base is exit 75, nothing written), it gives the latest
@@ -192,7 +198,9 @@
 # when Daniel answered that review's design pause with 1, 3 or 5, a line telling the reviewer to
 # read the assumption the failed fixes shared and its test first (build-notes/design-pause.md, after
 # a redesign the plan's "What the failed fixes assumed" section) and to report a missing or untested
-# one as blocking.
+# one as blocking. A guard-review brief's since is read so from the latest guard review of the PR's
+# phase (phase_guard_reviews in bin/lib/ledger.jq), whatever its verdict, "The last guard review, of
+# <short>, ..." and the commits since its head; with none, that none has been logged before.
 # instruction_files, in the reviewer, rereview and verify templates and their before-pr/ ones, is
 # always derived and never set: after the same fetch of origin/<base> into the worktree (and of
 # head, when it lacks it), git diff --name-status -M of origin/<base>...<head> gives every path the
@@ -212,7 +220,7 @@
 # instruction_files' are, at most 30 then "- and <n> more in <the files>"; with none, one line
 # saying so. A git failure of the helper's is refused: "cannot list the dropped tests <range>
 # changes in <worktree> (<git's reason>)".
-# The git these five derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
+# The git these six derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
 # included, runs with the git directory the repository's record gives (wt_git and wt_run in
 # bin/lib/team.sh), never one the worktree's .git file names; a worktree no repository's record
 # names is refused as "cannot read the worktree <worktree> to derive <keys>: not a git checkout".
@@ -235,6 +243,11 @@
 # the commit it cannot, is a list item, paths code spans as instruction_files' are, at most 30 then
 # "- and <n> more in <the proofs>"; with none, one line saying so. A git failure is refused: "cannot
 # list the proofs <range> changes in <worktree> (<git's reason>)".
+# outside_scope, in the same templates, is derived from the same diff and never set: every path the
+# head changes, a rename's old path too, outside the scope of the task's standing plan approval, by
+# the rule the merge gate judges by (outside_scope in bin/lib/ledger.jq), each a list item with no
+# cap, written as instruction_files' are, then what the reviewer answers for each and how the
+# verdict report's confirmed names it; with none, or an approval with no scope, one line saying so.
 # A {{> path}} line, in the planner, builder, reviewer, rereview and verify templates (and the
 # before-pr/ ones), stands for the task's path partial, templates/briefs/path/<path>/<role>.md, the
 # role the template's own (planner-*, builder-* or reviewer, rereview and verify), set apart as a
@@ -243,10 +256,12 @@
 # Refused, exit 1 with nothing written: an unknown template, a task that is not open (no opened
 # event, or closed) or has no open worktree, a placeholder left unfilled (each named), a --set key
 # no placeholder uses, a --set of a task fact, of instruction_files, of dropped_tests, of
-# dependencies or of proofs, and an existing brief without --force.
+# dependencies, of proofs or of outside_scope, and an existing brief without --force.
 # Prints the brief's path, ready for team-worker's first prompt, and writes its record beside it,
 # tasks/T<n>/brief[-<suffix>].json, replaced with it: {template, project, values}, values holding
-# every placeholder the brief fills but the task's facts, as filled, given or derived.
+# every placeholder the brief fills but the task's facts, as filled, given or derived; with an
+# outside_scope placeholder, outside_scope too, the paths it lists as a JSON list, which teamd holds
+# the report's confirmed against.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -305,14 +320,14 @@ done
 task=${positionals[0]} template=${positionals[1]}
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 
-known=$(find "$briefs" -maxdepth 1 -name '*.md' ! -name guards.md -printf '%f\n' | sed 's/\.md$//' | sort)
+known=$(find "$briefs" -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort)
 grep -qxF -- "$template" <<<"$known" ||
   die "unknown template '$template'; known: $(paste -sd ',' <<<"$known" | sed 's/,/, /g')"
 for key in "${fact_keys[@]}"; do
   [[ ! -v sets[$key] ]] ||
     die "$key is one of the task's facts, filled from the ledger and the registry; it cannot be set"
 done
-for key in instruction_files dropped_tests dependencies proofs; do
+for key in instruction_files dropped_tests dependencies proofs outside_scope; do
   [[ ! -v sets[$key] ]] ||
     die "$key is derived by git from the base and the head the brief names; it cannot be set"
 done
@@ -374,20 +389,23 @@ json_vars repo='.repo | tostring' base='.base | tostring' task_dir='.task_dir | 
   -- --argjson chosen "$chosen" <<<"$facts"
 # In one jq run over the task's events: the latest review made in the brief's project
 # (project_reviews in bin/lib/ledger.jq: another repository's review is none of this one's; null
-# when none), with that review's head (empty when none) and the findings it sent back as a list
-# ("3, 5 and 6"; empty when none), and the checks that went back as a round: the latest ci of
-# outcome failed logged after that review on a PR of the project's repo, or naming no PR
-# (failed_ci_after: team-next T<n> --ci's on a pass, or the findings round's look), as its head
+# when none), or for a guard review's brief its latest guard review (phase_guard_reviews), with that
+# review's head (empty when none) and the findings it sent back as a list ("3, 5 and 6"; empty when
+# none), and the checks that went back as a round: the latest ci of outcome failed logged after that
+# review, or where its checks count from (checks_from), on a PR of the project's repo, or naming no
+# PR (failed_ci_after: team-next T<n> --ci's on a pass, or the findings round's look), as its head
 # and the names of its failures of the PR's own (empty when none).
 review='' review_head='' sent_list='' ci_round='' pause_answer=''
-json_vars --ledger review='. as $events | project_reviews($project) | last | if . == null then null else $events[.] end | tojson' \
-  review_head='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head // empty' \
-  sent_list='. as $events | project_reviews($project) | last | select(. != null) | $events[.].sent_back // [] | map(tostring)
+reviews='project_reviews($project)'
+[[ $template != guard-review ]] || reviews='phase_guard_reviews($project)'
+json_vars --ledger review='. as $events | '"$reviews"' | last | if . == null then null else $events[.] end | tojson' \
+  review_head='. as $events | '"$reviews"' | last | select(. != null) | $events[.].head // empty' \
+  sent_list='. as $events | '"$reviews"' | last | select(. != null) | $events[.].sent_back // [] | map(tostring)
     | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
-  pause_answer='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head[:8] as $h
+  pause_answer='. as $events | '"$reviews"' | last | select(. != null) | $events[.].head[:8] as $h
     | $events | numbered_answer("design-\($h)"; 5)' \
-  ci_round='(project_reviews($project) | last) as $r | select($r != null)
-    | failed_ci_after($r; $repo) as $c | select($c != null) | .[$c]
+  ci_round='('"$reviews"' | last) as $r | select($r != null)
+    | failed_ci_after(checks_from($r; $project); $repo) as $c | select($c != null) | .[$c]
     | {head, names: [(.failed // [])[] | select(.class == "pr") | .name]} | tojson' \
   -- --arg project "$project" --arg repo "$repo" <<<"$events"
 # The task worktree's branch and path; with --ticket, the brief's own are the ticket worktree's.
@@ -461,11 +479,11 @@ elif [[ -n $changed_tests ]]; then
   values[tests]="Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: $changed_tests"
 fi
 # The shell of a builder of a project with test_commands routes each of them through a wait for
-# memory (team-worker), so its brief says what that wait looks like.
+# room (team-worker), so its brief says what that wait looks like.
 test_commands=$(team_project "$project" test_commands)
 if [[ -n $test_commands ]]; then
   [[ ${values[tests]} == *. ]] || values[tests]+=.
-  values[tests]+=" Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again."
+  values[tests]+=" Run each test command in a call of its own, and it starts once the machine has room for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again."
 fi
 # A builder of a project with branch_ci ends its round with CI's run of the head it pushed, which
 # team-ci-run finds or starts and waits on; under a Disclosure section a ticket's builder pushes
@@ -630,7 +648,7 @@ fi
 template_file=$briefs/$template.md
 [[ -z $before_pr || ! -f $briefs/before-pr/$template.md ]] || template_file=$briefs/before-pr/$template.md
 text=$(<"$template_file")
-mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vxE 'path|guards|preferences' | sort -u || true)
+mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vxE 'path|preferences' | sort -u || true)
 if ((${#partials[@]})); then
   for partial in "${partials[@]}"; do
     partial_delivery=$delivery
@@ -685,13 +703,6 @@ fi
 examples_line='{{> invented-examples}}'
 if grep -qxF -- "$examples_line" <<<"$text"; then
   text=${text//"$examples_line"/"$(<"$briefs/invented-examples/rule.md")"}
-fi
-
-# What a review says of a change to a guarded area, in place of a {{> guards}} line: the one text,
-# templates/briefs/guards.md, the reviewer and rereview briefs' alike.
-guards_line='{{> guards}}'
-if grep -qxF -- "$guards_line" <<<"$text"; then
-  text=${text//"$guards_line"/"$(<"$briefs/guards.md")"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the
@@ -756,14 +767,15 @@ file=$TEAM_HOME/tasks/$task/brief${name:+-$name}.md record=${file%.md}.json
 
 # Every placeholder needs a value, and every --set value a placeholder. A derivable placeholder
 # the caller does not set is derived below; since is always derived, the caller's added after it,
-# and instruction_files, dropped_tests, dependencies and proofs always derived, never set.
+# and instruction_files, dropped_tests, dependencies, proofs and outside_scope always derived, never
+# set.
 mapfile -t used < <(grep -oE '\{\{[a-z][a-z0-9_]*\}\}' <<<"$text" | sed 's/^{{//; s/}}$//' | sort -u)
 derivable=(reviewed pr head since findings findings_file goal)
 uses() { [[ " ${used[*]} " == *" $1 "* ]]; }
 missing=() unused=() derive=()
 declare -A why=()
 for key in "${used[@]}"; do
-  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies || $key == proofs ]]; then
+  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies || $key == proofs || $key == outside_scope ]]; then
     derive+=("$key")
   elif [[ -v sets[$key] ]]; then
     values[$key]=${sets[$key]}
@@ -851,6 +863,7 @@ fi
 if deriving goal; then
   # The first sentence of the plan's ## Goal, one sentence per line as the team writes Markdown.
   goal=$(plan_text Goal)
+  [[ -n $goal || $template != guide ]] || goal='a guide to the whole system, in an edition a phone can read'
   if [[ -n $goal ]]; then values[goal]=$goal; else underivable goal "$(tilde "$plan_file") has no ## Goal sentence; --set goal="; fi
 fi
 if deriving head; then
@@ -875,11 +888,15 @@ if deriving head; then
   fi
 fi
 if deriving since; then
-  if [[ ! -v values[reviewed] || ! -v values[head] ]]; then
+  if [[ $template == guard-review ]]; then
+    # With no guard review before it, only the head: there is no since to read from git.
+    [[ -z $review_head ]] || values[reviewed]=$review_head
+    [[ -v values[head] ]] || underivable since "derived from head"
+  elif [[ ! -v values[reviewed] || ! -v values[head] ]]; then
     underivable since "derived from reviewed and head"
   fi
 fi
-for key in instruction_files dropped_tests dependencies proofs; do
+for key in instruction_files dropped_tests dependencies proofs outside_scope; do
   if deriving "$key" && [[ ! -v values[head] ]]; then
     underivable "$key" "derived from head"
   fi
@@ -896,16 +913,17 @@ if ((${#missing[@]})); then
   die "$message"
 fi
 
-# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies and
-# proofs: the base fetched, and the heads they read fetched too when the worktree lacks them.
+# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies, proofs
+# and outside_scope: the base fetched, and the heads they read fetched too when the worktree lacks
+# them.
 git_keys=()
-for key in since instruction_files dropped_tests dependencies proofs; do
+for key in since instruction_files dropped_tests dependencies proofs outside_scope; do
   ! deriving "$key" || git_keys+=("$key")
 done
 if ((${#git_keys[@]})); then
   wt=$chosen_wt base=${values[base]} head=${values[head]} heads=(head)
   deriving_git=$(and_list "$(printf '%s\n' "${git_keys[@]}" | jq -Rnc '[inputs]')")
-  if deriving since; then
+  if deriving since && [[ -v values[reviewed] ]]; then
     reviewed=${values[reviewed]} heads=(reviewed head)
   fi
   # Resolved here, in the top-level shell, so the git below, in command substitutions too, runs
@@ -928,26 +946,29 @@ if ((${#git_keys[@]})); then
   done
 fi
 
-# The derived instruction_files: each instruction or session-settings file the head changes
-# against the base, as the reviewer's diff origin/<base>...<head> has it, and what it is to them.
-if deriving instruction_files; then
+# What the head changes against the base, as the reviewer's diff origin/<base>...<head> has it, for
+# the derived instruction_files and outside_scope: git's listing, in a file.
+if deriving instruction_files || deriving outside_scope; then
   range=refs/remotes/origin/$base...$head shown="origin/$base...$head"
   diff=(wt_git "$wt" -c core.quotePath=false diff --name-status -M --no-relative --no-ext-diff --no-textconv)
   if ! why_not=$("${diff[@]}" "$range" 2>&1 >/dev/null); then
-    die "cannot list the instruction files $shown changes in $(tilde "$wt")${why_not:+ ($(head -n 1 <<<"$why_not"))}"
+    die "cannot list the files $shown changes in $(tilde "$wt")${why_not:+ ($(head -n 1 <<<"$why_not"))}"
   fi
   # NUL-separated, so no path's bytes are read as a separator: a status, then its path, or a
   # rename's or copy's old path and new one. Read from a file, not a process substitution, whose
   # status a wait on it may miss once bash has reaped it under load ("pid ... is not a child of
   # this shell").
-  fields=()
   listing=$(team_mktemp)
   if ! "${diff[@]}" -z "$range" >"$listing"; then
     team_tmp_rm "$listing"
-    die "cannot list the instruction files $shown changes in $(tilde "$wt"): git diff failed"
+    die "cannot list the files $shown changes in $(tilde "$wt"): git diff failed"
   fi
+fi
+
+# The derived instruction_files: each instruction or session-settings file of that listing, and what
+# it is to the reviewer.
+if deriving instruction_files; then
   mapfile -d '' -t fields <"$listing"
-  team_tmp_rm "$listing"
   instruction='(^|/)(claude\.md|claude\.local\.md|agents\.md)$|(^|/)\.claude/'
   unsafe='[[:cntrl:]`]'
   # A path as a code span: as written, or as a JSON string when a backtick or a control character
@@ -989,6 +1010,44 @@ if deriving instruction_files; then
   fi
 fi
 
+# The derived outside_scope: each path of that listing outside the approved scope, by the merge
+# gate's own rule, and what the reviewer answers for it. A rename changes both its paths, a copy the
+# new one alone. The paths go to the brief's record too, as a list.
+outside_paths=''
+if deriving outside_scope; then
+  derived=$(jq -Rs 'split("\u0000")[:-1] as $f
+      | {at: 0, changed: []}
+      | until(.at >= ($f | length);
+          $f[.at] as $status | $f[.at + 1] as $path | $f[.at + 2] as $new
+          | if $status | test("^[RC]") then
+              .at += 3 | .changed += [{path: $new}, (select($status | startswith("R")) | {path: $path, renamed: $new})]
+            else .at += 2 | .changed += [{path: $path}] end)
+      | .changed' <"$listing" |
+    ledger_jq '
+      def span: if test("[[:cntrl:]`]") then tojson | gsub("`"; "\\u0060") else . end | "`\(.)`";
+      ($events[0] | plan_approval.scope) as $scope
+      | [outside_scope($scope)] as $out
+      | {paths: [$out[].path], text: ([
+          if $scope == null then "The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report."
+          elif $out == [] then "`\($shown)` changes no path outside the approved scope: leave `confirmed` out of the report."
+          else
+            "`\($shown)` changes these paths outside the approved scope (\($scope | map(span) | join(", "))), a path with a backtick or a control character written as a JSON string:",
+            "",
+            ($out[] | "- \(.path | span)\(if .renamed then ", renamed to \(.renamed | span)" else "" end)"),
+            "",
+            "Answer for each: does the approved change need it, and do the plan\u0027s goal and decisions stay as they are?",
+            "",
+            "- Both yes: name it in the `verdict` report\u0027s `confirmed`, as `path` and `reason`, the reason one line saying why the change needs it. It then merges with no ask to Daniel, who reads each path and reason after the merge.",
+            "- The approved change does not need it: a finding, which asks the builder to take it out.",
+            "- Not clear: leave it out of `confirmed` and say why in `review.md`; the merge waits on the builder or on Daniel.",
+            "",
+            "Only this review\u0027s own `confirmed` counts once it stands: name again each path an earlier review confirmed and you still do."
+          end] | join("\n"))}
+      ' --arg shown "$shown" --slurpfile events <(printf '%s' "$events"))
+  values[outside_scope]=$(jq -r .text <<<"$derived")
+  outside_paths=$(jq -c .paths <<<"$derived")
+fi
+
 # The derived dropped_tests: each test the head removes, skips or focuses against the base, as the
 # reviewer's diff origin/<base>...<head> has it, read by bin/lib/review_facts.py from git alone.
 if deriving dropped_tests; then
@@ -1012,7 +1071,7 @@ if deriving dropped_tests; then
         elif .kind == "skip" or .kind == "focus" then "\(markers(.more; .kind)), the first \(.first | span)"
         else "cannot be read at `\(.at)`: read its diff by hand" end);
     if length == 0 then
-      "`\($shown)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added."
+      "`\($shown)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python), `func Test` (Go) or `#[test]` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand."
     else
       (.[30:] | map(.file) | unique) as $rest
       | "`\($shown)` drops these tests:\n\n" + (.[:30] | map(item) | join("\n"))
@@ -1092,30 +1151,33 @@ fi
 # fetched above.
 if deriving since; then
   short() { wt_git "$wt" rev-parse --short=8 "$1"; }
-  lines=()
+  lines=() kind=review
+  [[ $template != guard-review ]] || kind="guard review"
   if [[ $review != null ]]; then
     of=$(jq -r .head <<<"$review")
     sent=$(jq -c '.sent_back // []' <<<"$review")
     case $(jq -r .verdict <<<"$review") in
       pass)
         if [[ $sent == '[]' && -n $ci_round ]]; then
-          lines+=("The last review, of \`${of:0:8}\`, passed; then the checks $(and_list "$(jq -c .names <<<"$ci_round")") failed on it, which this round fixed.")
+          lines+=("The last $kind, of \`${of:0:8}\`, passed; then the checks $(and_list "$(jq -c .names <<<"$ci_round")") failed on it, which this round fixed.")
         elif [[ $sent == '[]' ]]; then
-          lines+=("The last review, of \`${of:0:8}\`, passed.")
+          lines+=("The last $kind, of \`${of:0:8}\`, passed.")
         else
-          lines+=("The last review, of \`${of:0:8}\`, passed, and sent back $(and_list "$sent").")
+          lines+=("The last $kind, of \`${of:0:8}\`, passed, and sent back $(and_list "$sent").")
         fi
         ;;
       *)
         if [[ $sent == '[]' ]]; then
-          lines+=("The last review, of \`${of:0:8}\`, had findings, none sent back.")
+          lines+=("The last $kind, of \`${of:0:8}\`, had findings, none sent back.")
         else
-          lines+=("The last review, of \`${of:0:8}\`, had findings, and sent back $(and_list "$sent").")
+          lines+=("The last $kind, of \`${of:0:8}\`, had findings, and sent back $(and_list "$sent").")
         fi
         ;;
     esac
   fi
-  if ! wt_git "$wt" merge-base --is-ancestor "$reviewed" "$head"; then
+  if [[ ! -v values[reviewed] ]]; then
+    lines+=("No guard review of this PR has been logged before: judge the whole change.")
+  elif ! wt_git "$wt" merge-base --is-ancestor "$reviewed" "$head"; then
     lines+=("" "The branch was rewritten: \`$(short "$reviewed")\` is not an ancestor of \`$(short "$head")\`, so compare with \`git range-diff $reviewed...$head\`.")
   else
     mapfile -t own < <(wt_git "$wt" rev-list --reverse --topo-order "$reviewed..$head" "^refs/remotes/origin/$base")
@@ -1154,7 +1216,7 @@ if deriving since; then
     after=$(date -u -d "$(jq -r .ts <<<"$review")" +%s)
     mapfile -t changed < <(find "$notes" -type f -newermt "@$after" -printf '%P\n' | sort)
     if ((${#changed[@]})); then
-      lines+=("" "Build notes changed since the last review: $(printf "\`${values[task_dir]}/build-notes/%s\`\n" "${changed[@]}" |
+      lines+=("" "Build notes changed since the last $kind: $(printf "\`${values[task_dir]}/build-notes/%s\`\n" "${changed[@]}" |
         paste -sd ',' | sed 's/,/, /g').")
     fi
   fi
@@ -1191,15 +1253,26 @@ if grep -qxF -- "$preferences_line" <<<"$text"; then
   text=${text//$'\n'"$preferences_line"/"$replacement"}
 fi
 
-args=(--arg preferences "$preferences") record_args=()
+# The key and value pairs given, as one JSON object. They go by the input: a list of changed paths
+# can pass what one argument holds.
+pairs_json() {
+  printf '%s\0' "$@" |
+    jq -Rs 'split("\u0000")[:-1] as $f | reduce range(0; $f | length; 2) as $i ({}; .[$f[$i]] = $f[$i + 1])'
+}
+pairs=(preferences "$preferences") record_pairs=()
 for key in "${used[@]}"; do
-  args+=(--arg "$key" "${values[$key]}")
-  [[ " ${fact_keys[*]} " == *" $key "* ]] || record_args+=(--arg "$key" "${values[$key]}")
+  pairs+=("$key" "${values[$key]}")
+  [[ " ${fact_keys[*]} " == *" $key "* ]] || record_pairs+=("$key" "${values[$key]}")
 done
-brief=$(render_template "$text" "$(jq -n '$ARGS.named' "${args[@]}")")
-# The brief's record: its template, project and every value but the task's facts, as filled.
-record_json=$(jq -n --arg template "$template" --arg project "$project" \
-  --argjson values "$(jq -n '$ARGS.named' "${record_args[@]}")" '{template: $template, project: $project, values: $values}')
+brief=$(render_template "$text" "$(pairs_json "${pairs[@]}")")
+# The brief's record: its template, project and every value but the task's facts, as filled, and the
+# paths outside_scope lists.
+record_json=$({
+  if ((${#record_pairs[@]})); then pairs_json "${record_pairs[@]}"; else echo '{}'; fi
+  printf '%s\n' "$outside_paths"
+} | jq -n --arg template "$template" --arg project "$project" \
+  '[inputs] as [$values, $outside] | {template: $template, project: $project, values: $values}
+    + (if $outside == null then {} else {outside_scope: $outside} end)')
 
 mkdir -p "$TEAM_HOME/tasks/$task"
 tmp=$TEAM_HOME/tasks/$task/.${file##*/}.$$ tmp_record=$TEAM_HOME/tasks/$task/.${record##*/}.$$

@@ -1,19 +1,18 @@
 use std::collections::HashMap;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::ser::Formatter;
 use serde_json::{Map, Value};
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, LedgerReason, PlatformReason, Reason};
+use team_model::event::{NewEvent, compact};
 use team_model::lifecycle::{LifecycleReport, LifecycleState, TABLE};
 use team_model::plan::Plan;
 use team_model::rename::{version_1_names, wire_upcast};
-use team_model::upcast::{CURRENT_VERSION, upcast};
+use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
 
@@ -94,35 +93,6 @@ pub fn lifecycle_from(setting: Option<&str>) -> Option<&str> {
 pub fn lifecycle_from_environment() -> Option<String> {
     let setting = std::env::var(LIFECYCLE_FROM_SETTING).ok();
     lifecycle_from(setting.as_deref()).map(str::to_owned)
-}
-
-struct JqFormatter;
-
-impl Formatter for JqFormatter {
-    fn write_string_fragment<W>(&mut self, writer: &mut W, fragment: &str) -> io::Result<()>
-    where
-        W: ?Sized + io::Write,
-    {
-        let mut parts = fragment.split('\u{7f}');
-        if let Some(first) = parts.next() {
-            writer.write_all(first.as_bytes())?;
-        }
-        for part in parts {
-            writer.write_all(b"\\u007f")?;
-            writer.write_all(part.as_bytes())?;
-        }
-        Ok(())
-    }
-}
-
-#[must_use]
-pub fn compact(value: &Value) -> String {
-    let mut bytes = Vec::new();
-    let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, JqFormatter);
-    match value.serialize(&mut serializer) {
-        Ok(()) => String::from_utf8(bytes).unwrap_or_else(|_| value.to_string()),
-        Err(_) => value.to_string(),
-    }
 }
 
 pub fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
@@ -222,7 +192,7 @@ fn lock_unless_gone(
     }
 }
 
-fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
+fn text_of<'line>(object: &'line Value, key: &str) -> &'line str {
     object.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
@@ -255,25 +225,24 @@ impl Locked {
     pub(crate) fn write(
         &self,
         platform: &dyn Platform,
-        events: Vec<Map<String, Value>>,
+        events: &[NewEvent],
         warnings: Vec<Vec<String>>,
         writer: &str,
         mut prev: String,
     ) -> Result<Vec<Appended>, Error> {
         let mut appended = Vec::with_capacity(events.len());
         let mut lines = Vec::with_capacity(events.len());
-        for (object, warnings) in events.into_iter().zip(warnings) {
-            let task = text_of(&object, "task").to_owned();
-            let kind = text_of(&object, "event").to_owned();
-            let spec = CONTRACT.kind(&kind);
-            let line = chained_line(object, writer, prev);
+        for (event, warnings) in events.iter().zip(warnings) {
+            let kind = event.kind().kind();
+            let spec = CONTRACT.kind(kind);
+            let line = event.line(writer, &prev)?;
             prev = chain::sha256_hex(line.as_bytes());
             lines.push(line);
             appended.push(Appended {
                 push: spec.is_some_and(|spec| spec.push),
                 inbox: spec.is_some_and(|spec| spec.inbox),
-                task,
-                kind,
+                task: event.task().to_string(),
+                kind: kind.to_owned(),
                 warnings,
             });
         }
@@ -285,40 +254,40 @@ impl Locked {
     }
 }
 
-pub(crate) fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
-    let event = written(Value::Object(one_object(input)?), writer)?;
-    let Value::Object(object) = event else {
-        return Err(Error::from(LedgerReason::NotAJsonObject(input.to_owned())));
-    };
-    Ok(object)
+pub fn read(input: &str, writer: &str) -> Result<NewEvent, Error> {
+    read_value(Value::Object(one_object(input)?), writer)
 }
 
-pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
+pub fn read_value(event: Value, writer: &str) -> Result<NewEvent, Error> {
     let old = version_1_names(&event);
     if !old.is_empty() {
         return Err(Error::from(LedgerReason::EventRefused(old)));
     }
     let event = wire_upcast(&event);
-    let problems = CONTRACT.append_problems(&event, writer);
-    if !problems.is_empty() {
-        return Err(Error::from(LedgerReason::EventRefused(problems)));
-    }
-    reads_back(&event, writer)?;
-    Ok(event)
+    let Value::Object(given) = &event else {
+        return Err(Error::from(LedgerReason::NotAJsonObject(compact(&event))));
+    };
+    held(&event, writer)?;
+    NewEvent::read(given, writer).map_err(|error| {
+        Error::from(LedgerReason::EventRefused(vec![format!(
+            "teamd could not read it back: {}",
+            reader_problem(&error)
+        )]))
+    })
 }
 
-fn reads_back(event: &Value, writer: &str) -> Result<(), Error> {
-    let mut stored = event.clone();
-    if let Value::Object(fields) = &mut stored {
-        stamp(fields, writer);
-    }
-    let Err(error) = upcast(1, &stored) else {
+pub fn contracted(event: &NewEvent, writer: &str) -> Result<Value, Error> {
+    let object = Value::Object(event.object()?);
+    held(&object, writer)?;
+    Ok(object)
+}
+
+fn held(event: &Value, writer: &str) -> Result<(), Error> {
+    let problems = CONTRACT.append_problems(event, writer);
+    if problems.is_empty() {
         return Ok(());
-    };
-    Err(Error::from(LedgerReason::EventRefused(vec![format!(
-        "teamd could not read it back: {}",
-        reader_problem(&error)
-    )])))
+    }
+    Err(Error::from(LedgerReason::EventRefused(problems)))
 }
 
 pub(crate) fn reader_problem(error: &Error) -> String {
@@ -332,11 +301,11 @@ pub(crate) fn reader_problem(error: &Error) -> String {
 pub(crate) fn lifecycle_warnings(
     lifecycles: &HashMap<String, LifecycleState>,
     writer: &str,
-    events: &[Map<String, Value>],
+    events: &[Value],
     lifecycle_from: Option<&str>,
 ) -> Result<Vec<Vec<String>>, Error> {
     let held_to_lifecycle = TABLE.refusing_writers.contains(&writer)
-        || events.iter().any(|event| event.contains_key("report_id"));
+        || events.iter().any(|event| event.get("report_id").is_some());
     if !held_to_lifecycle {
         return Ok(vec![Vec::new(); events.len()]);
     }
@@ -344,15 +313,15 @@ pub(crate) fn lifecycle_warnings(
     let mut states: HashMap<&str, LifecycleState> = HashMap::new();
     events
         .iter()
-        .map(|object| {
-            let task = text_of(object, "task");
+        .map(|event| {
+            let task = text_of(event, "task");
             let state = states
                 .entry(task)
                 .or_insert_with(|| lifecycles.get(task).cloned().unwrap_or_default());
-            let event = moves.canonical_event(&Value::Object(object.clone()));
-            let problems = TABLE.problems(state, &event);
-            TABLE.step(state, &event);
-            refused_or_warned(writer, text_of(object, "ts"), problems, lifecycle_from)
+            let canonical = moves.canonical_event(event);
+            let problems = TABLE.problems(state, &canonical);
+            TABLE.step(state, &canonical);
+            refused_or_warned(writer, text_of(event, "ts"), problems, lifecycle_from)
         })
         .collect()
 }
@@ -379,17 +348,6 @@ fn refused_or_warned(
                 .collect())
         }
     }
-}
-
-fn stamp(object: &mut Map<String, Value>, writer: &str) {
-    object.insert("writer".to_owned(), Value::from(writer));
-    object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
-}
-
-fn chained_line(mut object: Map<String, Value>, writer: &str, prev: String) -> String {
-    stamp(&mut object, writer);
-    object.insert("prev".to_owned(), Value::from(prev));
-    compact(&Value::Object(object))
 }
 
 fn torn_at(ledger: &[u8]) -> Option<usize> {
@@ -480,18 +438,12 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
         if line.trim().is_empty() {
             continue;
         }
-        let value = match serde_json::from_str::<Value>(line) {
-            Ok(Value::Object(object)) => Value::Object(object),
-            Ok(
-                Value::Null
-                | Value::Bool(_)
-                | Value::Number(_)
-                | Value::String(_)
-                | Value::Array(_),
-            )
-            | Err(_) => return Err(Error::from(LedgerReason::NotAJsonObject(line.to_owned()))),
-        };
-        checked.push(compact(&written(value, writer)?));
+        let value = serde_json::from_str::<Value>(line)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| Error::from(LedgerReason::NotAJsonObject(line.to_owned())))?;
+        let event = read_value(value, writer)?;
+        checked.push(compact(&Value::Object(event.object()?)));
     }
     Ok(checked)
 }

@@ -49,9 +49,10 @@ launched T7-reviewer c0000001"
   assert_equal "$(record review | jq -cS .)" \
     "$(jq -cnS --arg url "$url" --arg h "$sha" '{template: "reviewer", values: {checks: "1. team-next launches the reviewer.", head: $h, pr: $url,
       instruction_files: "`origin/main...\($h)` changes no instruction or session-settings file: no `CLAUDE.md`, `AGENTS.md` or `CLAUDE.local.md` at any depth, and no path under a `.claude/` directory.",
-      dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added.",
+      dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python), `func Test` (Go) or `#[test]` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand.",
       dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.",
-      proofs: "`origin/main...\($h)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof."}}')"
+      proofs: "`origin/main...\($h)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.",
+      outside_scope: "The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report."}}')"
   grep -qF "review \`origin/main...$sha\`" "$TEAM_HOME/tasks/T7/brief-review.md"
   grep -qxF "1. team-next launches the reviewer." "$TEAM_HOME/tasks/T7/brief-review.md"
   assert_equal "$(bg_calls | jq -r 'last')" "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
@@ -68,6 +69,32 @@ launched T7-reviewer c0000001"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(jq -c 'select(.event == "review") | {verdict, head, checks}' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg h "$sha" --argjson checks "$checks" '{verdict: "pass", head: $h, checks: $checks}')"
+}
+
+@test "a pass that confirms every path of a brief's list of 3000 is logged with each of them, and the PR's next head gets its rereview" {
+  local record=$TEAM_HOME/tasks/T7/brief-review.json fix
+  on_github 9 "$sha"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  jq -c '.outside_scope = [range(3000) | "src/generated/module-\(.)/index.ts"]' "$record" >"$record.new"
+  mv "$record.new" "$record"
+  pr_on_github "$sha"
+  report reviewer "$(jq -c --arg url "$url" '{kind: "verdict", fields: {verdict: "pass", target: $url, guarded: [],
+    findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0},
+    confirmed: (.outside_scope | map({path: ., reason: "the renamed export is read here"}))}}' "$record")"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  jq -c 'select(.event == "review") | .confirmed[]' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/confirmed"
+  jq -c '.outside_scope[] | {path: ., reason: "the renamed export is read here"}' "$record" >"$BATS_TEST_TMPDIR/listed"
+  assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/confirmed")" 3000
+  cmp "$BATS_TEST_TMPDIR/confirmed" "$BATS_TEST_TMPDIR/listed"
+
+  fix=$(commit two.txt "fix: the failed check")
+  on_github 9 "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged pr url=$url head=$fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-2.md
+launched T7-reviewer c0000002"
 }
 
 @test "a reviewer hand-off leaves out the builder's toolkit this checkout no longer has, says so once and carries the other" {

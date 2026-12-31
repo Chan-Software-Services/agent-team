@@ -35,6 +35,12 @@ The coordinator's short statement of a task when it opens it, `plan.md` today.
 **Plan**:
 A build task's spec and tickets, in versions; an approval names a version.
 
+**Scope**:
+The files and directories an approved plan says its change touches.
+
+**Confirmed path**:
+A changed file outside the scope that the review which stands for the head says the approved change needs, with its reason.
+
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
@@ -125,6 +131,10 @@ The task queue, the proposals approved and not yet opened.
 The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
 It ends in one list of what waits on Daniel.
 
+**Queue audit**:
+The weekly task that reads every item of the queue in full and gives each a verdict with its evidence.
+It changes nothing: the coordinator applies its fixes, and Daniel answers its choices.
+
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
 
@@ -139,6 +149,9 @@ What a word carries so the core can verify it: its target, its validity rule and
 **Merge gates**:
 What a PR must pass to merge, on every project and path, read by one derivation that every reader shares.
 _Avoid_: standing merge word, carried word
+
+**Guard review**:
+The second review of a guarded change, by a fresh session that asks only what the change lets through that was refused before.
 
 **Merge stop**:
 Daniel's withdrawal of merges for a task, a project or all, until they give them back.
@@ -299,6 +312,12 @@ A task held on Daniel's answer at a PR's 3rd, 6th or later third review with fin
 
 **ADR**:
 One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
+
+**Guide**:
+The document that explains the whole team, made in editions.
+
+**Edition**:
+One dated version of the guide, true of one commit and never changed once merged.
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.

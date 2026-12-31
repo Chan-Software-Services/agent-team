@@ -5,17 +5,20 @@
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
 #   lock        held by flock(1) from the entry's making to its maker's end
 #   entry.json  {id, kind, seed_kind, exclusive, task, role, label, pid, since, asked,
-#               state, estimate_bytes, admitted}: state is queued (waiting for the
-#               heavy-run lock), waiting (for memory) or admitted; since (made), asked
-#               (first waited for memory) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
-#               seed_kind, task, role, asked, estimate_bytes and admitted may be null
+#               state, estimate_bytes, cores, admitted}: state is queued (waiting for the
+#               heavy-run lock), waiting (for memory and cores) or admitted; since (made),
+#               asked (first waited for them) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
+#               estimate_bytes and cores are the memory and the cores the pass admitted it
+#               with, or, for a run that went on without admission, its kind's estimate and
+#               null; seed_kind, task, role, asked, estimate_bytes, cores and admitted may be
+#               null
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said.
 #
 # The table is read and changed only under capacity.lock, which each of these is called with:
 #   runs_make <kind> <exclusive> <task> <role> <label> <pid> [waiting]
-#       Make a queued entry, or with waiting one already waiting for memory, asked when
+#       Make a queued entry, or with waiting one already waiting for room, asked when
 #       made, setting RUNS_ID to its id and RUNS_FD to the descriptor that holds its
 #       lock, so never call it in a subshell. <exclusive> is true or false, and an
 #       empty <task> or <role> is null.
@@ -55,6 +58,9 @@ RUNS_DIR=$HOME/.local/state/agent-team/capacity/runs
 # shellcheck disable=SC2034 # read here and by team-heavy and team-capacity
 RELIEF_SECONDS=10
 RUNS_ID='' RUNS_FD=''
+# What runs_list's program is run by: nothing, or team-capacity's while it holds capacity.lock
+# under a bound (in_bound).
+runs_bound=()
 
 runs_now() {
   date -u +%FT%TZ
@@ -72,7 +78,7 @@ runs_make() {
        {id: $id, kind: $kind, seed_kind: null, exclusive: $exclusive, task: ($task | named),
         role: ($role | named), label: $label, pid: $pid, since: $since,
         asked: (if $state == "waiting" then $since else null end),
-        state: $state, estimate_bytes: null, admitted: null}' >"$dir/entry.json"; then
+        state: $state, estimate_bytes: null, cores: null, admitted: null}' >"$dir/entry.json"; then
     # shellcheck disable=SC2034 # the sourcing script reads it
     RUNS_ID=$id
     return 0
@@ -124,7 +130,7 @@ relief_within() {
 }
 
 runs_list() {
-  local dir id entry use peak entries=''
+  local dir id use peak entry found=()
   for dir in "$RUNS_DIR"/*/; do
     dir=${dir%/}
     [[ -d $dir ]] || continue
@@ -140,11 +146,17 @@ runs_list() {
       read -r use peak <"$dir/use" || true
       [[ $use =~ ^[0-9]+$ && $peak =~ ^[0-9]+$ ]] || use=0 peak=0
     fi
-    entry=$(jq -ce --arg id "$id" --argjson use "$use" --argjson peak "$peak" \
-      'select(type == "object" and .id == $id and (.state | IN("queued", "waiting", "admitted"))
-              and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
-       | . + {use: $use, peak: $peak}' "$dir/entry.json" 2>/dev/null) || continue
-    entries+=$entry$'\n'
+    { [[ -f $dir/entry.json ]] && entry=$(<"$dir/entry.json"); } 2>/dev/null || continue
+    found+=("$id" "$use" "$peak" "$entry")
   done
-  jq -cs 'sort_by(.since, .id)' <<<"$entries"
+  # One program for the whole table, four arguments to an entry: a program for each would cost a
+  # start each under capacity.lock.
+  # shellcheck disable=SC2016 # jq's variables
+  ${runs_bound[@]+"${runs_bound[@]}"} jq -cn '$ARGS.positional as $f
+    | [range(0; $f | length; 4) as $i
+       | ($f[$i + 3] | fromjson? // empty)
+       | select(type == "object" and .id == $f[$i] and (.state | IN("queued", "waiting", "admitted"))
+                and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
+       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber)}]
+    | sort_by(.since, .id)' --args ${found[@]+"${found[@]}"}
 }

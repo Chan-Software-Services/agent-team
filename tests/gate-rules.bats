@@ -31,7 +31,7 @@ gate_rules_drift() {
   # its name alone ('^Name$'), with the reason; none does today.
   local -a workers=() left_out=(
     # A worker's branch and history: the base branch, the lease, a reset, a clean, a skipped hook.
-    '^Bash\(git (-C \* )?push '
+    '^Bash\((\*/)?git (-\* )?push '
     '^Bash\(git (reset |clean|branch -D)'
     '--no-verify|^Bash\(git commit .*-n'
     # Git's hooks path and config.
@@ -56,8 +56,9 @@ gate_rules_drift() {
     '^(Read|Edit)\(//\*\*/\.env(\.(\*\.)?local)?\)$'
     # The prototype browser of a builder.
     '9222|CHROME_DEVTOOLS|agent-team[-/]proto|host\.sock'
-    # The walk view of a headless host: its port, unit and runtime directory.
-    ':7979|agent-team-walk-view'
+    # The walk view of a headless host and an opened prototype: their port, units and runtime
+    # directories.
+    ':7979|agent-team-(walk-view|look)'
   )
   while IFS= read -r rule; do of_gate[$rule]=1; done < <(jq -r '.permissions.deny[]' "$gate")
   while IFS= read -r rule; do

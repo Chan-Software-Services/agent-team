@@ -11,22 +11,28 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use home::{
-    CONVERSATION, Engine, Home, RAN, SESSION_ID, UID, door_job_within, opened_and_builder_launched,
+    CONVERSATION, Engine, Home, RAN, SESSION_ID, UID, door_job, door_job_within,
+    opened_and_builder_launched,
 };
 use serde_json::{Value, json};
 use team_api::client::ClientError;
-use team_api::wire::{DoorJobResult, PostAnswer};
+use team_api::wire::{ConversationKind, ConversationOpenRequest, DoorJobResult, PostAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
 use team_harness::fake::FakeHarness;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
 use team_model::lease::{RECORD, State};
+use team_model::lifecycle::TABLE;
 use team_model::report::Report;
 use team_platform::Platform;
 use team_platform::fake::Operation;
-use team_platform::socket::Peer;
+use team_platform::socket::{Hangup, Peer};
+use teamd::api::{Job, Snapshot};
 use teamd::background::Background;
+use teamd::words::Rechecks;
+use teamd::{posts, staged};
+use tokio::sync::{mpsc, watch};
 
 const CAP: Duration = Duration::from_millis(600);
 const ONE_SECOND: Duration = Duration::from_secs(1);
@@ -221,6 +227,129 @@ fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_
     served.refresh();
 
     assert_eq!(home.lines(), Vec::<Value>::new());
+}
+
+#[test]
+fn an_opening_whose_caller_goes_once_its_claim_is_written_queues_no_door_job_and_is_settled_failed()
+{
+    let home = Home::new();
+    home.released();
+    let platform = Arc::clone(home.platform());
+    let mut parts = home.parts(&[]);
+    parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
+    parts.wait_cap = Some(CAP);
+    staged::prepare(&home.records().join("staged")).expect("the staging directory");
+    let mut writer = Writer::open(
+        platform.as_ref(),
+        &home.records(),
+        TABLE.lifecycle_from.map(str::to_owned),
+    )
+    .expect("the writer");
+    let (_published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
+    let (jobs, mut queued) = mpsc::channel(4);
+    let shared = Arc::new(parts.detached(jobs, snapshot, Rechecks::channel().0));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+
+    let refused = runtime.block_on(async {
+        let (watched, caller) = tokio::net::UnixStream::pair().expect("a pair");
+        let hangup = Arc::new(Hangup::of(&watched).expect("a watched caller"));
+        let request = ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the gone caller's".to_owned(),
+            from: None,
+        };
+        let opening = tokio::spawn(posts::open(shared, request, Some(hangup)));
+        let Some(Job::Append(claim, _, reply)) = queued.recv().await else {
+            panic!("the claim was not queued first");
+        };
+        let claimed = writer.append(platform.as_ref(), &claim);
+        drop(caller);
+        assert!(reply.send(claimed).is_ok());
+        let Some(Job::AppendAll(settle, reply)) = queued.recv().await else {
+            panic!("the claim was not settled");
+        };
+        let settled = writer.append_all_unless_gone(platform.as_ref(), &settle, &|| false);
+        assert!(reply.send(settled).is_ok());
+        opening.await.expect("the opening's task")
+    });
+
+    let refused = refused.expect_err("an opening whose caller has gone");
+    assert!(
+        refused.to_string().contains(
+            "the caller hung up before the opening of a thread under #assistant was sent to the door, so it was not made"
+        ),
+        "{refused}"
+    );
+    let ledger = home.text();
+    let lines: Vec<(Value, Value)> = home
+        .lines()
+        .into_iter()
+        .map(|line| (line["event"].clone(), line["outcome"].clone()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (json!("effect-claimed"), Value::Null),
+            (json!("effect-settled"), json!("failed")),
+        ],
+        "{ledger}"
+    );
+}
+
+#[test]
+fn an_opening_whose_caller_goes_while_its_claim_waits_for_the_lock_is_never_made() {
+    let (home, served) = door_served();
+    let (door, mut jobs) = served.door();
+    let lock = hold_the_ledger_lock(&served);
+    let asked = ledger_lock_asks(&served);
+    let body = json!({"kind": "assistant", "name": "the gone caller's"}).to_string();
+    let request = format!(
+        "POST /v1/conversations/open HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut caller = UnixStream::connect(served.client().socket()).expect("the socket");
+    caller.write_all(request.as_bytes()).expect("the request");
+    let started = Instant::now();
+    while ledger_lock_asks(&served) == asked {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the claim never asked for the lock: {}",
+            served.log.text()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    drop(caller);
+    drop(lock);
+
+    let client = served.client();
+    let next = thread::spawn(move || {
+        client.conversation_open(&ConversationOpenRequest {
+            kind: ConversationKind::Assistant,
+            task: None,
+            name: "the next one".to_owned(),
+            from: None,
+        })
+    });
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(
+        job.work.fields().expect("its fields")["name"],
+        json!("the next one")
+    );
+    let opened = json!({"conversation": {"door": "discord", "id": "700"}});
+    door.door_result(
+        &job.id,
+        &DoorJobResult(opened.as_object().expect("an object").clone()),
+    )
+    .expect("the result is taken");
+    next.join().expect("the caller ends").expect("opened");
+    let lines = effect_lines(&home);
+    assert_eq!(lines.len(), 2, "{lines:?}");
 }
 
 fn door_served() -> (Home, Engine) {

@@ -1324,6 +1324,46 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_contains "$output" "  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
 }
 
+# test-shards and future-clock wait for shard-plan: GitHub shows each job a failed plan skips as one
+# skipped check named by its id, and each a cancelled run stops as a cancelled one.
+@test "a roll-up beside a failed shard-plan of the same run is left out, after shard-plan's line, and no job it skipped is named" {
+  checks 0 "$(check test FAILURE 7001 71)" "$(check shard-plan FAILURE 7001 72)" "$(check test-shards SKIPPED 7001 73)" \
+    "$(check future-clock SKIPPED 7001 74)"
+  job 0 72 "GitHub Actions 3" "Set up job=success" "Run tests/run bats --plan 8=failure"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: shard-plan failed: https://github.com/owner/proj/actions/runs/7001/job/72
+  roll-up: test, of shard-plan, left out"
+  checks 0 "$(check test FAILURE 7001 71)" "$(check shard-plan CANCELLED 7001 72)" "$(check test-shards CANCELLED 7001 73)" \
+    "$(check future-clock CANCELLED 7001 74)"
+  local id
+  for id in 72 73 74; do job 0 "$id" ""; done
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  infrastructure: shard-plan never started: "
+  assert_contains "$output" "  roll-up: test, of shard-plan, test-shards, future-clock, left out"
+}
+
+# rollup_needs in the script is written out by hand, so this reads test's needs from ci.yml: a job
+# added there and neither listed nor named as a shard of test fails here.
+@test "test is left out as the roll-up of every job ci.yml says it needs, each failed beside it" {
+  local needs name id=72 beside=()
+  needs=$(sed -n '/^  test:$/,/^  [a-z_-]*:$/s/^    needs: //p' "$REPO_ROOT/.github/workflows/ci.yml" |
+    tr -d '[] ' | tr ',' '\n')
+  [[ -n $needs ]] || { echo "ci.yml's test job has no one-line needs" >&2; return 1; }
+  for name in $needs; do
+    beside+=("$(check "$name" FAILURE 7001 "$id")")
+    job 0 "$id" "GitHub Actions 3" "Set up job=success" "Run the tests=failure"
+    id=$((id + 1))
+  done
+  checks 0 "$(check test FAILURE 7001 71)" "${beside[@]}"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  roll-up: test, of ${needs//$'\n'/, }, left out"
+}
+
 @test "a job with no runner and no step that ran is infrastructure, failed or cancelled, with its rerun" {
   checks 0 "$(check "smoke-shards (1)" CANCELLED 7001 81)" "$(check "smoke-shards (2)" FAILURE 7001 82)"
   job 0 81 null

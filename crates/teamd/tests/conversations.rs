@@ -2,11 +2,13 @@
 
 mod home;
 
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use team_api::client::{Client, ClientError, Events, Next, OPENINGS_WAIT};
+use team_api::client::{Client, ClientError, Events, Next};
 use team_api::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
     ConversationOpenAnswer, ConversationOpenRequest, DoorJob, DoorJobKind, PostAnswer, PostRequest,
@@ -14,6 +16,7 @@ use team_api::wire::{
 };
 use team_model::error::Class;
 use teamd::background::Background;
+use teamd::posts::OPENINGS_WAIT;
 
 use home::{END_WAIT, Home, OPENED, Service, answer, door_job, posted, seen};
 
@@ -54,6 +57,18 @@ fn open(
     request: ConversationOpenRequest,
 ) -> thread::JoinHandle<Result<ConversationOpenAnswer, ClientError>> {
     thread::spawn(move || client.conversation_open(&request))
+}
+
+fn gone_caller(client: Client, request: &ConversationOpenRequest) {
+    let body = serde_json::to_string(request).expect("the opening");
+    let request = format!(
+        "POST /v1/conversations/open HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut caller = UnixStream::connect(client.socket()).expect("the socket");
+    caller.write_all(request.as_bytes()).expect("the request");
+    thread::sleep(QUIET);
+    drop(caller);
 }
 
 fn archive(
@@ -332,6 +347,41 @@ fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_and_ne
     assert_eq!((answer.conversation.as_str(), answer.opened), ("700", true));
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 2);
+    engine.stop();
+}
+
+#[test]
+fn an_opening_whose_caller_goes_while_it_waits_for_its_turn_is_never_made() {
+    let home = held(&[OPENED]);
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let first = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
+    let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    gone_caller(engine.client(), &opening(ConversationKind::Assistant, None));
+    let third = open(
+        engine.client(),
+        ConversationOpenRequest {
+            name: "the next one".to_owned(),
+            ..opening(ConversationKind::Assistant, None)
+        },
+    );
+    thread::sleep(QUIET);
+    door.door_result(&job.id, &opened_as("700"))
+        .expect("the first opening's answer is taken");
+    first.join().expect("the caller ends").expect("opened");
+    let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    assert_eq!(
+        job.work.fields().expect("its fields")["name"],
+        json!("the next one")
+    );
+    door.door_result(&job.id, &opened_as("701"))
+        .expect("the next opening's answer is taken");
+    third.join().expect("the caller ends").expect("opened");
+    no_job_within(&door, &mut jobs, QUIET);
+    assert_eq!(effect_lines(&home, "conversation-open").len(), 4);
     engine.stop();
 }
 

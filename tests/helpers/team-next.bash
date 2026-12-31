@@ -20,6 +20,9 @@ team_next_sandbox() {
   sandbox
   login_off_checkout
   hold_lease home-pc >/dev/null
+  # The test's teamd runs no lease watch, and on a loaded machine a test outlasts the 180 seconds
+  # the probe lease take leaves is trusted.
+  export TEAMD_TEST_PROBE=watched
   # #coordinator's guild in inbox.json, which a default merge's link to Daniel's message reads, so
   # it calls Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"

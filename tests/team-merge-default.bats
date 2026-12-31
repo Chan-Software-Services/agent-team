@@ -466,11 +466,12 @@ TOML
   run_bin -0 team-merge T14
 }
 
-@test "a PR whose review named a guarded area merges with no word, its post naming the areas" {
+@test "a PR whose review named a guarded area merges with no word once a guard review passed too, its post naming the areas" {
   local area
   for area in ci migrations deploy permissions secrets guardrails; do
     event T14 review "{verdict: \"pass\", head: \"$head\",
       findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: [\"$area\"]}"
+    guard_reviewed
     run_bin -0 --separate-stderr team-merge T14
     assert_equal "$(merged_events | jq -r .approval)" default
     assert_equal "$(posted | jq -r .content)" \
@@ -479,6 +480,7 @@ TOML
   done
   event T14 review "{verdict: \"pass\", head: \"${head:0:7}\",
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: [\"deploy\", \"secrets\"]}"
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "Its review names guarded areas: deploy, secrets.")"
@@ -516,7 +518,7 @@ TOML
 @test "team-merge reads the PR's files across pages, each rename's old path too" {
   files src/a.py 'old/b.py=>src/b.py'
   jq -c '.[:1], .[1:]' "$gh_dir/files.json" >"$gh_dir/pages" && mv "$gh_dir/pages" "$gh_dir/files.json"
-  refused "old/b.py, renamed to src/b.py, is outside the approved plan's scope: src/" "$(refusal_foot)"
+  refused "$(outside_scope 'old/b.py, renamed to src/b.py,' src/)" "$(refusal_foot)"
   [[ $stderr != *"src/a.py"* ]]
 
   files src/a.py 'src/c.py=>src/b.py'
@@ -537,20 +539,149 @@ TOML
 @test "each changed file outside the scope is named; a directory entry covers what is under it and a file entry that file only" {
   scope src/a/ README.md
   files src/a/b.py src/a/c/d.py src/ab.py README.md docs/README.md README.md.bak
-  refused "src/ab.py is outside the approved plan's scope: src/a/, README.md" \
-    "docs/README.md is outside the approved plan's scope: src/a/, README.md" \
-    "README.md.bak is outside the approved plan's scope: src/a/, README.md" "$(refusal_foot)"
-  [[ $stderr != *"src/a/b.py"* && $stderr != *"src/a/c/d.py"* && $stderr != *"  README.md is"* ]]
+  refused "$(outside_scope 'src/ab.py, docs/README.md, README.md.bak' 'src/a/, README.md' 3)" "$(refusal_foot)"
 }
 
-@test "a plan with no scope.txt has no scope check, and a short-list path merges" {
+@test "a file outside the scope merges with no ask when the review that stands for the head confirms the change needs it" {
+  files src/tooling.py docs/tooling.md
+  # A review logged before reviews confirmed paths, as this fixture's, confirms none.
+  refused "$(outside_scope docs/tooling.md src/)" "$(refusal_foot)"
+  confirmed docs/tooling.md "the change renames the flag this page documents"
+  merges_by_itself
+}
+
+@test "a confirmation of one file outside the scope leaves another refused, and a rename is confirmed by its old path" {
+  files src/tooling.py docs/tooling.md 'old/b.py=>src/b.py'
+  confirmed docs/tooling.md "the change renames the flag this page documents"
+  refused "$(outside_scope 'old/b.py, renamed to src/b.py,' src/)" "$(refusal_foot)"
+  # The new path is in the scope, so naming it confirms nothing.
+  confirmed docs/tooling.md "the page documents the flag" src/b.py "the file moves here"
+  refused "$(outside_scope 'old/b.py, renamed to src/b.py,' src/)" "$(refusal_foot)"
+  confirmed docs/tooling.md "the page documents the flag" old/b.py "the file moves under src/"
+  merges_by_itself
+}
+
+@test "a later review of the head that does not confirm a file outside the scope takes the confirmation away" {
+  files src/tooling.py docs/tooling.md
+  confirmed docs/tooling.md "the page documents the flag"
+  passed "$head"
+  refused "$(outside_scope docs/tooling.md src/)" "$(refusal_foot)"
+}
+
+@test "a clean catch-up keeps the confirmation of the review of the head it was made from" {
+  caught_up_default base
+  files src/tooling.py docs/tooling.md
+  refused "$(outside_scope docs/tooling.md src/)" "$(refusal_foot)"
+  head=$approved confirmed docs/tooling.md "the page documents the flag"
+  merges_by_itself
+}
+
+# The review logged last was handed on from the report of a reviewer launched on the brief <brief>,
+# a session and a report of its own each time: reviewed_from <brief>
+reviewed_from() {
+  jq -cs --arg brief "$1" 'length as $n
+    | (.[$n - 1].ts) as $ts
+    | "0a1b\(1000 + $n)" as $session | "20261022T030000Z-\(100000 + $n)" as $report
+    | .[$n - 1] += {$report}
+    | .[:$n - 1] + [{ts: $ts, task: "T14", event: "launch", role: "reviewer", $session, brief: $brief, project: "proj"},
+        {ts: $ts, task: "T14", event: "done", role: "reviewer", $session, report_id: $report}] + .[$n - 1:]
+    | .[]' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a guard review never confirms a file outside the scope, nor takes a confirmation away" {
+  files src/tooling.py docs/tooling.md
+  confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from guard-review-1
+  refused "$(outside_scope docs/tooling.md src/)" "$(refusal_foot)"
+
+  # The same review by the task's reviewer counts, and a guard review after it changes nothing.
+  merge_again
+  files src/tooling.py docs/tooling.md
+  confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from reviewer-1
+  passed "$head"
+  reviewed_from guard-review-1
+  merges_by_itself
+}
+
+@test "a guard review of a caught-up head leaves the confirmation of the head it was made from, while git shows that catch-up clean" {
+  caught_up_default base
+  files src/tooling.py docs/tooling.md
+  head=$approved confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from reviewer-1
+  passed "$head"
+  reviewed_from guard-review-1
+  merges_by_itself
+}
+
+@test "a guard review of a caught-up head whose merge is not clean carries no confirmation to it" {
+  caught_up_default base evil
+  files src/tooling.py docs/tooling.md
+  head=$approved confirmed docs/tooling.md "the page documents the flag"
+  reviewed_from reviewer-1
+  passed "$head"
+  reviewed_from guard-review-1
+  refused "the head ${head:0:7} does not stand on the review of ${approved:0:7}, which team-catch-up made it from: ${head:0:7} changes more than the merge of its parents" \
+    "$(refusal_foot)"
+}
+
+@test "a PR with thousands of files outside the scope gets its answer, not an argument list too long" {
+  local paths=()
+  mapfile -t paths < <(printf 'docs/a-directory-with-a-long-name/another-long-name/page-%s.md\n' {1..3000})
+  files "${paths[@]}"
+  refused "3000 changed paths are outside the approved plan's scope" "$(refusal_foot)"
+  [[ $stderr != *"Argument list too long"* ]]
+}
+
+@test "a plan with no scope.txt has no scope check, and a short-list path a guard review passed merges" {
   scope
   files src/tooling.py docs/tooling.md
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
   merge_again
   files src/tooling.py .github/workflows/test.yml
+  guard_reviewed
   run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "a short-list path the review did not name merges only once a guard review has passed the head, the refusal logged until then" {
+  local owed="the change is guarded (ci, deploy) and no guard review has passed ${head:0:7}: have the head reviewed again"
+  scope src/ .github/
+  files src/tooling.py .github/workflows/deploy.yml
+  passed
+  refused "$owed" "$(refusal_foot)"
+  assert_equal "$(jq -c '[.word, .head, .reasons]' <<<"$refusals")" "$(jq -cn --arg h "$head" --arg r "$owed" '["default", $h, [$r]]')"
+  # A guard review's pass of an older head is none of this one's.
+  guard_reviewed 0fedcba9876
+  refused "$owed" "$(refusal_foot)"
+  guard_reviewed "$head" findings
+  refused "the latest guard review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(refusal_foot)"
+  # The logged refusal ends when a guard review passes the head.
+  run_bin -1 team-merge T14
+  assert_equal "$(word_refusals | jq -s length)" 1
+  guard_reviewed
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "a guard review's pass logged while team-merge runs ends that run's refusal, so the next run merges" {
+  local pass
+  scope src/ .github/
+  files src/tooling.py .github/workflows/deploy.yml
+  passed
+  event T14 launch '{role: "reviewer", project: "proj", session: "guard-1", brief: "brief-guard-review-1"}'
+  event T14 'done' '{role: "reviewer", session: "guard-1", report_id: "report-1"}'
+  pass=$(jq -cn --arg h "$head" '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "review", verdict: "pass", head: $h, report: "report-1",
+    findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}')
+  printf 'printf "%%s\\n" %q >>%q\n' "$pass" "$TEAM_HOME/ledger.jsonl" >"$gh_dir/files.sh"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "no guard review has passed ${head:0:7}"
+  assert_equal "$(word_refusals)" ""
+  rm "$gh_dir/files.sh"
+  run_bin -0 team-merge T14 --holds "$head"
+  run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
 }
 
@@ -598,6 +729,7 @@ TOML
   as_project conventioner
   files 'back-end/guards.py=>back-end/access.py'
   scope back-end/
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "It changes guarded paths: back-end/guards.py (permissions).")"
@@ -672,7 +804,7 @@ TOML
     {sha: $head, commit: {message: "test: two"}}]' >"$gh_dir/commits.json"
   refused "PR #5 comes from feat/T15-other, not feat/T14-tooling, T14's branch for proj" \
     "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" \
-    "docs/tooling.md is outside the approved plan's scope: src/" \
+    "$(outside_scope docs/tooling.md src/)" \
     "required check lint is missing on the head" "required check test has not passed on the head" \
     "checks failing on the head: test" "checks pending on the head: agent-review" \
     "agent-review is in_progress on the head, not success" \
@@ -736,6 +868,7 @@ CASES
 @test "a merge's post names the PR's short-list paths with their areas, at most five of them" {
   scope src/ bin/ .github/ docs/
   files src/tooling.py .github/workflows/test.yml
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content)" \
     "$(merge_post "\`git revert $MERGE_SHA\`" "It changes guarded paths: .github/workflows/test.yml (ci).")"
@@ -760,6 +893,28 @@ CASES
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posted | jq -r .content | sed -n 2p)" \
     "It changes guarded paths: src/.env, src/a.pem, src/b.pem, src/c.pem, src/d.pem and 1 more (migrations, secrets)."
+}
+
+@test "the post names every confirmed file outside the scope with its reason, a guarded one as guarded too, and none beyond the PR's" {
+  local paths=() named=() path
+  for path in docs/{a,b,c,d,e,f,g}.md; do
+    paths+=("$path")
+    named+=("$path" "it documents the flag")
+  done
+  # Six guarded paths, one past the five the post's guarded line names.
+  local guarded=(.github/workflows/{a,b,c,d,e,f}.yml)
+  for path in "${guarded[@]}"; do
+    named+=("$path" "it passes the new flag")
+  done
+  files src/tooling.py "${paths[@]}" "${guarded[@]}"
+  confirmed "${named[@]}" docs/gone.md "it was there before"
+  guard_reviewed
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(posted | jq -r .content)" "$(merge_post "\`git revert $MERGE_SHA\`" \
+    "It changes guarded paths: $(printf '%s, ' "${guarded[@]:0:4}")${guarded[4]} and 1 more (ci).
+It changes 13 paths outside the approved scope that the review confirmed the change needs:
+$(printf -- '- %s: it documents the flag\n' "${paths[@]}")
+$(printf -- '- %s (guarded: ci): it passes the new flag\n' "${guarded[@]}")")"
 }
 
 @test "the post's revert is the project's merge method's: git revert -m 1 for a merge, the rebased commits' range for a rebase" {
@@ -1247,7 +1402,9 @@ app_default() {
 }
 
 @test "a refusal the ledger could not foresee is logged once for its reasons, never under --holds, and the run after its cause is fixed merges" {
-  local outside=" is outside the approved plan's scope: src/"
+  local one two
+  one=$(outside_scope bin/run src/)
+  two=$(outside_scope 'bin/run, lib/x.py' src/ 2)
   files src/tooling.py bin/run
   run_bin -1 --separate-stderr team-merge T14 --holds "$head"
   assert_contains "$stderr" "$(refusal_foot)"
@@ -1255,10 +1412,10 @@ app_default() {
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "$(refusal_foot)"
   assert_equal "$(word_refusals | jq -c '[.word, .url, .head, .reasons]')" \
-    "$(jq -cn --arg h "$head" --arg r "bin/run$outside" '["default", "https://github.com/owner/proj/pull/5", $h, [$r]]')"
+    "$(jq -cn --arg h "$head" --arg r "$one" '["default", "https://github.com/owner/proj/pull/5", $h, [$r]]')"
   # The same reasons are told and not logged again.
   run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "bin/run$outside"
+  assert_contains "$stderr" "$one"
   assert_equal "$(word_refusals | wc -l)" 1
 
   # Other reasons are another line.
@@ -1266,7 +1423,7 @@ app_default() {
   run_bin -1 --separate-stderr team-merge T14
   assert_equal "$(word_refusals | wc -l)" 2
   assert_equal "$(word_refusals | tail -n 1 | jq -c .reasons)" \
-    "$(jq -cn --arg a "bin/run$outside" --arg b "lib/x.py$outside" '[$a, $b]')"
+    "$(jq -cn --arg r "$two" '[$r]')"
 
   # A later passing review of the head ends the refusal, so the same reasons are logged afresh.
   passed "$head"
@@ -1285,6 +1442,7 @@ app_default() {
   app_default
   scope src/ bin/
   files src/tooling.py bin/team-merge bin/lib/review-app
+  guard_reviewed
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
   assert_equal "$(posted | jq -r .content | sed -n 2p)" \

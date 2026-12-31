@@ -4,13 +4,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
+use team_core::ledger;
 use team_core::reports::Context;
 use team_core::reports::facts;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::{Batch, Request};
 use team_model::error::{Class, Error, LedgerReason, Reason, ReportReason, TeamdReason};
+use team_model::event::NewEvent;
 use team_model::ids::TaskId;
+use team_model::models::RESUMES;
 use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
 use team_model::role::Role;
 use team_model::session::TaskSession;
@@ -215,20 +218,30 @@ async fn review(
         }
         Err(error) => return Err(error),
     };
+    let record = |brief: &str| -> Option<serde_json::Value> {
+        if !brief.starts_with("brief") || brief.contains('/') {
+            return None;
+        }
+        let path = home
+            .join("tasks")
+            .join(task.as_str())
+            .join(format!("{brief}.json"));
+        let bytes = platform.read(&path).ok().flatten()?;
+        serde_json::from_slice(&bytes).ok()
+    };
     let heads = launch
         .brief
         .iter()
-        .filter(|brief| brief.starts_with("brief") && !brief.contains('/'))
         .filter_map(|brief| {
-            let path = home
-                .join("tasks")
-                .join(task.as_str())
-                .join(format!("{brief}.json"));
-            let bytes = platform.read(&path).ok().flatten()?;
-            let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-            let head = record.pointer("/values/head")?.as_str()?.to_owned();
+            let worked_from = record_worked_from(brief, record)?;
+            let head = worked_from.pointer("/values/head")?.as_str()?.to_owned();
             Some((brief.clone(), head))
         })
+        .collect();
+    let outside_scope = launch
+        .brief
+        .iter()
+        .filter_map(|brief| Some((brief.clone(), paths_outside_scope(brief, record)?)))
         .collect();
     let facts = Facts {
         reviewers: all
@@ -237,10 +250,42 @@ async fn review(
             .cloned()
             .collect(),
         heads,
+        outside_scope,
         apps: read.apps,
         pr_project: read.pr_project,
     };
     Ok(reviewer::verdict(launch, &facts, verdict))
+}
+
+fn paths_outside_scope(
+    brief: &str,
+    record: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Option<Vec<String>> {
+    let worked_from = record_worked_from(brief, record)?;
+    let paths = worked_from.get("outside_scope")?.as_array()?.iter();
+    Some(
+        paths
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+fn record_worked_from(
+    brief: &str,
+    record: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let mut read = HashSet::new();
+    let mut brief = brief.to_owned();
+    while read.insert(brief.clone()) {
+        let record = record(&brief)?;
+        let template = record.get("template").and_then(serde_json::Value::as_str);
+        if !template.is_some_and(|template| RESUMES.contains(&template)) {
+            return Some(record);
+        }
+        let resumed = Path::new(record.pointer("/values/brief")?.as_str()?);
+        brief = resumed.file_stem()?.to_str()?.to_owned();
+    }
+    None
 }
 
 async fn judge(
@@ -299,12 +344,17 @@ async fn append(
     events: &[serde_json::Value],
 ) -> Appended {
     let ts = format!("{:.0}", SystemClock.now());
+    let read: Result<Vec<NewEvent>, Error> = events
+        .iter()
+        .map(|event| ledger::read(&event_line(event, stamp, &ts), WRITER))
+        .collect();
+    let events = match read {
+        Ok(events) => events,
+        Err(error) => return Appended::Refused(error),
+    };
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events
-            .iter()
-            .map(|event| event_line(event, stamp, &ts))
-            .collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: Some(stamp.id.to_owned()),
     };
@@ -415,7 +465,7 @@ async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<OwedRead, Error>> {
     answer.await.ok()
 }
 
-fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {
+fn append_blocking(jobs: &mpsc::Sender<Job>, event: NewEvent) -> Result<(), Error> {
     let stopped = || Error::from(LedgerReason::WriterStopped);
     let request = Request {
         writer: WRITER.to_owned(),
@@ -508,9 +558,12 @@ impl Vcs for Unready {
 mod tests {
     use std::time::Duration;
 
+    use serde_json::json;
     use team_model::ids::TaskId;
 
-    use super::Intake;
+    use std::collections::HashMap;
+
+    use super::{Intake, paths_outside_scope};
 
     fn task(id: &str) -> TaskId {
         TaskId::new(id).expect("a task id")
@@ -518,6 +571,39 @@ mod tests {
 
     fn held(intake: &Intake) -> usize {
         intake.tasks.lock().expect("the tasks").len()
+    }
+
+    #[test]
+    fn a_resume_brief_lists_the_paths_of_the_brief_it_resumes() {
+        let records = HashMap::from([
+            (
+                "brief-review",
+                json!({"template": "reviewer-review", "outside_scope": ["src/a.rs"]}),
+            ),
+            (
+                "brief-resume",
+                json!({"template": "resume", "values": {"brief": "~/records/tasks/T7/brief-review.md"}}),
+            ),
+            (
+                "brief-crash",
+                json!({"template": "resume-crash", "values": {"brief": "brief-resume"}}),
+            ),
+            (
+                "brief-itself",
+                json!({"template": "resume", "values": {"brief": "tasks/T7/brief-itself.md"}}),
+            ),
+            (
+                "brief-lost",
+                json!({"template": "resume", "values": {"brief": "brief-gone"}}),
+            ),
+        ]);
+        let paths = |brief| paths_outside_scope(brief, |name| records.get(name).cloned());
+        for brief in ["brief-review", "brief-resume", "brief-crash"] {
+            assert_eq!(paths(brief), Some(vec!["src/a.rs".to_owned()]), "{brief}");
+        }
+        for brief in ["brief-itself", "brief-lost", "brief-none"] {
+            assert_eq!(paths(brief), None, "{brief}");
+        }
     }
 
     #[tokio::test]

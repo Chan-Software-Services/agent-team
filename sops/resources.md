@@ -65,7 +65,10 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 | `heavy_gib` | 5 | a heavy run's seed cost, until learned |
 | `test_gib` | 1.5 | a test run's seed cost, until learned |
 | `gate_gib` | 2.2 | a gate run's seed cost, until learned |
-| `min_cores` | 1 | the slice's CPU quota floor, and the containers', so workers can still stow at none |
+| `test_cores` | 1 | a test run's seed cores, until learned, above 0 |
+| `heavy_cores` | 3 | a heavy run's seed cores, until learned, above 0 |
+| `cores_overbook` | 2 | the runs' cores limit as a factor of the base ("The cores runs may use" below), above 0; at 1 a run starts only when its cores are free, or when it is alone |
+| `min_cores` | 1 | the slice's CPU quota floor, and the containers', so workers can still stow at none, and the floor of the cores the runs' limit counts from |
 | `min_gib` | 2 | the slice's `MemoryHigh` floor, for the same reason |
 | `load_per_core` | 1.5 | the load per core at or above which the cores are full, so new work waits ("Full cores" below) |
 | `quota_reserve` | 95 | the week's usage, in percent, at or above which `admit` refuses a session's launch ("The week's reserve" below), above 0 and at most 100; 100 turns the check off |
@@ -73,6 +76,18 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 The evidence for the defaults is the plan's deep dive of 2026-11-01: 13 sessions at 0.3 to 0.55 GiB each; a Conventioner stack 0.6 GiB in use against 2.8 GiB of limits; one heavy run 4 to 6 GiB; a gate about 2.2 GiB (T19's measure); and Daniel's programs about 9.8 GiB of 30.6 GiB, which leaves `(30.6 - 9.8 - 4) / 30.6`, 0.55, so full is what a normal day allows.
 `min_gib` is the coordinator's call of 2026-11-01, the memory twin of `min_cores`.
 `test_gib` rests on six builder sessions of the laptop on 2026-12-13, whose peaks of 0.5 to 1.7 GiB held the session's own 0.3 GiB, and on the 1.7 GB that no `shellcheck` of one script peaked above (`tests/README.md`).
+`cores_overbook` rests on a simulation over a day's recorded runs ([ADR 2026-12-28-runs-wait-for-cores-only-past-twice-what-they-can-get](../docs/adr/2026-12-28-runs-wait-for-cores-only-past-twice-what-they-can-get.md)).
+
+Each machine's values, which the coordinator sets in its `capacity.json`, but for the VPS's, whose file Daniel sets:
+
+| Machine | `full_share` | `reserve_cores` | `cores_overbook` |
+| - | - | - | - |
+| home-pc | the default | the default | the default |
+| VPS | the value Daniel set | the cores above the host's limit, and 1 more; raised by hand if the host limits it again | the default |
+| Laptop | the default | 2 | the default |
+
+The host's limit is the figure the host's plan or its notice gives.
+No cap drops by itself when a host limits the machine, by Daniel's decision.
 
 ## The budget
 
@@ -85,6 +100,7 @@ So none's budget is 0, and no level's is more than what Daniel's programs leave.
 `C` is the machine's cores, `nproc --all` (but in `team-capacity jobs` when no reading has CPU, which then counts with plain `nproc`), since plain `nproc` follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
 A command that needs the budget takes a reading first when the newest is more than 10 minutes old.
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
+It is of the whole budget: the stacks' cores are not taken off it.
 What the team's live work reserves of it is "What is reserved" below.
 
 The team's memory use is its working set plus its swap, everywhere the team measures itself: each session's, task's, run's and gate's use, the learned costs, admission, the stow plan, `team-capacity status` and `team-level status`, while the reading's `team` total stays RAM with its swap beside it as `team_swap`.
@@ -106,6 +122,21 @@ The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kerne
 The reading's `memory.team_tmpfs` is what `others` holds of the team's own files in `/tmp`, which is in RAM (tmpfs) on the VPS: the slice's `memory.stat`'s `shmem` less its `file_mapped`, so only files that no process maps, since a mapped one is in its process's memory already.
 Those files are not in `MemAvailable` and in no process's memory, so they stay in `others` and the budget, and only the slice's `MemoryHigh` leaves them out ("The limits" below).
 Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
+
+### The cores runs may use
+
+A heavy or test run also has expected cores ("Learned costs" below), and the pass admits runs only while their cores stay within a limit, but for a run that goes alone ("The pass" below).
+With `B_c` the CPU budget above, and `D` the mean of the team's stacks' cores over the readings of the last 15 minutes, a reading without the figure counting as 0:
+
+- the workers' cores are `max(min_cores, B_c - D)`, since the stacks use the same machine's cores from outside the slice, so when the stacks use the whole budget the workers keep `min_cores`;
+- the base on Linux is the workers' cores;
+- the base on macOS is the same with `B_c` counted without `reserve_cores`: the cores really free, what the other programs and the stacks leave within the level's share, and `min_cores` at least;
+- the limit is `cores_overbook` times the base.
+
+macOS counts without the reserve because nothing there holds the runs to the budget: a reserve keeps cores free only through a quota, so there it would only narrow the line.
+The limit is loose on purpose, since a strict one makes runs finish later by the clock ("The settings" above).
+It binds the runs alone, and reserves no CPU for a session or a launch.
+`team-capacity status` shows the limit, the base, the budget, the stacks' cores, the workers' cores, and what the runs hold and have left.
 
 ### What is reserved
 
@@ -153,6 +184,12 @@ The slice's use here is its working set alone, with no swap, since `MemoryHigh` 
 Rootful Docker keeps its containers outside every user slice, so their CPU is held by `docker update --cpus <max(B_c, min_cores)>` on every running container labelled `io.github.chanjdaniel.team.owner=agent-team`, with each apply; `team-stack up` gives a stack it starts the `--cpus` of the last apply (`~/.local/state/agent-team/level/applied.json`), so one started between two applies is held too.
 A slice that is not installed is said with its fix, `team-capacity install` (Daniel's yes), and the containers are still held.
 On macOS only the containers' CPU is held.
+
+The quota and the containers' `--cpus` are the whole CPU budget: the stacks' cores are not taken off, so a container keeps the whole budget.
+Only the runs' limit counts from the budget less the stacks ("The cores runs may use").
+So a stack's cores come on top of the quota for as long as it works, and a stack that starts to work hard passes the total; for some minutes, until the 15-minute mean follows, the runs' limit also counts those cores as free.
+On the VPS the reserve's extra core ("The settings") covers about one core of that.
+On Linux, raising `reserve_cores` is what lowers the total, never lowering `cores_overbook`, which only says how many runs share it: a lower one makes them finish later.
 
 ## On macOS
 
@@ -300,20 +337,25 @@ But such a peak bounds the same work's working set from above, so while such a k
 The seeds are `capacity.json`'s `session_gib` (0.5), `heavy_gib` (5), `test_gib` (1.5, a test run's) and `gate_gib` (2.2), and for a stack the sum of its services' `mem_limit`s as the readings last saw it running (`team-stack ls --json`'s `memory_limit_bytes`).
 The seeds' evidence: 13 sessions at 0.3 to 0.55 GiB each, one heavy run 4 to 6 GiB and a gate about 2.2 GiB (T19's measure), from the plan's deep dive of 2026-11-01.
 
+A `test:` or `heavy:` kind also has cores, which `team-capacity costs --json` gives as `cores` with `cores_source`.
+A line's cores are its `cpu_seconds` over its `seconds`, taken as 1 when under.
+From 5 lines that hold both on, the kind's cores are the 90th percentile of the last 20, never under 0.5; before that, the seed, `test_cores` or `heavy_cores`.
+While a kind that names another to seed from has not learned its own cores, it takes the lower of the two kinds'.
+The floor of 0.5 is there because a run on a crowded machine gets fewer cores than it wants, so what is learned drifts down just when the limit should hold.
+
 ## Admission
 
 A worker launch and a stack each start only when their learned cost fits the level's memory budget beside what is already reserved, and a heavy run or a test run only when the pass over the run table admits it ("The run table" below), so the team never takes room it has not been given.
 No launch reserves CPU: the slice's quota holds what the team uses, and new work alone also waits while the machine's cores are full ("Full cores" below).
+Of the admissions, only the pass counts a run's expected cores.
 
-`team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
-It takes a reading first when the newest is over 10 minutes old, as `status` does.
-It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
-
+`team-capacity admit --kind <kind> [--task T<n>]` decides under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, so two launches never both take the last room.
+What it judges from, but for the run table, the level and the admissions kept, is read before it takes the lock, so that on a slow machine none of that holds another admission up: the load, the week, the stored readings, with a reading taken first when the newest is over 10 minutes old, as `status` does, the estimates, and, with a session admission within its 10 minutes, the launches and the session list.
+Under the lock it reads the run table, the level and the admissions kept, judges by them and by what it read before, and writes the admission, so what another admission wrote meanwhile is reserved.
+It reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`, also before the lock.
 Nothing is built under the lock, and nothing a holder starts keeps it.
-The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one that learns under the lock that it needs it lets the lock go, reads it, takes the lock again and judges from a fresh look.
-An admission that needs the registry and whose checkout has no current binary therefore builds it while the others go on.
-A binary that goes stale after that read is not built again to judge the admission: the registry already read does that, though a reading the admission takes, with the lock let go, may still build it.
-`admit --entry` answered from the run table reads no registry, unless the newest reading is over 10 minutes old and it takes one first.
+The project registry is read through the `team` binary, which `team_cli_path` builds when it is missing or stale, so an admission that needs the registry (a stack's, or one with a running stack in a stored reading) reads it before it takes the lock, and one whose checkout has no current binary builds it while the others go on.
+`admit --entry` for an entry already admitted, or one not exclusive that a fresh pass left waiting, takes no reading and reads no registry.
 Every script that holds the lock hides its descriptor from the programs its work under the lock starts (`holding_privately` in `bin/lib/runs.sh`; only `flock` and the exit's removal of temporary files get it), so one of them that outlives the holder, a build server above all, never keeps the lock.
 
 What is reserved is "What is reserved" above.
@@ -323,11 +365,14 @@ When the reserved memory plus the estimate is at most the budget, for new work t
 `team-capacity status --json` says what is reserved (`reserved`: the total, each part and each item) and what room is left (`room`), and `team-level status` reports the same split.
 Each item that is an admission or stands for one (an `admissions` item, and a stack an admission names) carries `admission`, the admission's id, or null for an entry with none, so a reservation that looks wrong can be traced to the admission that made it.
 
-Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom` under its lock, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes}`; a refusal or a failure prints none.
+Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom`, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes}`; a refusal or a failure prints none.
 `team-capacity release <id>` ends an admission at once: under the same lock it removes that entry, printing `released admission <id>: <kind> of <task>`, and with no such entry (released, expired, never made) it prints `no admission <id>: nothing to release` and still exits 0, so an exit handler never fails a script that is already ending; it reads no reading, level or session list, so it is fast.
 A malformed id is a usage error (exit 2).
 A lock still held after 2 minutes is exit 75 for `release` and for `admit` alike, `--dry-run` included, with `team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes` on stderr, no id on stdout and nothing written to `admitted.json`.
-An admission nobody releases still ends 10 minutes after it was made, as before.
+An admission, `--dry-run` and `--entry` included, gives the `jq` programs that read the run table and judge 30 seconds from taking the lock: with one still running then, or to be started after, it lets the lock go, keeps no admission and exits 75, with `team-capacity: held ~/.local/state/agent-team/capacity.lock past its bound of 30 s; nothing was admitted, try again` on stderr.
+The bound does not cut short the `flock` that asks each run table entry whether it is held, `--entry`'s read of the memory and pressure, or the writes after a judgment, so a hold can pass 30 seconds by what those take.
+An admission nobody releases still ends 10 minutes after it was made, as before, though `admit` counts those 10 minutes to when it read the stored readings, not to when it got the lock, so that a long wait for the lock drops none made after a fresh reading.
+For that, an admission's write keeps each entry in `capacity/admitted.json` that it does not release for a stopped session until an hour past its 10 minutes, though it reserves nothing to one that reads it then, and `release` removes such an entry and answers `no admission`.
 
 Who asks:
 
@@ -349,7 +394,9 @@ An empty list leaves the project unrouted: only a command that asks for itself (
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason, but for a test run ("A test run's wait" below).
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
-`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` (`cause=limit` for the week's reserve, below) with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
+`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` (`cause=limit` for the week's reserve, below), and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back").
+The park `cause=room` covers a launch refused for room and one whose admission judged nothing (a held lock, or the bound above): its `reason` holds the admission's own line, which says which it was.
+A worker that gets a stack's 75 reports `paused` with it.
 
 ### The week's reserve
 
@@ -372,7 +419,7 @@ Every heavy run and test run has an entry in the run table, `~/.local/state/agen
 An entry is live while its lock is held, and whoever reads the table removes a dead one, so a run that ended or was killed holds nothing.
 A reading removes only a directory named as an id is, 12 lowercase hex digits, and nothing from a table that is a link; `team-capacity status` and `plan` in a session that may not write `capacity.lock`, a topic one, take the lock on a descriptor that only reads and remove nothing.
 The table's entries are made, changed and removed only under `capacity.lock`; only a run's `use` file is written without it, by the run's sampler.
-An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for memory and `admitted` once the pass has admitted it.
+An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for room and `admitted` once the pass has admitted it, when it records the memory estimate and the cores the pass counted, or once a test run goes on without admission, when it records its kind's estimate and no cores, and is counted at its kind's cores.
 A heavy run takes the heavy-run lock before it asks, since Conventioner's `scripts/e2e-lock.sh` and `team-stack` hold that lock with no entry.
 A test run takes no lock.
 `team-heavy runs` lists the live entries.
@@ -383,13 +430,15 @@ A test run takes no lock.
 It admits nobody at level none, or under the pressure "Memory pressure" below says.
 Else it walks the waiting entries oldest first, by when each first asked, and admits every one that fits, the asker included.
 A heavy run is admitted only at its own asking.
-One that fits in another run's pass is held, its estimate taken off the room.
-While a heavy run is admitted, and once an earlier one was admitted or held in the walk, the next heavy run is passed, taking no room.
-A waiter that does not fit is passed by those behind it, until it has waited 120 seconds since it asked and fits the idle room, the room with no run live: then nobody behind it is admitted.
+One that fits in another run's pass is held, its estimate and its cores taken off what is left.
+While a heavy run is admitted, and once an earlier one was admitted or held in the walk, the next heavy run is passed, taking nothing.
+A waiter that does not fit is passed by those behind it, until it has waited 120 seconds since it asked and its memory fits the idle room, the room with no run live: then nobody behind it is admitted.
+Its cores always fit then, since one run may go alone.
 So a large run is passed for two minutes at most, and one that does not fit an idle machine never blocks the line.
 A test run that finds a pass under 5 seconds old with its own reason in it takes that answer, since a pass costs about 0.7 seconds on the laptop.
 
-A run fits when its estimate is at most its room, the lower of two:
+A run fits when its memory and its cores both fit.
+Its memory fits when its estimate is at most its room, the lower of two:
 
 - the free room: the memory the machine has available now, less `reserve_gib`, less the claims, less what each admitted entry holds over its use;
 - the share room: the level's share of the newest reading's total, less the team's memory and swap outside its runs, less the claims, less what the admitted entries hold.
@@ -400,13 +449,18 @@ A run's estimate is its kind's ("Learned costs"), else `test_gib` or `heavy_gib`
 So when a pass admits a run, the team's memory outside its runs, the claims and what the runs hold fit the level's budget as that pass read it: for as long as the other programs and the sessions use what the pass saw, no run takes the team over it, and no task is stowed to make room for one.
 On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is at least the budget less the stacks' reservations ("The limits").
 
+Its cores fit when, with those the admitted entries hold and those of the runs the walk has held, they are at most the limit ("The cores runs may use"), or when no run is admitted or held, so one run may always go alone.
+A run's cores are its kind's ("Learned costs"), else `test_cores` or `heavy_cores`; an entry the pass admitted holds those it was admitted with.
+
 ### A test run's wait
 
 A test run waits once, for up to `--wait` minutes (30, or `TEAM_TEST_WAIT_MINUTES`), for the room its command needs, and the command starts only then.
-The first time it is not admitted it says `team-heavy: waiting up to <n> minutes for memory: <reason>; if this call moves to the background it goes on waiting there: do not start it again`, and once admitted `team-heavy: started after waiting <n> s for memory`.
+The first time it is not admitted it says `team-heavy: waiting up to <n> minutes for room: <reason>; if this call moves to the background it goes on waiting there: do not start it again`, and once admitted `team-heavy: started after waiting <n> s for room`.
+The `<reason>` is a line carried unchanged: the last one the asking gave, or the one a fresh pass holds for the run.
+It is usually the pass's reason, such as the memory, the cores, an older run or memory pressure ("The pass" above), and otherwise any "try again" (exit 75) line of `team-capacity admit`, such as one for `capacity.lock` held too long ("Admission" above), or `team-heavy`'s own for an asking that gave no answer in its time.
 A wait that outlives its Bash call therefore goes on in the background, and the worker waits for it there.
 At the wait's end it exits 75 with `team-heavy: no room after <n> minutes: <reason>; report paused with this line`, and at level none at once.
-When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for memory (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, so later passes count it.
+When the asking itself fails, or no entry can be made, it says `team-heavy: warning: could not ask for room (<reason>); running without admission` and runs the command: its entry, when it has one, is admitted with the kind's estimate, and later passes count it at that estimate and its kind's cores.
 
 ### A whole test file
 
@@ -440,7 +494,10 @@ These runs and spikes are the stated limits:
 - a run whose `team-heavy` and sampler are both killed: its entry is dead and holds nothing, while its command may run on, seen only as memory the machine no longer has;
 - pressure no run caused (an unrouted command, Daniel's own programs): the relief stops a run that is not the cause, and the budget and the stow plan hold the sessions;
 - a test run whose entry could not be made;
-- a session launched before its project had a route, until it ends.
+- a session launched before its project had a route, until it ends;
+- a session's CPU outside its runs, which the runs' limit does not count;
+- the CPU total on macOS, which nothing holds, whatever the limit admits;
+- a compile the compile server's unit runs ("The compile server" above): it is outside the run's scope, so the run's cost line counts neither its CPU nor its memory, and the learned estimate and cores of its kind can be low.
 
 ## Full cores
 

@@ -205,6 +205,61 @@ review() {
 - \`pkg/old_test.go\`: \`TestOld\`, removed with its file"
 }
 
+@test "Rust: a removed, renamed or deleted file's test, one under src/ and ignore markers added are listed; a test moved between files is not" {
+  open_t14
+  task_repo T14 main
+  # A quote as a character literal first, which opens no string that would hide what follows.
+  put crates/a/tests/cart.rs "const QUOTE: char = '\"';" '#[test]' 'fn totals() {}' '#[test]' 'fn old_name() {}' \
+    '#[test]' '#[cfg(unix)]' '// Why it runs alone.' '' '#[should_panic(expected = "full")]' 'fn refuses_a_full_cart() {}' \
+    '#[test]' 'fn flaky() {}' '#[test]' 'fn moves() {}' \
+    '#[tokio::test(flavor = "current_thread")]' 'async fn waits() {}' '#[test] fn one_line() {}'
+  put crates/a/tests/list.rs '#[test]' 'fn stays() {}'
+  put crates/a/src/lib.rs 'pub fn total() {}' '#[cfg(test)]' 'mod tests {' '    #[tokio::test]' \
+    '    pub(crate) async fn adds_up() {}' '}'
+  put crates/a/tests/gone.rs '#[test]' 'fn goes_with_its_file() {}'
+  put crates/a/tests/parked.rs '#[test]' 'fn parked_total() {}'
+  on_base T14 main
+  put crates/a/tests/cart.rs "const QUOTE: char = '\"';" '#[test]' 'fn new_name() {}' \
+    '#[test]' '#[ignore = "flaky on CI"]' 'fn flaky() {}'
+  put crates/a/tests/list.rs '#[test]' '#[cfg_attr(' '    target_os = "macos",' '    ignore' ')]' 'fn stays() {}' \
+    '#[test]' 'fn moves() {}'
+  put crates/a/src/lib.rs 'pub fn total() {}'
+  rm "$wt/crates/a/tests/gone.rs"
+  mv "$wt/crates/a/tests/parked.rs" "$wt/crates/a/tests/parked.rs.off"
+  head=$(commit_all "test: drop some")
+  review "$head"
+  assert_equal "$(dropped "$output")" "\`origin/main...$head\` drops these tests:
+
+- \`crates/a/src/lib.rs\`: \`adds_up\`, removed
+- \`crates/a/tests/cart.rs\`: \`totals\`, removed
+- \`crates/a/tests/cart.rs\`: \`old_name\`, removed
+- \`crates/a/tests/cart.rs\`: \`refuses_a_full_cart\`, removed
+- \`crates/a/tests/cart.rs\`: \`waits\`, removed
+- \`crates/a/tests/cart.rs\`: \`one_line\`, removed
+- \`crates/a/tests/cart.rs\`: 1 more skip marker, the first \`#[ignore]\`
+- \`crates/a/tests/gone.rs\`: \`goes_with_its_file\`, removed with its file
+- \`crates/a/tests/list.rs\`: 1 more skip marker, the first \`#[cfg_attr(.., ignore)]\`
+- \`crates/a/tests/parked.rs.off\`: \`parked_total\`, removed"
+}
+
+@test "Rust: comments, strings, #[cfg(test)] and a file with no test declare no test and mark nothing" {
+  open_t14
+  task_repo T14 main
+  put crates/a/src/lib.rs 'pub fn total() -> u32 { 1 }' '#[cfg(test)]' 'mod tests {}' \
+    '// #[test]' '// fn in_a_line_comment() {}' '/* /* nested */' '#[test]' 'fn in_a_block_comment() {}' '*/' \
+    'const SOURCE: &str = r#"' 'one " quote' '#[test]' 'fn in_a_raw_string() {}' '"#;'
+  local macro=('macro_rules! written {' '    ($($name:ident),*) => {$(' '        #[test]' '        fn $name() {}' '    )*};' '}')
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds, drops);'
+  on_base T14 main
+  put crates/a/tests/written.rs "${macro[@]}" 'written!(adds);'
+  put crates/a/src/lib.rs 'pub fn total() -> u32 { 2 }' '// #[ignore]' '/// Not #[ignore = "yet"].' \
+    'const HINT: &str = "add \" #[ignore] to skip";'
+  head=$(commit_all "refactor: change the code alone")
+  review "$head"
+  assert_equal "$(dropped "$output")" \
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand."
+}
+
 @test "a test removed while another of its name stays is listed, by each name's count over the changed test files; a move between files still is not" {
   open_t14
   task_repo T14 main
@@ -241,7 +296,7 @@ review() {
   git -C "${wt:?}" checkout -q feat/T14-team-tooling
   review "$head"
   assert_equal "$(dropped "$output")" \
-    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python) or \`func Test\` (Go) is gone, and no skip or focus marker is added."
+    "\`origin/main...$head\` removes, skips and focuses no test it can read: no \`@test\` (bats), \`it(\` or \`test(\` (JavaScript and TypeScript), \`def test_\` (Python), \`func Test\` (Go) or \`#[test]\` function (Rust) is gone, and no changed test file holds more skip or focus markers than before. A Rust test whose name a macro fills in, or that a use of a macro writes without spelling it out, is not read, so look for one by hand."
 }
 
 @test "the list holds 30 items, then one line naming how many more and their files" {
@@ -271,17 +326,23 @@ review() {
   put tests/a.bats '@test "runs `team-next`" {' '}'
   put 'tests/odd`name.bats' '@test "plain" {' '}'
   put tests/test_bytes.py 'def test_one():' '    pass'
+  put $'tests/two\nlines.bats' '@test "split name" {' '}'
+  put tests/zz.bats '@test "read after it" {' '}'
   on_base T14 main
   put tests/a.bats ''
   put 'tests/odd`name.bats' ''
   printf 'def test_one():\n    pass # \xff\n' >"$wt/tests/test_bytes.py"
+  put $'tests/two\nlines.bats' ''
+  put tests/zz.bats ''
   head=$(commit_all "test: odd ones")
   review "$head"
   assert_equal "$(dropped "$output")" "\`origin/main...$head\` drops these tests:
 
 - \`tests/a.bats\`: \`\"runs \\u0060team-next\\u0060\"\`, removed
 - \`\"tests/odd\\u0060name.bats\"\`: \`plain\`, removed
-- \`tests/test_bytes.py\`: cannot be read at \`${head:0:8}\`: read its diff by hand"
+- \`tests/test_bytes.py\`: cannot be read at \`${head:0:8}\`: read its diff by hand
+- \`\"tests/two\\nlines.bats\"\`: \`split name\`, removed
+- \`tests/zz.bats\`: \`read after it\`, removed"
 }
 
 @test "dropped_tests is never set, and a list git cannot give is refused with its reason, nothing written" {
@@ -831,7 +892,7 @@ docs/proofs/scan.md edits"
   assert_equal "$status" 2
 }
 
-@test "every review brief holds the Proofs section right after the Tests and dependencies one" {
+@test "every review brief holds the Proofs section right after the Tests and dependencies one, and the files outside the scope after it" {
   open_t14
   open_t12
   task_repo T12 dev
@@ -858,9 +919,87 @@ docs/proofs/scan.md edits"
   for brief in "$TEAM_HOME"/tasks/T1[24]/brief-*.md; do
     next=$(sed -n '/^## Tests and dependencies$/,${/^## /p}' "$brief" | sed -n 2p)
     assert_equal "$next" "## Proofs"
+    next=$(sed -n '/^## Proofs$/,${/^## /p}' "$brief" | sed -n 2p)
+    assert_equal "$next" "## Files outside the approved scope"
     assert_contains "$(sed -n '/^## Proofs$/,/^## [^P]/p' "$brief")" "$(proofs "$brief")"
   done
   assert_contains "$(proofs "$TEAM_HOME/tasks/T12/brief-review.md")" '- `docs/proofs/scan.md` covers `src/`, which this change touches'
+}
+
+# approved <scope as JSON>: T14's plan approved with that scope, null for none.
+approved() {
+  event T14 plan-approved "$(jq -cn --argjson scope "$1" \
+    '{by: "coordinator", plan: "f00d"} + (if $scope == null then {} else {scope: $scope} end)')"
+}
+
+# outside <brief path>: the value the brief's record holds for outside_scope.
+outside() {
+  jq -r .values.outside_scope "${1%.md}.json"
+}
+
+@test "a review brief lists each changed path outside the approved scope, a rename's old path too, and its record holds them as a list" {
+  open_t14
+  task_repo T14 main
+  put src/kept.txt kept
+  put docs/old.md "a page" "of several lines" "that a rename keeps"
+  put docs/gone.md gone
+  on_base T14 main
+  put src/kept.txt changed
+  put 'extra/a`b.txt' one
+  mkdir -p "$wt/src/pages"
+  git -C "${wt:?}" mv docs/old.md src/pages/new.md
+  git -C "${wt:?}" rm -q docs/gone.md
+  put README.md top
+  approved '["src/", "README.md"]'
+  local head brief
+  head=$(commit_all "feat: more than planned")
+  review "$head"
+  brief=$output
+  assert_equal "$(jq -c '.outside_scope | sort' "${brief%.md}.json")" '["docs/gone.md","docs/old.md","extra/a`b.txt"]'
+  assert_contains "$(outside "$brief")" "\`origin/main...$head\` changes these paths outside the approved scope (\`src/\`, \`README.md\`)"
+  assert_equal "$(outside "$brief" | grep '^- `' | sort)" "$(printf '%s\n' '- `"extra/a\u0060b.txt"`' '- `docs/gone.md`' '- `docs/old.md`, renamed to `src/pages/new.md`' | sort)"
+  assert_contains "$(outside "$brief")" "Answer for each: does the approved change need it, and do the plan's goal and decisions stay as they are?"
+  assert_contains "$(sed -n '/^## Files outside the approved scope$/,/^## [^F]/p' "$brief")" "$(outside "$brief")"
+}
+
+@test "a review brief says so where no changed path is outside the scope, and where no approval records one" {
+  open_t14
+  task_repo T14 main
+  put src/a.txt a
+  local head
+  head=$(commit_all "feat: as planned")
+  review "$head"
+  assert_equal "$(outside "$output")" 'The task has no plan approval that records a scope, so no changed path is outside it: leave `confirmed` out of the report.'
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+  approved null
+  review "$head"
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+  approved '["src/"]'
+  review "$head"
+  assert_equal "$(outside "$output")" "\`origin/main...$head\` changes no path outside the approved scope: leave \`confirmed\` out of the report."
+  assert_equal "$(jq -c .outside_scope "${output%.md}.json")" '[]'
+}
+
+@test "a review brief lists several thousand paths outside the scope" {
+  open_t14
+  task_repo T14 main
+  local head i dir=generated/a-directory-with-a-name-long-enough-to-fill-an-argument
+  mkdir -p "$wt/$dir"
+  for ((i = 0; i < 3000; i++)); do : >"$wt/$dir/$i.txt"; done
+  approved '["src/"]'
+  head=$(commit_all "feat: many files")
+  review "$head"
+  assert_equal "$(jq '.outside_scope | length' "${output%.md}.json")" 3000
+  assert_equal "$(grep -c "^- \`$dir/[0-9]*.txt\`\$" "$output")" 3000
+}
+
+@test "outside_scope is never set" {
+  open_t14
+  task_repo T14 main
+  local head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -1 team-brief T14 reviewer --set pr="$pr" --set head="$head" --set checks=c --set "outside_scope=none"
+  assert_equal "$output" "team-brief: outside_scope is derived by git from the base and the head the brief names; it cannot be set"
 }
 
 @test "an optimize task's review brief holds the reviewer's path partial, a feature task's none" {
@@ -879,9 +1018,10 @@ docs/proofs/scan.md edits"
   [[ $(<"$TEAM_HOME/tasks/T12/brief.md") != *$'\n\n\n## Rules'* ]]
 }
 
-@test "--help documents proofs beside dropped_tests and dependencies" {
+@test "--help documents proofs and outside_scope beside dropped_tests and dependencies" {
   run_bin -0 team-brief --help
   assert_contains "$output" "proofs, in the same templates, is derived the same way and never set:"
   assert_contains "$output" "a --set of a task fact, of instruction_files, of dropped_tests, of
-dependencies or of proofs, and an existing brief without --force."
+dependencies, of proofs or of outside_scope, and an existing brief without --force."
+  assert_contains "$output" "outside_scope, in the same templates, is derived from the same diff and never set:"
 }
