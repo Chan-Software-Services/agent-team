@@ -13,11 +13,11 @@
 # past; GitHub's protection of agent-team's dev refuses a direct push and a merge with a red check.
 #
 # The manual, roles/coordinator.md, is appended to the system prompt, and the coordinator's own
-# skills (architecture-review, design-pause, handoff, level, memory-review, optimize, queue-audit,
-# queue-review, recover-worker, resume, retro, status-report, stow, ui-intake, visual-pass) load
-# from plugins/coordinator-skills; no worker loads either. Its settings are
-# coordinator.settings.json with @TEAM_CODE@ (in its hook commands) naming this checkout, written to
-# ~/.local/state/agent-team/coordinator.settings.json;
+# skills (architecture-review, design-pause, guide, handoff, level, memory-review, notes-look,
+# optimize, queue-audit, queue-review, recover-worker, resume, retro, status-report, stow,
+# ui-intake, visual-pass) load from plugins/coordinator-skills; no worker loads either. Its settings
+# are coordinator.settings.json with @TEAM_CODE@ (in its hook commands) naming this checkout,
+# written to ~/.local/state/agent-team/coordinator.settings.json;
 # the manual, the skills, the settings and the hooks all come from this script's checkout.
 # Those settings' env keeps the tools' caches on disk (session_tool_env, bin/lib/temp-files.sh),
 # in ~/.cache/agent-team/sessions/coordinator/tools, emptied at each launch.
@@ -53,7 +53,9 @@
 # bin/lib/launch.sh). Once claude --bg has started it, the launch appends what it runs on to the
 # team home's sessions.jsonl, {ts, machine, name, category, model, model_from, effort,
 # effort_from} with the session's id, which team-checkpoint commits; a failed write is a warning
-# (launch_log).
+# (launch_log). Then it places the session (team-capacity place <id>), on Linux into the lead
+# slice where team-capacity install wrote it; a failed placement is a warning, and the launch
+# stands (launch_place).
 #
 # Its starting context, which every reply carries and every compaction starts from, holds only
 # what it uses. Its settings deny, by bare name, the tools it never calls (Artifact and its two
@@ -203,4 +205,5 @@ out=$(claude --bg --name coordinator \
 # A start of Daniel's own ends their stop; one the heartbeat made leaves a marker --stop wrote
 # during it.
 ((status != 0)) || [[ -n $unless_stopped ]] || rm -f "$marker"
+((status != 0)) || launch_place coordinator "$out"
 exit "$status"

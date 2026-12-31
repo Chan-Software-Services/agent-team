@@ -174,6 +174,7 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
             "changed_tests": "",
             "docs_check": "",
             "branch_ci": "",
+            "kept_pictures": "",
             "uptime": [],
             "visibility": "public",
             "confine": "off",
@@ -185,7 +186,7 @@ fn a_project_resolves_its_rooted_paths_and_the_defaults_a_project_without_a_key_
     let keys: Vec<String> = beta.as_object().expect("a table").keys().cloned().collect();
     assert_eq!(
         keys.join(" "),
-        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci uptime visibility confine design_watch notes_look test_commands",
+        "repo path base delivery merge_method required_checks task_dir docs toolkits pool local_checks changed_tests docs_check branch_ci kept_pictures uptime visibility confine design_watch notes_look test_commands",
         "the written keys keep the file's order, the defaults follow"
     );
     let alpha = registry.get("alpha").expect("alpha").resolved(home);
@@ -677,6 +678,45 @@ fn a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr() 
         &changed("delivery = \"direct-pr\"", "delivery = \"no-mistakes\""),
         &["alpha.branch_ci: needs delivery = \"direct-pr\", not \"no-mistakes\""],
     );
+}
+
+#[test]
+fn a_kept_pictures_is_a_directorys_relative_path_with_no_slash_at_its_end() {
+    let with = |value: &str| {
+        changed(
+            "branch_ci = \"ci.yml\"",
+            &format!("branch_ci = \"ci.yml\"\nkept_pictures = {value}"),
+        )
+    };
+    for bad in [
+        "3",
+        "[\"docs/pictures\"]",
+        "\"\"",
+        "\"/docs/pictures\"",
+        "\"~/pictures\"",
+        "\"docs/../pictures\"",
+        "\"docs/pictures/\"",
+        "\"./docs/pictures\"",
+        "\"docs//pictures\"",
+        "\"docs/./pictures\"",
+        "\".\"",
+    ] {
+        refused_with(
+            &with(bad),
+            &[
+                "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part",
+            ],
+        );
+    }
+    let registry = checked(&with("\"docs/pictures\"")).expect("valid");
+    let kept = |name: &str| {
+        registry
+            .get(name)
+            .expect("a project")
+            .kept_pictures
+            .as_deref()
+    };
+    assert_eq!((kept("alpha"), kept("beta")), (Some("docs/pictures"), None));
 }
 
 #[test]

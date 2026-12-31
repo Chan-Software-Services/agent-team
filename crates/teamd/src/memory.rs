@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use jiff::civil::Date;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
@@ -29,7 +29,8 @@ use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{
-    ProposalAmended, ProposalApproved, ProposalDropped, ProposalKind, ProposalProposed,
+    NewEvent, ProposalAmended, ProposalApproved, ProposalApprovedBy, ProposalDropped, ProposalKind,
+    ProposalProposed, ProposalSize,
 };
 use team_model::ids::{BodyHash, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::MEMORIES;
@@ -44,7 +45,6 @@ use crate::staged::Staged;
 
 pub const SURFACE: &str = "team-memory";
 const PRIORITY: u64 = 3;
-const SIZE: &str = "S";
 const REVIEW: &str = "memory review";
 
 #[derive(Debug)]
@@ -413,10 +413,14 @@ fn ticketed(
     append(
         platform,
         writer,
-        &[json!({
-            "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalAmended::KIND,
-            "proposal": id.as_str(), "kind": ProposalKind::Work.as_str(), "summary": summary,
-        })],
+        vec![NewEvent::team(
+            at,
+            ProposalAmended {
+                kind: Some(ProposalKind::Work),
+                summary: Some(summary.to_owned()),
+                ..ProposalAmended::new(id.clone())
+            },
+        )],
     )?;
     Ok(MemoryTicketAnswer {
         proposal: id.to_string(),
@@ -477,7 +481,7 @@ fn collected(
         kept: Vec::new(),
         unread: linked,
     };
-    let mut proposing: Vec<(Memory, Value)> = Vec::new();
+    let mut proposing: Vec<(Memory, ProposalProposed)> = Vec::new();
     let mut seen = HashSet::new();
     for source in sources {
         let split = memory::split(&source.text);
@@ -507,28 +511,33 @@ fn collected(
                 continue;
             }
             seen.insert((id.clone(), body.clone()));
-            let event = json!({
-                "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalProposed::KIND,
-                "proposal": id.as_str(), "kind": found.kind().as_str(), "project": source.project,
-                "summary": found.description, "priority": PRIORITY, "size": SIZE, "body": body,
-                "from": [task.as_str()],
-            });
-            proposing.push((found, event));
+            let proposed = ProposalProposed {
+                from: Some(vec![task.clone()]),
+                ..ProposalProposed::new(
+                    id,
+                    found.kind(),
+                    source.project.clone(),
+                    found.description.clone(),
+                    PRIORITY,
+                    ProposalSize::Small,
+                    body,
+                )
+            };
+            proposing.push((found, proposed));
         }
     }
-    for (found, event) in proposing {
+    for (found, proposed) in proposing {
+        let id = proposed.proposal.to_string();
         let batch = Batch {
             writer: WRITER.to_owned(),
-            events: vec![event.to_string()],
+            events: vec![NewEvent::team(at, proposed)],
             wait: Some(APPEND_WAIT),
             key: None,
         };
         bodies::append(platform, writer, &[found.text.as_bytes()], &batch, &|| {
             false
         })?;
-        if let Some(id) = event.get("proposal").and_then(Value::as_str) {
-            answer.opened.push(id.to_owned());
-        }
+        answer.opened.push(id);
     }
     Ok(Changed::Collected(answer))
 }
@@ -572,7 +581,6 @@ struct Approvable {
     project: String,
     memory: Memory,
     place: Place,
-    judged: Option<String>,
     task: Option<TaskId>,
 }
 
@@ -616,7 +624,9 @@ fn routed(
                 note.display()
             )));
         }
-        return Ok(Place::Topic(topic.clone()));
+        return Ok(Place::Topic {
+            topic: topic.clone(),
+        });
     }
     if !topics.is_empty() && !route.standalone {
         return Err(refused(format!(
@@ -626,7 +636,7 @@ fn routed(
     }
     let there = filing.text(&memory::index(project)?)?;
     roomy(project, &memory::indexed(there.as_deref(), memory))?;
-    Ok(Place::Index)
+    Ok(Place::Index {})
 }
 
 fn roomy(project: &str, index: &str) -> Result<(), Error> {
@@ -698,11 +708,13 @@ fn approvable(
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
     let filing = Filing { platform, home };
-    let (place, judged) = if route.replace {
-        let judged = replaced(&filing, id, &project, &memory, route)?;
-        (Place::Replace, Some(judged))
+    filing.no_old_copy(id)?;
+    let place = if route.replace {
+        Place::Replace {
+            judged: Some(replaced(&filing, id, &project, &memory, route)?),
+        }
     } else {
-        (routed(&filing, id, &project, &memory, route)?, None)
+        routed(&filing, id, &project, &memory, route)?
     };
     Ok(Approvable {
         id: id.clone(),
@@ -710,7 +722,6 @@ fn approvable(
         project,
         memory,
         place,
-        judged,
         task: replay.queue.from(id).first().cloned(),
     })
 }
@@ -732,21 +743,22 @@ fn approved(
         text: memory::stamp(&bare, approval.day, &approval.by)?,
         ..found.memory.clone()
     };
-    filing.stage(&id, &stamped, &found.place, found.judged.as_deref())?;
-    let mut event = Map::new();
-    event.insert("ts".to_owned(), json!(approval.at.as_str()));
-    event.insert("task".to_owned(), json!(TEAM_TASK));
-    event.insert("event".to_owned(), json!(ProposalApproved::KIND));
-    event.insert("proposal".to_owned(), json!(id.as_str()));
-    event.insert("by".to_owned(), json!("coordinator"));
-    if let Some(note) = approval.note {
-        event.insert("note".to_owned(), json!(note));
-    }
-    if let Err(error) = append(platform, writer, &[Value::Object(event)]) {
+    filing.stage(&id, &stamped, &found.place)?;
+    let approved = ProposalApproved {
+        proposal: id.clone(),
+        by: ProposalApprovedBy::Coordinator,
+        message: None,
+        note: approval.note.map(Into::into),
+    };
+    if let Err(error) = append(
+        platform,
+        writer,
+        vec![NewEvent::team(approval.at, approved)],
+    ) {
         filing.unstage(&id)?;
         return Err(error);
     }
-    let file = match filing.finish(&id, &found.project, &found.place) {
+    let file = match filing.finish(&id, &found.project) {
         Ok(Some(file)) => file,
         Ok(None) => memory::file(&found.project, &found.memory.name)?,
         Err(error) => {
@@ -758,13 +770,13 @@ fn approved(
     let index = memory::index(&found.project)?;
     let mut warnings = Vec::new();
     let listing = match &found.place {
-        Place::Index => Some((index.clone(), memory::index_line(&found.memory))),
-        Place::Topic(topic) => {
+        Place::Index {} => Some((index.clone(), memory::index_line(&found.memory))),
+        Place::Topic { topic } => {
             let note = filing.topic_note_file(&found.project, topic)?;
             let path = memory::directory(&found.project)?.join(note);
             Some((path, memory::topic_line(&found.memory)))
         }
-        Place::Replace => filing.listed_in(&found.project, &found.memory.name)?,
+        Place::Replace { .. } => filing.listed_in(&found.project, &found.memory.name)?,
     };
     match &listing {
         None => warnings.push(unlisted_warning(&file.display().to_string())),
@@ -809,28 +821,50 @@ fn dropped(
         home: &home,
     };
     let mut unfiled = None;
-    let mut waits = false;
+    let mut half_filed = false;
     if filed(proposal) {
         let project = replay.queue.project(id).unwrap_or_default().to_owned();
         let memory = body_of(platform, &home, proposal)?;
-        waits = filing.waits(id, &project, &memory.name)?;
-        if !waits {
-            filing.unstage(id)?;
-            let ledger = writer.held().look(platform)?;
-            if !holds_another(&filing, &ledger, replay, proposal, &project, &memory)? {
-                unfiled = filing.unfile(&project, &memory.name)?;
+        let file = memory::file(&project, &memory.name)?;
+        platform.file_state(&home.join(&file))?;
+        if let Some(error) = filing.turn(Some(id))?.remove(id) {
+            return Err(error);
+        }
+        let held = filing.text(&file)?;
+        match filing.text(&memory::staged(id))? {
+            Some(own) if held.as_ref() != Some(&own) => {
+                half_filed = true;
+                filing.put_right(&project, &own)?;
+            }
+            Some(_) | None => {
+                let ledger = writer.held().look(platform)?;
+                let shared = holds_another(&filing, &ledger, replay, proposal, &project, &memory)?;
+                if !shared && held.as_deref().is_some_and(is_daniels) {
+                    return Err(refused(format!(
+                        "{} is a memory of Daniel's word, which a memory review's ask retires: dropping {id} would remove it",
+                        file.display()
+                    )));
+                }
+                filing.unstage(id)?;
+                if !shared {
+                    unfiled = filing.unfile(&project, &memory.name)?;
+                }
             }
         }
     }
     append(
         platform,
         writer,
-        &[json!({
-            "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalDropped::KIND,
-            "proposal": id.as_str(), "reason": reason,
-        })],
+        vec![NewEvent::team(
+            at,
+            ProposalDropped {
+                proposal: id.clone(),
+                reason: reason.to_owned(),
+                note: None,
+            },
+        )],
     )?;
-    if waits {
+    if half_filed {
         filing.unstage(id)?;
     }
     Ok(MemoryDropAnswer {
@@ -974,16 +1008,25 @@ fn listed(platform: &dyn Platform, home: &Path, replay: &Replay) -> MemoryListAn
 fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec<String>, Error> {
     let filing = Filing { platform, home };
     let mut said = Vec::new();
-    for (id, place) in filing.left()? {
+    let unturned = filing.turn(None)?;
+    for (id, why) in &unturned {
+        said.push(format!(
+            "{id}'s staged copy cannot be turned from its old names, so nothing is filed from it: {why}"
+        ));
+    }
+    for id in filing.staged_proposals()? {
         let proposal = replay.queue.proposals().get(&id);
         match (proposal, replay.queue.project(&id)) {
             (Some(proposal), Some(project)) if filed(proposal) => {
-                match filing.finish(&id, project, &place) {
+                if unturned.contains_key(&id) {
+                    continue;
+                }
+                match filing.finish(&id, project) {
                     Ok(Some(file)) => said.push(format!(
                         "{id} was approved before teamd stopped: filed {}",
                         file.display()
                     )),
-                    Ok(None) => {}
+                    Ok(None) => filing.unstage(&id)?,
                     Err(error) => said.push(format!(
                         "{id} was approved before teamd stopped and is not filed: {error}"
                     )),
@@ -1000,10 +1043,14 @@ fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec
     Ok(said)
 }
 
-fn append(platform: &dyn Platform, writer: &mut Writer, events: &[Value]) -> Result<(), Error> {
+fn append(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    events: Vec<NewEvent>,
+) -> Result<(), Error> {
     let batch = Batch {
         writer: WRITER.to_owned(),
-        events: events.iter().map(Value::to_string).collect(),
+        events,
         wait: Some(APPEND_WAIT),
         key: None,
     };

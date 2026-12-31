@@ -10,6 +10,7 @@ use team_core::notice::{self, LeftOut, Notice};
 use team_core::replay::Replay;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{Class, EffectReason, Reason};
+use team_model::event::NewEvent;
 
 const ID: &str = "20261202T213300Z-0a1b2c";
 const TS: &str = "2026-12-02T21:34:00Z";
@@ -53,8 +54,8 @@ fn failed(id: &str, session: &str) -> Value {
     )
 }
 
-fn effect_line(line: &str) -> Value {
-    serde_json::from_str(line).unwrap()
+fn effect_line(event: &NewEvent) -> Value {
+    Value::Object(event.object().unwrap())
 }
 
 fn texts(replay: &Replay) -> Vec<String> {
@@ -72,6 +73,35 @@ fn a_recorded_report_s_notice_names_its_launch_kind_and_next() {
         texts(&replay),
         [format!(
             "T7 report {ID} from T7-builder-03: failed; next: team-next T7 --report {ID}"
+        )]
+    );
+}
+
+#[test]
+fn an_allowed_way_taken_owes_no_notice_and_a_block_beside_it_still_does() {
+    let taken = "20261202T213200Z-0a1b2c";
+    let replay = replayed(&[
+        launch(SESSION, "03"),
+        stamped(
+            json!({"task": "T7", "event": "denied", "role": "builder", "session": SESSION,
+                   "what": "mv", "why": "command-guard refused the jar move",
+                   "way": "moved it by its full name"}),
+            taken,
+            "allowed-way",
+            SESSION,
+        ),
+        stamped(
+            json!({"task": "T7", "event": "blocked", "what": "the pantry is shut",
+                   "why": "no key fits"}),
+            ID,
+            "blocked",
+            SESSION,
+        ),
+    ]);
+    assert_eq!(
+        texts(&replay),
+        [format!(
+            "T7 report {ID} from T7-builder-03: blocked; next: team-next T7 --report {ID}"
         )]
     );
 }

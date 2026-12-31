@@ -47,7 +47,7 @@ sessions() {
   only_checks 247-resources.sh
   fake_process 100 99 "$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)" claude
   fake_process 200 199 "$(user_cgroup agent-team-T9-b1b2c3d4.scope agent-team-T9.slice)" claude
-  fake_process 300 1 - claude
+  fake_process 300 1 "$(user_cgroup agent-lead-c0ffee00.scope agent-lead.slice)" claude
   sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-planner 200" "c0ffee00 coordinator 300" "d1b2c3d4 T11-builder 500"
   run_bin -0 team-doctor
   assert_equal "$(line_of resources)" "PASS resources: $LEVEL; systemd backend: agent-team.slice holds the team, 2 live team sessions in it"

@@ -154,10 +154,14 @@ string_id!(
 impl Ts {
     #[must_use]
     pub fn at(time: SystemTime) -> Ts {
-        let seconds = time.duration_since(UNIX_EPOCH).map_or(0, |since| {
+        Ts::at_second(time.duration_since(UNIX_EPOCH).map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        });
-        Ts(crate::time::whole_second(seconds).to_string())
+        }))
+    }
+
+    #[must_use]
+    pub fn at_second(second: i64) -> Ts {
+        Ts(crate::time::whole_second(second).to_string())
     }
 }
 
@@ -437,6 +441,14 @@ fn proposal_id(text: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         && !text.ends_with(".md")
+}
+
+#[must_use]
+pub fn slug(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_lowercase() || first.is_ascii_digit())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 string_id!(FindingId, finding_id, IdReason::InvalidFindingId);

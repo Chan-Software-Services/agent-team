@@ -18,9 +18,10 @@ setup() {
   # The coordinator's access file: Daniel's ids, and the groups the coordinator hears.
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757", 758], "groups": {"1562486564871995482": {"requireMention": false, "allowFrom": []}}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
-  # claude answers `agents --json --all` from $BATS_TEST_TMPDIR/sessions.json and `mcp list` from
-  # $BATS_TEST_TMPDIR/mcp-list.txt; each call records whether the launch lock was free while it
-  # ran, and the launch its cwd and whether it inherited the lock's file.
+  # claude answers `agents --json --all` from $BATS_TEST_TMPDIR/sessions.json, `agents --json` from
+  # it with the launched session added, and `mcp list` from $BATS_TEST_TMPDIR/mcp-list.txt; each
+  # call records whether the launch lock was free while it ran, and the launch its cwd and whether
+  # it inherited the lock's file.
   echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
   cat >"$BATS_TEST_TMPDIR/mcp-list.txt" <<'TXT'
 Checking MCP server health…
@@ -34,6 +35,26 @@ TXT
   stub_script claude <<'EOF'
 lock=$HOME/.local/state/agent-team/assistant-launch.lock
 if flock -n "$lock" true; then held=free; else held=held; fi
+inherited_lock() {
+  local fd
+  # Each open file by device and inode, through /dev/fd as both Linux and macOS have it.
+  for fd in /dev/fd/*; do
+    [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) != "$(stat -c %d:%i "$lock")" ]] || return 0
+  done
+  return 1
+}
+# team-capacity place's listing, the only one without --all, recorded apart since only Linux makes
+# it: whether the lock was held, the launch logged and the lock's file inherited, and the list
+# with the session just launched in it.
+if [[ $1 == agents && " $* " != *" --all "* ]]; then
+  logged=unlogged
+  [[ ! -s $TEAM_HOME/sessions.jsonl ]] || logged=logged
+  ! inherited_lock || logged+=' inherited'
+  echo "$held $logged" >>"$STUB_CALLS/claude.place"
+  jq '. + [{id: "4d5e6f70", name: "assistant", pid: 4242, kind: "background", state: "working"}]' \
+    "$BATS_TEST_TMPDIR/sessions.json"
+  exit 0
+fi
 if [[ $1 == agents ]]; then
   echo "agents $held" >>"$STUB_CALLS/claude.lock"
   cat "$BATS_TEST_TMPDIR/sessions.json"
@@ -47,11 +68,7 @@ if [[ $1 == mcp ]]; then
 fi
 echo "launch $held" >>"$STUB_CALLS/claude.lock"
 printf '%s\n' "$PWD" >>"$STUB_CALLS/claude.cwd"
-for fd in /dev/fd/*; do
-  if [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) == "$(stat -c %d:%i "$lock")" ]]; then
-    echo "launch inherited the lock" >>"$STUB_CALLS/claude.lock"
-  fi
-done
+! inherited_lock || echo "launch inherited the lock" >>"$STUB_CALLS/claude.lock"
 echo "Started background session 4d5e6f70 (assistant). Attach with: claude attach 4d5e6f70"
 exit "$(cat "$BATS_TEST_TMPDIR/launch.status" 2>/dev/null || echo 0)"
 EOF
@@ -71,6 +88,20 @@ session() {
 # sessions <session json>...: the list `claude agents --json --all` prints.
 sessions() {
   printf '%s\n' "$@" | jq -s . >"$BATS_TEST_TMPDIR/sessions.json"
+}
+
+# The launcher's own claude calls: all but team-capacity place's listing, which only Linux makes.
+launcher_calls() {
+  stub_calls claude | grep -vx '\["agents","--json"\]'
+}
+
+# lead_slice: Linux with the lead slice installed, and the process of the session a launch starts,
+# which team-capacity place moves there.
+lead_slice() {
+  stub_command uname && stub_reply uname Linux
+  fake_placement
+  mkdir -p "$HOME/.config/systemd/user" && touch "$HOME/.config/systemd/user/agent-lead.slice"
+  fake_process 4242 1 - claude --bg
 }
 
 # The launch command line, with the given first prompt or the default one: launch_argv [<prompt>]
@@ -114,14 +145,14 @@ assert_nothing_written() {
   cd "$BATS_TEST_TMPDIR"
   run_bin -0 claude-assistant
   assert_contains "$output" "Started background session 4d5e6f70 (assistant)"
-  assert_equal "$(stub_calls claude)" "$(printf '%s\n%s\n%s' '["agents","--json","--all"]' '["mcp","list"]' "$(launch_argv)")"
+  assert_equal "$(launcher_calls)" "$(printf '%s\n%s\n%s' '["agents","--json","--all"]' '["mcp","list"]' "$(launch_argv)")"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$TEAM_HOME"
   assert_equal "$(cat "$STUB_CALLS/claude.mcp-cwd")" "$TEAM_HOME"
 }
 
 @test "--prompt replaces the first prompt, as team-resume starts it" {
   run_bin -0 claude-assistant --prompt "You are the assistant, resuming on home-pc."
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv "You are the assistant, resuming on home-pc.")"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv "You are the assistant, resuming on home-pc.")"
 }
 
 @test "a malformed command line is a usage error, launching nothing" {
@@ -166,7 +197,7 @@ assert_nothing_written() {
   sessions "$(session 1a2b3c4d 1a2b3c4d-5555 assistant stopped)" "$(session 22222222 22222222-b T0-assistant working)" \
     "$(session 33333333 33333333-c Assistant working)" "$(session 44444444 44444444-d coordinator working)"
   run_bin -0 claude-assistant
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
 }
 
 @test "an unreadable session list refuses the launch" {
@@ -317,7 +348,7 @@ assert_nothing_written() {
   assert_equal "$(jq -c '[has("model"), has("effortLevel"), has("autoCompactWindow"), (.env | has("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))]' "$settings")" \
     '[false,false,false,false]'
   local argv
-  argv=$(stub_calls claude | tail -n 1)
+  argv=$(launcher_calls | tail -n 1)
   assert_equal "$(jq -c 'map(select(. == "--model" or . == "--effort" or . == "--strict-mcp-config"))' <<<"$argv")" '[]'
   # Its one plugin directory is its own, never the coordinator's skills.
   assert_equal "$(jq -c '[indices("--plugin-dir")[] as $i | .[$i + 1]]' <<<"$argv")" \
@@ -566,7 +597,7 @@ chromium_alone() {
   assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"anthropic-skills:docs":"off"}'
   personal_skill grilling
   run_bin -0 claude-assistant
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
   assert_equal "$(jq -c .skillOverrides "$state/assistant.settings.json")" '{"grilling":"off","anthropic-skills:docs":"off"}'
 }
 
@@ -673,6 +704,58 @@ load_check_argv() {
     $prompt]'
 }
 
+@test "on Linux a launched assistant is placed in the lead slice, once its launch is logged" {
+  lead_slice
+  # A live team session outside its slice, which a place with no id would move too.
+  sessions "$(session 9a8b7c6d 9a8b7c6d-1111 T14-builder idle | jq -c '.pid = 4343')"
+  fake_process 4343 1 - claude --bg
+  local before
+  before=$(cgroup_of 4343)
+  run_bin -0 --separate-stderr claude-assistant
+  assert_equal "$(cgroup_of 4242)" "$(user_cgroup agent-lead-4d5e6f70.scope agent-lead.slice)"
+  assert_equal "$(cgroup_of 4343)" "$before"
+  # place listed the sessions once, after the launch was logged, without the launch lock's file.
+  assert_equal "$(cat "$STUB_CALLS/claude.place")" "held logged"
+  assert_equal "$output" "Started background session 4d5e6f70 (assistant). Attach with: claude attach 4d5e6f70"
+  assert_equal "$stderr" ""
+}
+
+@test "an assistant that cannot be placed is one warning line, and its launch stands" {
+  lead_slice
+  echo 4242 >"$STUB_FIXTURES/busctl-refuse"
+  run_bin -0 --separate-stderr claude-assistant
+  assert_equal "$stderr" \
+    "claude-assistant: warning: could not place assistant 4d5e6f70 (pid 4242) in agent-lead.slice: Call failed: Access denied; the launch stands"
+  assert_equal "$output" "Started background session 4d5e6f70 (assistant). Attach with: claude attach 4d5e6f70"
+  assert_equal "$(launcher_calls | tail -n 1 | jq -r '.[0]')" --bg
+}
+
+@test "a failed launch, one refused for a running assistant, and the load check place nothing" {
+  lead_slice
+  echo 3 >"$BATS_TEST_TMPDIR/launch.status"
+  run_bin -3 claude-assistant
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 assistant working)"
+  run_bin -1 claude-assistant
+  # The load check's session is not the assistant.
+  echo 0 >"$BATS_TEST_TMPDIR/launch.status"
+  mkdir -p "$BATS_TEST_TMPDIR/load-check"
+  run_bin -0 claude-assistant --load-check "$BATS_TEST_TMPDIR/load-check" --prompt "Reply with OK and nothing else."
+  [[ ! -e $STUB_CALLS/claude.place ]]
+  assert_equal "$(stub_calls busctl)" ""
+}
+
+@test "without the lead slice, on Linux or on macOS, the assistant's launcher prints only what claude does" {
+  stub_command uname && stub_reply uname Linux
+  run_bin -0 --separate-stderr claude-assistant
+  assert_equal "$output" "Started background session 4d5e6f70 (assistant). Attach with: claude attach 4d5e6f70"
+  assert_equal "$stderr" ""
+  as_macos
+  run_bin -0 --separate-stderr claude-assistant
+  assert_equal "$output" "Started background session 4d5e6f70 (assistant). Attach with: claude attach 4d5e6f70"
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls busctl)" ""
+}
+
 @test "--load-check launches T0-assistant in the worktree with no Discord, printing its id alone" {
   local wt=$BATS_TEST_TMPDIR/load-check
   mkdir -p "$wt"
@@ -720,7 +803,7 @@ load_check_argv() {
   rm "$HOME/.claude/channels/discord/access.json"
   TEAM_ASSISTANT_CHANNEL='' run_bin -0 claude-assistant --load-check "$wt"
   assert_equal "$output" 4d5e6f70
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(load_check_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(load_check_argv)"
   # The live assistant's settings stay as they were.
   [[ ! -e $state/assistant.settings.json ]]
 }
@@ -774,7 +857,7 @@ session_lines() {
   mkdir -p "$HOME/.claude"
   echo '{"model": "opus", "effortLevel": "high"}' >"$HOME/.claude/settings.json"
   run_bin -0 claude-assistant
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"assistant","category":"assistant","model":"opus","model_from":"settings","effort":"high","effort_from":"settings","id":"4d5e6f70"}'
 }
@@ -784,7 +867,7 @@ session_lines() {
     '"assistant" = { model = "sonnet", effort = "medium", subagent_model = "haiku" }' \
     '"coordinator" = { model = "fable" }'
   run_bin -0 claude-assistant
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(launch_argv)" --model sonnet --effort medium)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(with_flags "$(launch_argv)" --model sonnet --effort medium)"
   assert_equal "$(jq -c '.env | [.CLAUDE_CODE_SUBAGENT_MODEL, has("CLAUDE_CODE_SUBAGENT_EFFORT")]' "$state/assistant.settings.json")" '["haiku",false]'
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"assistant","category":"assistant","model":"sonnet","model_from":"config","effort":"medium","effort_from":"config","id":"4d5e6f70","subagent_model":"haiku"}'
@@ -808,7 +891,7 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-assistant
   assert_equal "$stderr" "claude-assistant: models.toml does not read: $first; launching on the settings' model"
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
   assert_equal "$(jq -c '[.model_from, .effort_from]' "$TEAM_HOME/sessions.jsonl")" '["default","default"]'
 }
 
@@ -829,12 +912,12 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
   models '"default" = { model = "opus", effort = "high" }' '"assistant" = { model = "sonnet", subagent_effort = "low" }'
   run_bin -0 claude-assistant --load-check "$wt"
   assert_equal "$output" 4d5e6f70
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(load_check_argv)" --model sonnet --effort high)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(with_flags "$(load_check_argv)" --model sonnet --effort high)"
   assert_equal "$(jq -c '.env.CLAUDE_CODE_SUBAGENT_EFFORT' "$state/assistant-load-check.settings.json")" '"low"'
   models '"default" = { model = "opus", effort = "high" }' '"assistant" = { model = "sonnet" }' \
     '"assistant.load-check" = { model = "haiku", effort = "low" }'
   run_bin -0 claude-assistant --load-check "$wt"
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(with_flags "$(load_check_argv)" --model haiku --effort low)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(with_flags "$(load_check_argv)" --model haiku --effort low)"
   # Its settings are written afresh: the earlier subagent effort is gone.
   assert_equal "$(jq -c '.env | has("CLAUDE_CODE_SUBAGENT_EFFORT")' "$state/assistant-load-check.settings.json")" false
   [[ ! -e $TEAM_HOME/sessions.jsonl ]]

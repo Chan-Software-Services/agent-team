@@ -19,10 +19,10 @@ use team_core::items::notices::{
 };
 use team_model::effect::{EffectKey, EffectKind, EffectName, EffectState};
 use team_model::error::{Error, ItemReason};
+use team_model::event::NewEvent;
 use team_model::ids::{DoorRef, TaskId, Ts};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
-use team_model::word::WordState;
 use team_model::zone::Shown;
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -137,28 +137,24 @@ async fn run(
             row,
             wanted,
             taken_at: taken_at.as_deref(),
-            now: &now,
+            now: now.as_str(),
             remind_minutes: remind,
             dropped,
         },
         &|item| standing.used(item),
     )?;
-    let mut lines: Vec<String> = plan
+    let mut lines: Vec<NewEvent> = plan
         .opened
         .iter()
         .filter_map(|id| plan.notices.iter().find(|notice| notice.id == *id))
-        .map(|notice| opened_line(notice).to_string())
-        .collect();
+        .map(opened_line)
+        .collect::<Result<_, _>>()?;
     lines.extend(
         plan.closed
             .iter()
-            .map(|closed| closed_line(&closed.notice.id, closed.why, &now).to_string()),
+            .map(|closed| closed_line(&closed.notice.id, closed.why, &now)),
     );
-    lines.extend(
-        plan.retexted
-            .iter()
-            .map(|notice| digest_line(notice, &now).to_string()),
-    );
+    lines.extend(plan.retexted.iter().map(|notice| digest_line(notice, &now)));
     let mut push = None;
     if !lines.is_empty() {
         let batched = append_all(shared, lines, None).await?;
@@ -181,7 +177,7 @@ async fn run(
                     .messages
                     .first()
                     .and_then(|id| DoorRef::discord(id.clone()).ok()),
-                &now,
+                now.as_str(),
             ),
         );
         actions.push(acted);
@@ -272,14 +268,20 @@ async fn act(
         Do::End => match row.end {
             Some(NoticeEnd::Edit) => (
                 notice.text.clone(),
-                notice
-                    .message
-                    .clone()
-                    .map(|message| (message, format!("{RESOLVED} {}.", local_clock(&now, &zone)))),
+                notice.message.clone().map(|message| {
+                    (
+                        message,
+                        format!("{RESOLVED} {}.", local_clock(now.as_str(), &zone)),
+                    )
+                }),
             ),
             Some(NoticeEnd::Post) | None => {
                 let end = ends.get(&notice.key).cloned().unwrap_or_else(|| {
-                    format!("Resolved at {}: {}", local_clock(&now, &zone), notice.text)
+                    format!(
+                        "Resolved at {}: {}",
+                        local_clock(now.as_str(), &zone),
+                        notice.text
+                    )
                 });
                 if told {
                     (end, None)
@@ -298,7 +300,7 @@ async fn act(
     let key = EffectKey {
         effect: EffectKind::DoorPost.into(),
         target: "coordinator".to_owned(),
-        key: effect_key(&notice.id, action.act, &now),
+        key: effect_key(&notice.id, action.act, now.as_str()),
     };
     let mut acted = NoticeActed {
         act: action.act.name().to_owned(),
@@ -314,7 +316,7 @@ async fn act(
         told,
     };
     let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
-    let claimed = match effects::claim(&mut machine, TaskId::team().as_str(), &key, &now) {
+    let claimed = match effects::claim(&mut machine, TaskId::team().as_str(), &key, now.as_str()) {
         Ok(line) => posts::claim(shared, line).await,
         Err(error) => Err(error),
     };
@@ -332,7 +334,13 @@ async fn act(
     let at = posts::now();
     let settle = outcome.failure.clone().map_or(Settle::Done, Settle::Failed);
     let mut lines = Vec::new();
-    match effects::settle(&mut machine, TaskId::team().as_str(), &key, &settle, &at) {
+    match effects::settle(
+        &mut machine,
+        TaskId::team().as_str(),
+        &key,
+        &settle,
+        at.as_str(),
+    ) {
         Ok(line) => lines.push(line),
         Err(error) => {
             acted.reason = Some(error.to_string());
@@ -342,15 +350,15 @@ async fn act(
     let ok = outcome.failure.is_none();
     match (action.act, ok) {
         (Do::Post, true) => {
-            lines.push(surfaced_line(notice, &outcome.messages, &posted, &at).to_string());
+            lines.push(surfaced_line(notice, &outcome.messages, &posted, &at));
         }
         (Do::Remind, true) => {
             if let Some(message) = outcome.messages.first() {
-                lines.push(reminded_line(&notice.id, message, &at).to_string());
+                lines.push(reminded_line(&notice.id, message, &at));
             }
         }
         (Do::End, _) if ok || !row.retry_end => {
-            lines.push(ended_line(&notice.id, &at, !ok).to_string());
+            lines.push(ended_line(&notice.id, &at, !ok));
         }
         (Do::Post | Do::Remind | Do::End, _) => {}
     }
@@ -385,6 +393,7 @@ pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -
         mentions: DoorMentions::None,
         mention_owner: false,
         flags,
+        followed_by: Vec::new(),
     };
     let answered = posts::run(shared, "a notice's post", job).await;
     match answered {
@@ -589,7 +598,7 @@ fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
         ),
         word_wanted(
             &snapshot.notices,
-            snapshot.words.all(),
+            &snapshot.words,
             &shared.identity.started_at,
             now,
         ),
@@ -738,7 +747,7 @@ fn claim_of(detail: &Value) -> Option<Claim> {
 #[must_use]
 pub fn word_wanted(
     standing: &notices::Notices,
-    words: &[team_core::words::Word],
+    words: &team_core::words::Words,
     started: &str,
     now: Time,
 ) -> Vec<Wanted> {
@@ -749,8 +758,7 @@ pub fn word_wanted(
             .any(|notice| notice.source == WORD_SOURCE && notice.key == word.id.as_str())
     };
     words
-        .iter()
-        .filter(|word| word.state == WordState::Deferred)
+        .deferred()
         .filter(|word| stands_already(word) || has_stood(&word.since, started, now))
         .map(|word| {
             let message = word.id.as_str().rsplit('/').next().unwrap_or_default();
@@ -779,7 +787,7 @@ fn has_stood(since: &Ts, started: &str, now: Time) -> bool {
 }
 
 struct Left {
-    lines: Vec<String>,
+    lines: Vec<NewEvent>,
     opened: usize,
 }
 

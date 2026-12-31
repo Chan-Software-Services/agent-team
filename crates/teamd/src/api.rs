@@ -39,6 +39,7 @@ use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{DoorReason, Error, GuardReason, ReportReason, TeamdReason};
+use team_model::event::compact;
 use team_model::ids::TaskId;
 use team_model::session::Sessions;
 use team_platform::socket::Hangup;
@@ -353,14 +354,16 @@ pub fn principal(
 pub fn target(principal: &Principal, method: &str, path: &str) -> Result<Target, Error> {
     let target = Method::from_wire(method)
         .and_then(|parsed| Target::parse(parsed, path))
-        .ok_or_else(|| {
-            Error::from(TeamdReason::NoSuchRoute {
-                method: method.to_owned(),
-                path: path.to_owned(),
-            })
-        })?;
+        .ok_or_else(|| no_such_route(method, path))?;
     authorize(principal, target.verb())?;
     Ok(target)
+}
+
+fn no_such_route(method: &str, path: &str) -> Error {
+    Error::from(TeamdReason::NoSuchRoute {
+        method: method.to_owned(),
+        path: path.to_owned(),
+    })
 }
 
 pub async fn connection(
@@ -438,7 +441,7 @@ async fn answer(
     let target = target(&principal, request.method().as_str(), request.uri().path())?;
     let sender = sender(shared, caller.pid, &principal, target.verb()).await?;
     match target {
-        Target::Events => {
+        Target::Of(Verb::Events) => {
             let after = stream::after(request.uri().query())?;
             stream::open(shared, &principal, after, caller.stopping).map(Reply::Stream)
         }
@@ -455,30 +458,38 @@ async fn answer(
                 verb: Verb::DoorResult,
             })),
         },
-        Target::Hello => json(&hello(shared)),
-        Target::Status => json(&status(shared)?),
-        Target::Append => json(&append(shared, caller.hangup, request.into_body()).await?),
-        Target::Sessions => json(&sessions_of(shared).await?),
+        Target::Of(Verb::ReportShow | Verb::DoorResult) => Err(no_such_route(
+            request.method().as_str(),
+            request.uri().path(),
+        )),
+        Target::Of(Verb::Hello) => json(&hello(shared)),
+        Target::Of(Verb::Status) => json(&status(shared)?),
+        Target::Of(Verb::Append) => {
+            json(&append(shared, caller.hangup, request.into_body()).await?)
+        }
+        Target::Of(Verb::Sessions) => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
-        Target::Uptake => json(&uptake::answer(shared, read(request.into_body()).await?).await?),
-        Target::Report => {
+        Target::Of(Verb::Uptake) => {
+            json(&uptake::answer(shared, read(request.into_body()).await?).await?)
+        }
+        Target::Of(Verb::Report) => {
             let report = read(request.into_body()).await?;
             json(&reports::take(shared, caller.pid, report).await?)
         }
-        Target::LeaseStatus => {
+        Target::Of(Verb::LeaseStatus) => {
             json(&detached(shared, |shared| async move { shared.lease.status().await }).await?)
         }
-        Target::LeaseCheck => {
+        Target::Of(Verb::LeaseCheck) => {
             json(&detached(shared, |shared| async move { shared.lease.check().await }).await?)
         }
-        Target::LeaseTake => {
+        Target::Of(Verb::LeaseTake) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| take(shared, request)).await?)
         }
-        Target::LeaseRenew => {
+        Target::Of(Verb::LeaseRenew) => {
             json(&detached(shared, |shared| async move { shared.lease.renew().await }).await?)
         }
-        Target::LeaseRelease => {
+        Target::Of(Verb::LeaseRelease) => {
             let request = read(request.into_body()).await?;
             json(
                 &detached(shared, |shared| async move {
@@ -487,7 +498,7 @@ async fn answer(
                 .await?,
             )
         }
-        Target::LeaseAnchor => {
+        Target::Of(Verb::LeaseAnchor) => {
             let request = read(request.into_body()).await?;
             json(
                 &detached(shared, |shared| async move {
@@ -496,179 +507,194 @@ async fn answer(
                 .await?,
             )
         }
-        Target::Post => {
+        Target::Of(Verb::Post) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::post(shared, sender, request)).await?)
         }
-        Target::ConversationOpen => {
+        Target::Of(Verb::ConversationOpen) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::open(shared, request, caller.hangup)).await?)
         }
-        Target::ConversationArchive => {
+        Target::Of(Verb::ConversationArchive) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::archive(shared, request)).await?)
         }
-        Target::Ask => {
+        Target::Of(Verb::Ask) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| asks::ask(shared, request)).await?)
         }
-        Target::AnswerAsk => {
+        Target::Of(Verb::AnswerAsk) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| asks::answer(shared, request)).await?)
         }
-        Target::ReadWord => {
+        Target::Of(Verb::ReadWord) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::read(shared, request)).await?)
         }
-        Target::LogWord => {
+        Target::Of(Verb::LogWord) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::log(shared, request)).await?)
         }
-        Target::ListInbox => json(&detached(shared, inbox::list).await?),
-        Target::PreferenceList => json(&detached(shared, preferences::list).await?),
-        Target::PreferencePropose => {
+        Target::Of(Verb::ListInbox) => json(&detached(shared, inbox::list).await?),
+        Target::Of(Verb::PreferenceList) => json(&detached(shared, preferences::list).await?),
+        Target::Of(Verb::PreferencePropose) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| preferences::propose(shared, request)).await?)
         }
-        Target::PreferenceSettle => {
+        Target::Of(Verb::PreferenceSettle) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| preferences::settle(shared, request)).await?)
         }
-        Target::AdoptInbox => json(&detached(shared, inbox::adopt).await?),
-        Target::PostInbox => {
+        Target::Of(Verb::AdoptInbox) => json(&detached(shared, inbox::adopt).await?),
+        Target::Of(Verb::PostInbox) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| inbox_post::post(shared, request)).await?)
         }
-        Target::OweAdd => {
+        Target::Of(Verb::OweAdd) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::add(shared, request)).await?)
         }
-        Target::OweDone => {
+        Target::Of(Verb::OweDone) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::done(shared, request)).await?)
         }
-        Target::OweRenew => {
+        Target::Of(Verb::OweRenew) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::renew(shared, request)).await?)
         }
-        Target::OweList => json(&detached(shared, owes::list).await?),
-        Target::NoticeJudge => {
+        Target::Of(Verb::OweList) => json(&detached(shared, owes::list).await?),
+        Target::Of(Verb::NoticeJudge) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| notices::judge(shared, request)).await?)
         }
-        Target::NoticeList => json(&detached(shared, notices::list).await?),
-        Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
-        Target::UptimeRun => json(&detached(shared, uptime::run).await?),
-        Target::Queue => json(&detached(shared, queue::list).await?),
-        Target::QueuePropose => {
+        Target::Of(Verb::NoticeList) => json(&detached(shared, notices::list).await?),
+        Target::Of(Verb::UptimeStatus) => json(&detached(shared, uptime::status_of).await?),
+        Target::Of(Verb::UptimeRun) => json(&detached(shared, uptime::run).await?),
+        Target::Of(Verb::Queue) => json(&detached(shared, queue::list).await?),
+        Target::Of(Verb::QueuePropose) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::propose(shared, request)).await?)
         }
-        Target::QueueAmend => {
+        Target::Of(Verb::QueueAmend) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::amend(shared, request)).await?)
         }
-        Target::QueueReady => {
+        Target::Of(Verb::QueueReady) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::ready(shared, request)).await?)
         }
-        Target::QueueApprove => {
+        Target::Of(Verb::QueueApprove) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::approve(shared, request)).await?)
         }
-        Target::QueueDrop => {
+        Target::Of(Verb::QueueDrop) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::drop(shared, request)).await?)
         }
-        Target::QueueTake => {
+        Target::Of(Verb::QueueTake) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::take(shared, request)).await?)
         }
-        Target::QueueSet => {
+        Target::Of(Verb::QueueSet) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| queue_verbs::set(shared, request)).await?)
         }
-        Target::QueueTidy => json(&detached(shared, queue_verbs::tidy).await?),
-        Target::QueueImport => json(&detached(shared, queue_verbs::import).await?),
-        Target::FindingsRecord => {
+        Target::Of(Verb::QueueTidy) => json(&detached(shared, queue_verbs::tidy).await?),
+        Target::Of(Verb::QueueImport) => json(&detached(shared, queue_verbs::import).await?),
+        Target::Of(Verb::FindingsRecord) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| findings::record(shared, request)).await?)
         }
-        Target::FindingsTriage => {
+        Target::Of(Verb::FindingsTriage) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| findings::triage(shared, request)).await?)
         }
-        Target::FindingsList => json(&detached(shared, findings::list).await?),
-        Target::FindingsNumbers => {
+        Target::Of(Verb::FindingsList) => json(&detached(shared, findings::list).await?),
+        Target::Of(Verb::FindingsLook) => {
+            let query =
+                team_api::wire::FindingsLookQuery::parse(request.uri().query()).map_err(|why| {
+                    Error::from(team_model::error::ItemReason::FindingsRefused(
+                        why.to_string(),
+                    ))
+                })?;
+            json(&detached(shared, |shared| findings::look(shared, query)).await?)
+        }
+        Target::Of(Verb::FindingsApply) => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::apply(shared, request)).await?)
+        }
+        Target::Of(Verb::FindingsNumbers) => {
             let query = team_api::wire::FindingsNumbersQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;
             json(&detached(shared, |shared| findings::numbers(shared, query)).await?)
         }
-        Target::ConsultRecord => {
+        Target::Of(Verb::ConsultRecord) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::record(shared, request)).await?)
         }
-        Target::ConsultCheck => {
+        Target::Of(Verb::ConsultCheck) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::check(shared, request)).await?)
         }
-        Target::ConsultList => {
+        Target::Of(Verb::ConsultList) => {
             let query = team_api::wire::ConsultListQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::ConsultsRefused(why)))?;
             json(&detached(shared, |shared| consults::list(shared, query)).await?)
         }
-        Target::MemoryCollect => {
+        Target::Of(Verb::MemoryCollect) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::collect(shared, request)).await?)
         }
-        Target::ZoneSet => {
+        Target::Of(Verb::ZoneSet) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| zone::set(shared, caller.pid, request)).await?)
         }
-        Target::DayList => json(&detached(shared, |shared| day::list(shared, caller.pid)).await?),
-        Target::DayAdd => {
+        Target::Of(Verb::DayList) => {
+            json(&detached(shared, |shared| day::list(shared, caller.pid)).await?)
+        }
+        Target::Of(Verb::DayAdd) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| day::add(shared, caller.pid, request)).await?)
         }
-        Target::DayDone => {
+        Target::Of(Verb::DayDone) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| day::done(shared, caller.pid, request)).await?)
         }
-        Target::DayKeep => {
+        Target::Of(Verb::DayKeep) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| day::keep(shared, caller.pid, request)).await?)
         }
-        Target::DayDrop => {
+        Target::Of(Verb::DayDrop) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| day::drop(shared, caller.pid, request)).await?)
         }
-        Target::DayDate => {
+        Target::Of(Verb::DayDate) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| day::date(shared, caller.pid, request)).await?)
         }
-        Target::MemoryList => json(&detached(shared, memory::list).await?),
-        Target::MemoryDue => {
+        Target::Of(Verb::MemoryList) => json(&detached(shared, memory::list).await?),
+        Target::Of(Verb::MemoryDue) => {
             let query = team_api::wire::MemoryDueQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::MemoryRefused(why)))?;
             json(&detached(shared, |shared| memory::due(shared, query)).await?)
         }
-        Target::MemoryApprove => {
+        Target::Of(Verb::MemoryApprove) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::approve(shared, request)).await?)
         }
-        Target::MemoryDrop => {
+        Target::Of(Verb::MemoryDrop) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::drop(shared, request)).await?)
         }
-        Target::MemoryRegroup => {
+        Target::Of(Verb::MemoryRegroup) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::regroup(shared, request)).await?)
         }
-        Target::MemoryRevise => {
+        Target::Of(Verb::MemoryRevise) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::revise(shared, request)).await?)
         }
-        Target::MemoryTicket => {
+        Target::Of(Verb::MemoryTicket) => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::ticket(shared, request)).await?)
         }
@@ -928,10 +954,13 @@ async fn take(shared: Arc<Shared>, request: LeaseTakeRequest) -> Result<LeaseAns
         shared.rechecks.want(Recheck::All);
     }
     if let Some(record) = taken.record {
-        let line = ledger::compact(&record);
+        let line = record.object().map_or_else(
+            |error| error.to_string(),
+            |object| compact(&serde_json::Value::Object(object)),
+        );
         let request = Request {
             writer: lease::WRITER.to_owned(),
-            event: line.clone(),
+            event: record,
             wait: None,
             key: None,
         };
@@ -985,8 +1014,8 @@ async fn append(
         return Err(Error::from(TeamdReason::AppendKeyReserved(key.to_owned())));
     }
     let job = Request {
+        event: ledger::read_value(request.event, &request.writer)?,
         writer: request.writer,
-        event: ledger::compact(&request.event),
         wait: request.wait_seconds.map(Duration::from_secs),
         key: request.key.map(|key| format!("wire/{key}")),
     };
@@ -1093,19 +1122,19 @@ mod tests {
         let daniel = Principal::DanielAtCommandLine;
         assert_eq!(
             target(&daniel, "POST", "/v1/ledger/append").expect("append"),
-            Target::Append
+            Target::Of(Verb::Append)
         );
         assert_eq!(
             target(&daniel, "GET", "/v1/status").expect("status"),
-            Target::Status
+            Target::Of(Verb::Status)
         );
         assert_eq!(
             target(&daniel, "GET", "/v1/sessions").expect("sessions"),
-            Target::Sessions
+            Target::Of(Verb::Sessions)
         );
         assert_eq!(
             target(&daniel, "POST", "/v1/reports").expect("report"),
-            Target::Report
+            Target::Of(Verb::Report)
         );
         let error = target(&daniel, "DELETE", "/v1/ledger").expect_err("no route");
         assert_eq!(error.class, Class::Refused);

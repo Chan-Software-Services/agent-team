@@ -42,14 +42,15 @@
 # to free memory), tests/run ends with that exit and team-heavy's line.
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
-#          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
-#          [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]
+#          [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days>
+#          --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|
+#          rust [--changed [<base>] [--list]|--tests]]
 #        (default: all four)
-# With --changed, shellcheck checks only the shell scripts a change touches, the check itself
-# taking seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a
-# builder does on its machine while CI checks every script: each shell script among the paths
-# changed since <base> and in the working tree (the paths bats --changed starts from, below), and
-# each shell script that sources a changed path, by its file name, and each that sources one of
+# With --changed, shellcheck checks only the shell scripts a change touches, the check itself taking
+# seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a builder does
+# on its machine and CI does for a run with a base (tests/ci-base): each shell script among the
+# paths changed since <base> and in the working tree (the paths bats --changed starts from, below),
+# and each shell script that sources a changed path, by its file name, and each that sources one of
 # those in turn, so a changed library is checked where it is read (tests/shellcheck-passes states
 # the rule), and each with a source command or a trap that the rule cannot read when a changed
 # file's name stands near it, though it may source none; a deleted path is never checked itself,
@@ -66,7 +67,11 @@
 # With --shard, bats runs shard k of n of the files as tests/shards splits them, by each file's
 # seconds in CI (TESTS_TIMINGS' file, else tests/timings.tsv), as CI's shard jobs do; --list
 # prints that shard's files and runs none. A shard with no file (n above the file count) passes,
-# running nothing.
+# running nothing. With --files <file>, a list of tests/<name>.bats, one per line, it takes only
+# the shard's files that are on the list; the split stays the whole suite's, as tests/shards plan
+# --files counts it. A list that it cannot read, or a line that names no tests/<name>.bats of the
+# checkout, a blank one too, is refused before any file runs; an empty list, or a shard with none
+# of the listed files, passes and says so.
 # With --changed, bats runs the files a change reaches, by the repository's naming, from the paths
 # changed since <base> (default origin/dev: git diff --name-only --no-renames <base>...HEAD) and in
 # the working tree (git status --porcelain, untracked files included), both sides of a rename and
@@ -82,15 +87,19 @@
 # file under bin/ that names lib/<it> or, for a .jq module, includes or imports it (a bin/lib file
 # through its own users in turn); tests/helpers/<h> the bats files naming helpers/<h> outside a
 # comment (a .bash helper without .bash, as load names it), and those of each helper naming it so;
-# tests/<f>.bats itself; any other file under tests/ the bats files named after it or naming its
-# path; any other path (roles/, templates/, sops/, a root file such as CLAUDE.md) the bats files
-# naming it or one of its directories as <dir>/; and every file, bin/lib/team.sh,
-# bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
-# tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
-# or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tool-dirs, records, guarded, team and others), which every test runs through. The library's and
-# the harness's own files listed above are never followed as a caller or user of a changed file, or
-# most of bin/lib would reach the whole suite; a file the library reads or runs is, like any other.
+# tests/<f>.bats itself; a file under tests/toolkits/ tests/toolkit-reads.bats and the bats files
+# naming its path; any other file under tests/ the bats files named after it or naming its path; any
+# other path (roles/, templates/, sops/, a root file such as CLAUDE.md) the bats files naming it or
+# one of its directories as <dir>/; and every file, bin/lib/team.sh, bin/lib/platform.sh,
+# bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash, tests/run,
+# tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh or
+# platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
+# tool-dirs, records, guarded, team and others), which every test runs through; what the Rust
+# programs are built from (_teamd_sources in bin/lib/teamd.sh: crates/, Cargo.toml and others),
+# but for a crate's own tests/ directory, since a test may run any of those programs; and CI's own
+# .github/workflows/ci.yml and tests/ci-base. The library's and the harness's own files listed above
+# are never followed as a caller or user of a changed file, or most of bin/lib would reach the whole
+# suite; a file the library reads or runs is, like any other.
 # A named base that is no commit is a usage error; a missing origin/dev is refused.
 # With --clock-ahead <days> --touched <base>, bats runs the files a change touches with the wall
 # clock <days> days ahead (a whole number from 1 to 99999), as CI's future-clock job does, so a test
@@ -124,6 +133,15 @@
 # each shard's end of this same split); --list prints that shard's touched files, slowest first,
 # so the shards' lists together are the unsharded one, no file twice. A shard with no touched file
 # prints "clock-ahead: no bats file touched in shard <k>/<n> since <base>" and passes.
+# With --changed, toolkits runs the toolkit tests a change can affect, by the paths changed since
+# <base> as bats --changed reads them. When one is a toolkit path (anything under toolkits/,
+# servers/ or tests/toolkits/, .github/workflows/ci.yml, tests/ci-base, tests/docker-hub-mirror,
+# tests/playwright-deps or tests/toolkit-inward) it runs every file; for any other change every one
+# but the inward tests, those tests/toolkit-inward lists as using no file of the repository outside
+# those three directories (tests/toolkit-reads holds that list true), so a test that nobody listed
+# runs on every change; and when no path changed none, saying so. It first prints which of the three
+# it is, how many of how many files run, and each of them. --list prints them, one
+# tests/toolkits/<name>.test.mjs per line, and runs none.
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
@@ -171,6 +189,8 @@
 # - CONTEXT.md, docs/rust-core.md and anything under docs/adr/, which team-model's doc and rules
 #   tests read, and templates/proof.md, which team-model's proof test reads;
 # - anything under roles/, whose prompts team-model's role test lists;
+# - anything under templates/guide/, the guide's skeleton, which team-cli's guide test reads, and
+#   under docs/guide/, its merged editions, which `team check` holds;
 # - bin/lib/fence_rules.py, whose classes a test of team-guard holds to its own, and
 #   bin/lib/command_text.py, which it imports;
 # - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
@@ -200,6 +220,11 @@
 # tests/timings.tsv (a copy of that file only when that job cannot read a run, which it warns of);
 # a run without TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only
 # then does the advice add refreshing it with tests/shards update if its seconds are stale.
+# TESTS_CHANGED_FILES names a list of the files bats --changed, or toolkits --changed, would run, as
+# its --list prints them. With it set, each file of that part that fails and is not on the list gets
+# a line after the part's tests saying so, a warning annotation under GitHub Actions, which counts
+# what --changed would have missed; a list that cannot be read gets one warning of its own instead.
+# It changes no exit code, and the tests do not see the variable.
 # Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
 # part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
 # ran, how many files at once.
@@ -214,9 +239,10 @@ source "$root/bin/lib/team.sh" "$@"
 # shellcheck source=bin/lib/shell-files.sh
 source "$root/bin/lib/shell-files.sh"
 
-usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
-what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only=''
-if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
+usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|rust [--changed [<base>] [--list]|--tests]]"
+what=${1:-all} shard='' changed='' base='' list='' clock='' tests_only='' from_list=''
+declare -A listed_files=()
+if [[ ($what == bats || $what == shellcheck || $what == toolkits || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
   changed=1 base=origin/dev
   rest=("${@:3}")
   if [[ ${#rest[@]} -gt 0 && ${rest[0]} != -* ]]; then base=${rest[0]} rest=("${rest[@]:1}"); fi
@@ -252,12 +278,29 @@ elif [[ $what == bats && $# -gt 1 && $2 == --clock-ahead ]]; then
     command -v cc >/dev/null || die "--clock-ahead builds tests/helpers/clockshift.c with cc, and no cc is on PATH: install a C compiler"
   fi
 elif [[ $what == bats && $# -gt 1 ]]; then
-  if ! [[ $# -le 4 && $2 == --shard && ${3:-} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
+  if ! [[ $2 == --shard && ${3:-} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
     ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
     usage_error "$usage"
   fi
   shard=$3
-  if [[ $# -eq 4 ]]; then [[ $4 == --list ]] || usage_error "$usage"; list=1; fi
+  rest=("${@:4}")
+  if [[ ${#rest[@]} -ge 2 && ${rest[0]} == --files ]]; then
+    from_list=1 file=${rest[1]} rest=("${rest[@]:2}")
+  fi
+  if [[ ${#rest[@]} -gt 0 ]]; then
+    [[ ${#rest[@]} -eq 1 && ${rest[0]} == --list ]] || usage_error "$usage"
+    list=1
+  fi
+  if [[ -n $from_list ]]; then
+    [[ -r $file && -f $file ]] || die "cannot read the list of files $file"
+    number=0
+    while IFS= read -r line || [[ -n $line ]]; do
+      number=$((number + 1))
+      [[ $line =~ ^tests/[^./][^/]*\.bats$ && -f $root/$line ]] ||
+        die "line $number of $file is no tests/<name>.bats of $root: '$line'"
+      listed_files[$line]=1
+    done <"$file"
+  fi
 elif [[ $what == rust && $# -eq 2 && $2 == --tests ]]; then
   tests_only=1
 else
@@ -300,6 +343,10 @@ under_test_run() {
 if [[ $what != shellcheck && $what != rust && -z $list ]]; then
   under_heavy_lock
 fi
+# Unset, since some tests start tests/run themselves, and theirs would be held to this run's list;
+# only here, since the run under the heavy lock above starts this script again and hands it on.
+would_run_list=${TESTS_CHANGED_FILES:-}
+unset TESTS_CHANGED_FILES
 
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
 # under bin/, tests/, servers/ and toolkits/. This scope is shellcheck's own, wider than the tests'
@@ -312,14 +359,14 @@ shell_scripts() {
 }
 
 # The tests/*.bats files to run, the slowest first (so none of them starts last), one path per
-# line: every one, with --shard k/n only shard k's (tests/shards), with --changed or --clock-ahead
-# only the selection's ($selected).
+# line: every one, with --shard k/n only shard k's (tests/shards), with --files, --changed or
+# --clock-ahead only the selection's ($selected).
 bats_files() {
   local k=1 n=1
   if [[ -n $shard ]]; then k=${shard%/*} n=${shard#*/}; fi
-  "$root/tests/shards" "$n" | awk -F'\t' -v k="$k" -v root="$root" -v changed="$changed$clock" -v selected="$selected" '
+  "$root/tests/shards" "$n" | awk -F'\t' -v k="$k" -v root="$root" -v chosen_only="$changed$clock$from_list" -v selected="$selected" '
     BEGIN { n = split(selected, list, "\n"); for (i = 1; i <= n; i++) chosen[list[i]] = 1 }
-    $1 == k && (changed == "" || $3 in chosen) { print root "/" $3 }'
+    $1 == k && (chosen_only == "" || $3 in chosen) { print root "/" $3 }'
 }
 
 # The shell scripts of $every that shellcheck --changed picks (see the header), one path per line,
@@ -379,10 +426,24 @@ fixed_whole_suite() {
     *) return 1 ;;
   esac
 }
-# The paths whose change reaches every file: those, and what the library reads or runs. A file the
-# library reads or runs is still followed as a caller or user like any other.
+# A path the Rust programs are built from, by the library's list for a stale build
+# (bin/lib/teamd.sh): any but a crate's own tests/ directory's, which no program is built from.
+built_rust_source() {
+  local source
+  [[ ! $1 =~ ^crates/[^/]+/tests/ ]] || return 1
+  for source in "${_teamd_sources[@]}"; do
+    [[ $1 != "$source" && $1 != "$source"/* ]] || return 0
+  done
+  return 1
+}
+# The paths whose change reaches every file: the fixed ones, what the library reads or runs, what
+# says how CI runs the suite, and what the Rust programs are built from. All but the fixed ones are
+# still followed as a caller or user like any other.
 declare -A library_read=()
-whole_suite() { fixed_whole_suite "$1" || [[ -n ${library_read[$1]:-} ]]; }
+whole_suite() {
+  fixed_whole_suite "$1" || [[ -n ${library_read[$1]:-} ]] || built_rust_source "$1" ||
+    [[ $1 == .github/workflows/ci.yml || $1 == tests/ci-base ]]
+}
 
 # A doctor check's: the doctor's, bootstrap's, load check's and resume's bats files, and what
 # bin/team-doctor reaches, since every check runs inside it.
@@ -460,6 +521,7 @@ reach() {
     bin/lib/*) lib_reach "$1" ;;
     bin/team-* | bin/claude-coordinator | bin/hooks/*) script_reach "$1" ;;
     tests/helpers/*) helper_reach "$1" ;;
+    tests/toolkits/*) echo tests/toolkit-reads.bats; naming -F -- "$1" ;;
     tests/*/*) own_files "$(basename "${1%.*}")"; naming -F -- "$1" ;;
     tests/*.bats) echo "$1" ;;
     tests/*) own_files "$(basename "${1%.*}")"; naming -F -- "$1" ;;
@@ -603,7 +665,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|roles/.+|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|sccache-server|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/(proof\.md|guide/.+)|roles/.+|docs/(rust-core\.md|adr/.+|guide/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|sccache-server|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -784,6 +846,24 @@ wall_clock_tests() {
   done <"$1"
 }
 
+# <kind> <file>...: a line for each of the failed files that TESTS_CHANGED_FILES' list lacks, or one
+# for a list that cannot be read (see the header); <kind>, bats or toolkit, is the annotation's.
+left_out_files() {
+  local name annotation='' unread=''
+  [[ -n $would_run_list ]] || return 0
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    annotation="::warning title=$1 file left out::" unread="::warning title=$1 changed list unread::"
+  fi
+  if [[ ! -r $would_run_list || ! -f $would_run_list ]]; then
+    echo "${unread}tests/run: cannot read TESTS_CHANGED_FILES, $would_run_list, so no failed file is held to it"
+    return 0
+  fi
+  for name in "${@:2}"; do
+    grep -qxF -- "$name" "$would_run_list" ||
+      echo "$annotation$name failed, and --changed would have left it out"
+  done
+}
+
 # The bats files (bats_files), in parallel, each test and file under its time limit (see the
 # header); fails if any file fails.
 run_bats() {
@@ -813,6 +893,9 @@ run_bats() {
     echo "bats --changed $base: $(wc -l <"$out/files") of $(find "$root/tests" -maxdepth 1 -name '*.bats' | wc -l) files"
     mapfile -t names <<<"$selected"
     printf '  %s\n' "${names[@]}"
+  elif [[ -n $from_list && ! -s $out/files ]]; then
+    echo "bats: shard $shard has none of the ${#listed_files[@]} files listed"
+    return 0
   elif [[ ! -s $out/files ]]; then
     echo "bats: shard $shard has no file"
     return 0
@@ -864,20 +947,82 @@ run_bats() {
   [[ -z $clock ]] || wall_clock_tests "$out/files"
   echo "bats: $(cat "$out"/*.bats | grep -c '^ok ') tests passed; $failed of $(find "$out" -name '*.bats' | wc -l) files failed"
   slow_files "$out"
+  mapfile -t names < <(cd "$out" && glob '*.bats.failed')
+  names=("${names[@]%.failed}")
+  left_out_files bats "${names[@]/#/tests/}"
   ((failed == 0))
 }
 
-selected=''
+# The toolkit test files, one tests/toolkits/<name>.test.mjs per line, sorted.
+toolkit_tests() { (cd "$root" && glob 'tests/toolkits/*.test.mjs' | sort); }
+
+# Fails unless a path on stdin is a toolkit path (see the header).
+toolkit_path() {
+  local path found=1
+  while IFS= read -r path; do
+    case $path in
+      toolkits/* | servers/* | tests/toolkits/* | .github/workflows/ci.yml) found=0 ;;
+      tests/ci-base | tests/docker-hub-mirror | tests/playwright-deps | tests/toolkit-inward) found=0 ;;
+    esac
+  done
+  return "$found"
+}
+
+# Set selected to the toolkit test files --changed runs (see the header), one per line, and
+# selected_why to the reason its first line gives.
+select_toolkit_tests() {
+  local paths
+  paths=$(changed_paths) || return 1
+  if [[ -z $paths ]]; then
+    selected=''
+  elif toolkit_path <<<"$paths"; then
+    selected=$(toolkit_tests) selected_why='since a toolkit path changed'
+  else
+    selected=$(toolkit_tests | awk -F '\t' 'NR == FNR { if ($1 == "inward") inward[$2] = 1; next } !($0 in inward)' \
+      "$root/tests/toolkit-inward" -) || return 1
+    selected_why='every one but the inward tests, since no toolkit path changed'
+  fi
+}
+
+# <file>...: the toolkit tests in them, once servers/install has run; fails if one does. With
+# TESTS_CHANGED_FILES set, node also writes the file of each test:fail event to a file of ours,
+# which names a failed file however it failed, where its JUnit report names none for a suite's hook
+# or for a test with subtests; a todo test's failure fails no run, so it does not count.
+run_toolkits() {
+  local failed='' reporters=() names=() out
+  if [[ -n $would_run_list ]]; then
+    out=$(team_mktemp -d)
+    # shellcheck disable=SC2016 # JavaScript's own ${}
+    reporters=(--test-reporter=spec --test-reporter-destination=stdout
+      --test-reporter='data:text/javascript,export default async function* (events) {
+        for await (const { type, data } of events)
+          if (type === "test:fail" && data.todo === undefined) yield `${data.file}\n`;
+      }' --test-reporter-destination="$out/failed")
+  fi
+  node --test --test-timeout=300000 --test-force-exit "${reporters[@]}" "$@" || failed=1
+  if [[ -n $would_run_list ]]; then
+    mapfile -t names < <(sort -u "$out/failed")
+    left_out_files toolkit "${names[@]#"$root/"}"
+  fi
+  [[ -z $failed ]]
+}
+
+selected='' selected_why=''
 if [[ -n $changed && $what == shellcheck ]]; then
   # In a checkout without one of the directories find says so, and lists the others.
   every=$(shell_scripts) || true
   selected=$(changed_scripts) || die "could not read the paths changed since $base"
 elif [[ -n $changed && $what == rust ]]; then
   selected=$(changed_rust_paths) || die "could not read the paths changed since $base"
+elif [[ -n $changed && $what == toolkits ]]; then
+  select_toolkit_tests || die "could not read the paths changed since $base, or tests/toolkit-inward"
+  [[ -z $list || -n $selected ]] || echo "toolkits: no path changed since $base, so no file runs" >&2
 elif [[ -n $changed ]]; then
   selected=$(changed_selection | LC_ALL=C sort -u) || die "could not read the paths changed since $base"
 elif [[ -n $clock ]]; then
   selected=$(clock_selection | LC_ALL=C sort -u) || die "could not read the paths changed since $base"
+elif [[ -n $from_list ]]; then
+  selected=$(printf '%s\n' "${!listed_files[@]}")
 fi
 if [[ -n $list && -n $changed$clock ]]; then
   if [[ -n $shard ]]; then
@@ -930,9 +1075,18 @@ if [[ $what == all || $what == bats ]]; then
   jobs=$(parallelism)
   run_bats || fail=1
 fi
-if [[ $what == all || $what == toolkits ]]; then
+if [[ -n $changed && $what == toolkits && -z $selected ]]; then
+  echo "toolkits: no path changed since $base, so no file runs"
+elif [[ $what == all || $what == toolkits ]]; then
+  if [[ -n $changed ]]; then
+    mapfile -t names <<<"$selected"
+    echo "toolkits --changed $base: ${#names[@]} of $(toolkit_tests | wc -l) files, $selected_why"
+    printf '  %s\n' "${names[@]}"
+  else
+    mapfile -t names < <(toolkit_tests)
+  fi
   if "$root/servers/install"; then
-    node --test --test-timeout=300000 --test-force-exit "$root"/tests/toolkits/*.test.mjs || fail=1
+    run_toolkits "${names[@]/#/"$root/"}" || fail=1
   else
     fail=1
   fi

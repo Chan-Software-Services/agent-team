@@ -96,6 +96,19 @@ pr_body() {
   jq -r .body "$gh_dir/pr.json"
 }
 
+@test "a check box's command runs with the code checkout's lock let go and holds no descriptor of it" {
+  with_checks "bin/check one"
+  # The command's environment has its own HOME, so the lock's path is written into it.
+  check_does "lock=$(printf %q "$HOME/.local/state/agent-team/merge/code-follow.lock")" \
+    '[[ -e $lock ]] && flock -n -x "$lock" true || { echo "the lock is held, or missing"; exit 9; }' \
+    'for fd in /dev/fd/*; do' \
+    '  [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) != "$(stat -c %d:%i "$lock")" ]] || { echo "$fd is the lock"; exit 9; }' \
+    'done'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(runs)" one
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
 @test "a listed check runs once in a fresh checkout of the head, is logged and ticked, and the PR merges" {
   with_checks "bin/check one"
   run_bin -0 --separate-stderr team-merge T14
@@ -387,6 +400,29 @@ unlisted() {
   run_bin -1 --separate-stderr team-merge T14
   not_merged
   assert_contains "$stderr" "  a review of ${head:0:7} logged while the checks ran no longer passes them; run team-merge T14 again"
+  assert_equal "$(check_events | jq -r .exit)" 0
+}
+
+@test "the boxes the first review listed run, a guard review's pass after it changing none" {
+  with_checks "bin/check one"
+  guard_reviewed
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(ran | cut -d' ' -f2-)" "$head one"
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "a guard review's findings on a guarded head logged while a check runs refuse, the pass standing" {
+  with_checks "bin/check one"
+  scope src/ .github/ bin/
+  files .github/workflows/deploy.yml
+  guard_reviewed
+  # The same reviewer's launch and done stand, so the findings logged below are a guard review's.
+  local report
+  report=$(jq -r 'select(.event == "done" and .report_id != null) | .report_id' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  check_does "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"review\", verdict: \"findings\", head: \"$head\", report: \"$report\"}' >>'$TEAM_HOME/ledger.jsonl'"
+  run_bin -1 --separate-stderr team-merge T14
+  not_merged
+  assert_contains "$stderr" "  the latest guard review of the head ${head:0:7}, at 2026-10-22T04:00:00Z, is findings, not pass"
   assert_equal "$(check_events | jq -r .exit)" 0
 }
 

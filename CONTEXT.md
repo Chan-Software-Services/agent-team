@@ -150,6 +150,9 @@ What a word carries so the core can verify it: its target, its validity rule and
 What a PR must pass to merge, on every project and path, read by one derivation that every reader shares.
 _Avoid_: standing merge word, carried word
 
+**Guard review**:
+The second review of a guarded change, by a fresh session that asks only what the change lets through that was refused before.
+
 **Merge stop**:
 Daniel's withdrawal of merges for a task, a project or all, until they give them back.
 
@@ -255,6 +258,9 @@ One still of a video at a time the assistant named.
 **Picture**:
 One image of a photo post, named by its place in the post.
 
+**Kept picture**:
+A picture of one screen at one width that a project keeps in its repository and draws again when the screen's look changes.
+
 **Stage**:
 One program run in a fetch's sandbox.
 
@@ -306,6 +312,17 @@ The machine's host giving it less CPU than it asks for, seen as steal.
 **Architecture review**:
 The weekly task that surfaces design candidates for Daniel to pick.
 
+**Notes look**:
+The weekly task that reads a project's held review notes, sorts them by cause, drops those not worth fixing within Daniel's limits, and ends in one proposal for each cause.
+It runs for a project that sets `notes_look`.
+
+**Cause**:
+What several notes of a notes look share, which one proposal fixes.
+
+**Pattern**:
+A kind of code problem that notes of several tasks show, named by a slug.
+One seen in the notes of three tasks within 28 days starts a search of the whole code.
+
 **Memory review**:
 The task that re-reads a project's due memories against the code and the records, writes each one's fate, decides the project's waiting rules, and, every 14 days, reads the project's standing text whole.
 _Avoid_: notes review
@@ -324,6 +341,12 @@ A task held on Daniel's answer at a PR's 3rd, 6th or later third review with fin
 
 **ADR**:
 One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
+
+**Guide**:
+The document that explains the whole team, made in editions.
+
+**Edition**:
+One dated version of the guide, true of one commit and never changed once merged.
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.

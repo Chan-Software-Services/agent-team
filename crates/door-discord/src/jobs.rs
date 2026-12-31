@@ -448,37 +448,55 @@ impl Door {
             messages: Vec::new(),
             attachments: Vec::new(),
             failure: None,
+            sectioned: !job.followed_by.is_empty(),
         };
         let planned = (|| {
             let token = self.token()?;
             let channel = self.place_id(&job.place)?;
-            let text = if job.mention_owner {
+            let opening = if job.mention_owner {
                 format!("{} {}", self.owner_mentions()?, job.text)
             } else {
                 job.text.clone()
             };
-            let parts = cut::parts(&text, LIMIT);
-            if parts.is_empty() {
-                return Err(DoorFailure::new(
-                    DoorFailureClass::Refused,
-                    "nothing to post: the text is blank",
-                ));
+            let sections = std::iter::once((opening.as_str(), job.attachments.as_slice())).chain(
+                job.followed_by
+                    .iter()
+                    .map(|section| (section.text.as_str(), section.attachments.as_slice())),
+            );
+            let mut contents: Vec<Option<String>> = Vec::new();
+            let mut files: Vec<Planned> = Vec::new();
+            for (text, attachments) in sections {
+                let parts = cut::parts(text, LIMIT);
+                if parts.is_empty() {
+                    return Err(DoorFailure::new(
+                        DoorFailureClass::Refused,
+                        "nothing to post: the text is blank",
+                    ));
+                }
+                let (carried, file_messages) = plan(&self.staging, attachments)?;
+                let before = contents.len();
+                let messages = parts.len().max(file_messages);
+                files.extend(carried.into_iter().map(|file| Planned {
+                    message: before + file.message,
+                    ..file
+                }));
+                contents.extend(parts.into_iter().map(Some));
+                contents.resize(before + messages, None);
             }
-            let (files, file_messages) = plan(&self.staging, &job.attachments)?;
-            Ok((token, channel, parts, files, file_messages))
+            Ok((token, channel, contents, files))
         })();
-        let (token, channel, parts, files, file_messages) = match planned {
+        let (token, channel, contents, files) = match planned {
             Ok(planned) => planned,
             Err(failure) => {
                 answer.failure = Some(failure);
                 return answer;
             }
         };
-        let total = parts.len().max(file_messages);
+        let total = contents.len();
         let path = format!("channels/{channel}/messages");
-        for part in 0..total {
+        for (part, content) in contents.iter().enumerate() {
             let mut payload = Map::new();
-            if let Some(text) = parts.get(part) {
+            if let Some(text) = content {
                 payload.insert("content".to_owned(), Value::from(text.clone()));
             }
             payload.insert("allowed_mentions".to_owned(), mentions(job.mentions));

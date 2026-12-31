@@ -203,6 +203,34 @@ waited_says() {
   jq -r '.allowance_wait.says // "none"' <<<"$output"
 }
 
+NOTHING_TO_DO="agent-team.slice, agent-lead.slice, agent.slice and the drop-ins are installed, and the gate's daemon runs in agent-team.slice: nothing to do"
+LEAD_RESTART="a coordinator or assistant already running is protected in full only once it is started again"
+TEAMD_OUTSIDE="teamd runs outside agent-lead.slice, which counts for it from its next restart"
+
+# teamd_unit [<slice>]: teamd's unit is installed and runs, in <slice> (app.slice).
+teamd_unit() {
+  mkdir -p "$UNITS"
+  : >"$UNITS/agent-team-teamd.service"
+  user_unit_shows agent-team-teamd.service ActiveState active
+  user_unit_shows agent-team-teamd.service ControlGroup "$(user_cgroup agent-team-teamd.service ${1:+"$1"})"
+}
+
+# cgroup_file <unit or slice path> <file> <value>: <file> of the cgroup at <path> holds <value>.
+cgroup_file() {
+  mkdir -p "$TEAM_CGROUP_ROOT/sys/fs/cgroup$1"
+  printf '%s\n' "$3" >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$1/$2"
+}
+
+# check_says <verdict> <reason> <fix>: check --json's problems are that one, or none with PASS.
+check_says() {
+  local want='[]'
+  [[ $1 == PASS ]] || want=$(jq -cn --arg v "$1" --arg r "$2" --arg f "$3" '[[$v, $r, $f]]')
+  run_bin -0 team-capacity check --json
+  assert_equal "$(jq -c '[.problems[] | [.verdict, .reason, .fix]]' <<<"$output")" "$want"
+}
+
+INSTALL_FIX="team-capacity install (Daniel's yes)"
+
 @test "a malformed command line is a usage error" {
   run_bin -2 team-capacity
   assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json]"
@@ -251,9 +279,12 @@ echo "daemon restarted"
 EOF
   run_bin -0 team-capacity install
   assert_equal "$output" "wrote ~/.config/systemd/user/agent-team.slice
+wrote ~/.config/systemd/user/agent-lead.slice
+wrote ~/.config/systemd/user/agent.slice
 wrote ~/.config/systemd/user/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
 reloaded the user manager
+$LEAD_RESTART
 restarted the gate's daemon no-mistakes-daemon-60757c3c.service into agent-team.slice (no pipeline was running)"
   grep -qx '\[Slice\]' "$UNITS/agent-team.slice"
   grep -qx 'Description=.*' "$UNITS/agent-team.slice"
@@ -269,9 +300,60 @@ OOMScoreAdjust=1000"
   # Idempotent: nothing to write, reload or restart.
   : >"$STUB_CALLS/systemctl.log" && : >"$STUB_CALLS/no-mistakes.log"
   run_bin -0 team-capacity install
-  assert_equal "$output" "agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  assert_equal "$output" "$NOTHING_TO_DO"
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] != "show")')" ""
   assert_equal "$(stub_calls no-mistakes)" ""
+}
+
+@test "install writes the lead slice, agent.slice and teamd's drop-in, restarting no teamd, which counts from its next restart" {
+  teamd_unit
+  run_bin -0 team-capacity install
+  assert_equal "$output" "wrote ~/.config/systemd/user/agent-team.slice
+wrote ~/.config/systemd/user/agent-lead.slice
+wrote ~/.config/systemd/user/agent.slice
+wrote ~/.config/systemd/user/agent-team-teamd.service.d/agent-team.conf
+reloaded the user manager
+$LEAD_RESTART
+$TEAMD_OUTSIDE"
+  assert_equal "$(grep -v '^Description=' "$UNITS/agent-lead.slice")" "[Unit]
+
+[Slice]
+CPUWeight=1000
+MemoryLow=2G"
+  assert_equal "$(grep -v '^Description=' "$UNITS/agent.slice")" "[Unit]
+
+[Slice]
+MemoryLow=2G"
+  assert_equal "$(cat "$UNITS/agent-team-teamd.service.d/agent-team.conf")" "# team-capacity install: teamd in the lead slice.
+[Service]
+Slice=agent-lead.slice"
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] != "show")')" '["--user","daemon-reload"]'
+
+  # A second run writes and reloads nothing, and teamd still waits for its restart.
+  : >"$STUB_CALLS/systemctl.log"
+  run_bin -0 team-capacity install
+  assert_equal "$output" "$TEAMD_OUTSIDE
+$NOTHING_TO_DO"
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] != "show")')" ""
+  teamd_unit agent-lead.slice
+  run_bin -0 team-capacity install
+  assert_equal "$output" "$NOTHING_TO_DO"
+}
+
+@test "install writes a changed lead_memory_gib, 0 included, into the lead slice and agent.slice" {
+  run_bin -0 team-capacity install
+  mkdir -p "$HOME/.config/agent-team"
+  local gib
+  for gib in 1.5 0; do
+    echo "{\"lead_memory_gib\": $gib}" >"$HOME/.config/agent-team/capacity.json"
+    run_bin -0 team-capacity install
+    assert_equal "$output" "wrote ~/.config/systemd/user/agent-lead.slice
+wrote ~/.config/systemd/user/agent.slice
+reloaded the user manager
+$LEAD_RESTART"
+    grep -qx "MemoryLow=${gib}G" "$UNITS/agent-lead.slice"
+    grep -qx "MemoryLow=${gib}G" "$UNITS/agent.slice"
+  done
 }
 
 @test "install leaves a daemon running a pipeline unrestarted, saying how to restart it later" {
@@ -299,7 +381,10 @@ OOMScoreAdjust=1000"
 @test "install with no gate daemon writes the slice alone, and a user manager that does not answer fails it" {
   run_bin -0 team-capacity install
   assert_equal "$output" "wrote ~/.config/systemd/user/agent-team.slice
-reloaded the user manager"
+wrote ~/.config/systemd/user/agent-lead.slice
+wrote ~/.config/systemd/user/agent.slice
+reloaded the user manager
+$LEAD_RESTART"
   touch "$HOME/.fake-systemd/down"
   rm "$UNITS/agent-team.slice"
   run_bin -1 team-capacity install
@@ -367,7 +452,7 @@ Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \
 
   : >"$STUB_CALLS/systemctl.log" && : >"$STUB_CALLS/no-mistakes.log"
   run_bin -0 team-capacity install
-  assert_equal "$output" "agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  assert_equal "$output" "$NOTHING_TO_DO"
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] != "show")')" ""
   assert_equal "$(stub_calls no-mistakes)" ""
 
@@ -475,8 +560,11 @@ reloaded the user manager"
   run_bin -0 team-capacity install
   assert_equal "$output" "the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600
 wrote ~/.config/systemd/user/agent-team.slice
+wrote ~/.config/systemd/user/agent-lead.slice
+wrote ~/.config/systemd/user/agent.slice
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
-reloaded the user manager"
+reloaded the user manager
+$LEAD_RESTART"
   cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   level_applied manual full 1080
   run_bin -0 team-capacity check
@@ -489,14 +577,14 @@ reloaded the user manager"
   chmod 600 "$HOME/.config/agent-team/gh-worker/hosts.yml"
   run_bin -0 team-capacity install
   assert_equal "$output" "the gate's daemon stays on the machine's own GitHub login: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line
-agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+$NOTHING_TO_DO"
   run_bin -0 team-capacity check
   assert_contains "$output" "; the gate's daemon stays on the machine's own GitHub login: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line"
 
   # With no gate daemon there is no daemon to name.
   rm -r "${UNITS:?}/no-mistakes-daemon-60757c3c.service" "${UNITS:?}/no-mistakes-daemon-60757c3c.service.d"
   run_bin -0 team-capacity install
-  assert_equal "$output" "agent-team.slice and the gate's drop-ins are installed, and the gate's daemon runs in the slice: nothing to do"
+  assert_equal "$output" "$NOTHING_TO_DO"
 }
 
 @test "with the worker login off the drop-in is today's byte for byte, and turning it off restarts the daemon onto the machine's own login" {
@@ -612,7 +700,9 @@ agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice 100 99 101 102"
   # The doctor's line counts it as in its task's slice.
   base_set
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -r '.problems[].reason' <<<"$output")" "agent-team.slice is not installed"
+  assert_equal "$(jq -r '.problems[].reason' <<<"$output")" "agent-team.slice is not installed
+agent-lead.slice is not installed
+agent.slice is not installed"
 
   # Restarted again while both scopes hold processes, as pid 200: its own pid's scope again.
   rm -r "${TEAM_CGROUP_ROOT:?}/proc/100"
@@ -661,11 +751,11 @@ agent-team-T10-c1b2c3d4.scope agent-team-T10.slice 300 299 301 302"
   session_tree 100
   session_tree 200
   session_tree 300
-  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-planner 200" "c0ffee00 coordinator 300" "d1b2c3d4 T11-builder 500"
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-planner 200" "c0ffee00 coordinator-2 300" "d1b2c3d4 T11-builder 500"
   TEAM_CAPACITY_PLACE_SECONDS=1 run_bin -1 --separate-stderr team-capacity place b1b2c3d4 99999999 c0ffee00 d1b2c3d4
   assert_equal "$output" "placed T9-planner b1b2c3d4 in agent-team-T9-b1b2c3d4.scope (4 processes)"
   assert_equal "$stderr" "team-capacity: could not place 99999999: no live session has that id
-team-capacity: could not place c0ffee00: it is no team session (named coordinator, not T<n>-<role> or T<n>-<role>-<NN>)
+team-capacity: could not place c0ffee00: it is no team session (named coordinator-2, not T<n>-<role> or T<n>-<role>-<NN>)
 team-capacity: could not place T11-builder d1b2c3d4: its process 500 is gone"
   assert_contains "$(cgroup_of 100)" "konsole"
   run_bin -2 team-capacity place 'T7 builder'
@@ -742,6 +832,190 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   assert_equal "$(stub_calls busctl)" ""
 }
 
+# lead_slice: install has written the leads' slice file.
+lead_slice() {
+  mkdir -p "$UNITS"
+  : >"$UNITS/agent-lead.slice"
+}
+
+@test "place moves the sessions named coordinator and assistant into the lead slice, and takes no other name for a lead" {
+  lead_slice
+  local pid
+  for pid in 100 200 300 500 600; do session_tree "$pid"; done
+  sessions "c0ffee00 coordinator 100" "a5515700 assistant 200" "0000aaaa T0-assistant 300" \
+    "b1b2c3d4 T5-builder 500" "d1d2d3d4 coordinator-2 600"
+  run_bin -0 team-capacity place
+  assert_equal "$output" "placed T5-builder b1b2c3d4 in agent-team-T5-b1b2c3d4.scope (4 processes)
+placed coordinator c0ffee00 in agent-lead-c0ffee00.scope (4 processes)
+placed assistant a5515700 in agent-lead-a5515700.scope (4 processes)"
+  assert_equal "$(placements)" "agent-team-T5-b1b2c3d4.scope agent-team-T5.slice 500 499 501 502
+agent-lead-c0ffee00.scope agent-lead.slice 100 99 101 102
+agent-lead-a5515700.scope agent-lead.slice 200 199 201 202"
+  assert_equal "$(cgroup_of 102)" "$(user_cgroup agent-lead-c0ffee00.scope agent-lead.slice)"
+  assert_contains "$(cgroup_of 300)" "konsole"
+  assert_contains "$(cgroup_of 600)" "konsole"
+  assert_contains "$(stub_calls busctl | jq -c .)" '"Description","s","agent-team session lead-c0ffee00.scope"'
+  # A lead keeps its kill priority.
+  [[ ! -e $TEAM_CGROUP_ROOT/proc/100/oom_score_adj && ! -e $TEAM_CGROUP_ROOT/proc/201/oom_score_adj ]]
+  : >"$STUB_CALLS/busctl.log"
+  run_bin -0 team-capacity place
+  assert_equal "$output" "left T5-builder b1b2c3d4: already in agent-team-T5-b1b2c3d4.scope
+left coordinator c0ffee00: already in agent-lead-c0ffee00.scope
+left assistant a5515700: already in agent-lead-a5515700.scope"
+  assert_equal "$(stub_calls busctl)" ""
+}
+
+@test "place with a lead's id moves that lead, and on a machine without the lead slice moves no lead and does not fail" {
+  session_tree 100
+  session_tree 200
+  sessions "c0ffee00 coordinator 100" "a5515700 assistant 200"
+  run_bin -0 --separate-stderr team-capacity place c0ffee00
+  assert_equal "$output$stderr" ""
+  run_bin -0 --separate-stderr team-capacity place
+  assert_equal "$output$stderr" ""
+  assert_equal "$(stub_calls busctl)" ""
+  lead_slice
+  run_bin -0 team-capacity place a5515700
+  assert_equal "$output" "placed assistant a5515700 in agent-lead-a5515700.scope (4 processes)"
+  assert_equal "$(placements)" "agent-lead-a5515700.scope agent-lead.slice 200 199 201 202"
+}
+
+@test "place moves a worker's session found in the lead slice to its task's slice" {
+  lead_slice
+  session_tree 100
+  local pid
+  for pid in 99 100 101 102; do
+    echo "0::$(user_cgroup agent-lead-a1b2c3d4.scope agent-lead.slice)" >"$TEAM_CGROUP_ROOT/proc/$pid/cgroup"
+  done
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity place
+  assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4.scope (4 processes)"
+  assert_equal "$(cgroup_of 102)" "$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)"
+}
+
+@test "check warns on a missing or old lead slice, agent.slice or teamd drop-in, and on a changed lead_memory_gib until install writes it" {
+  base_set
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  check_says PASS
+  local unit
+  for unit in agent-lead.slice agent.slice; do
+    echo '# old' >>"$UNITS/$unit"
+    check_says WARN "$unit is not installed" "$INSTALL_FIX"
+    rm "$UNITS/$unit"
+    check_says WARN "$unit is not installed" "$INSTALL_FIX"
+    run_bin -0 team-capacity install
+  done
+  teamd_unit agent-lead.slice
+  check_says WARN "teamd's drop-in for agent-lead.slice is not installed" "$INSTALL_FIX"
+  run_bin -0 team-capacity install
+  check_says PASS
+  echo '{"base_cores": 9, "lead_memory_gib": 4}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity check --json
+  assert_equal "$(jq -c '[.problems[] | .reason]' <<<"$output")" '["agent-lead.slice is not installed","agent.slice is not installed"]'
+  run_bin -0 team-capacity install
+  check_says PASS
+}
+
+@test "check warns on a lead session or teamd that runs outside the lead slice" {
+  base_set
+  teamd_unit
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  check_says WARN "teamd runs outside agent-lead.slice" "$REPO_ROOT/target/release/teamd service restart"
+  teamd_unit agent-lead.slice
+  session_tree 100
+  sessions "c0ffee00 coordinator 100" "0000aaaa T0-assistant -"
+  check_says WARN "coordinator c0ffee00 runs outside agent-lead.slice" "team-capacity place"
+  run_bin -0 team-capacity place
+  check_says PASS
+}
+
+@test "check warns when the kernel's cpu.weight of the lead slice is not ten times the workers' slice's" {
+  base_set
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  local lead team
+  lead=$(user_cgroup agent-lead.slice)
+  team=$(user_cgroup agent-team.slice)
+  cgroup_file "$lead" cpu.weight 1000
+  check_says PASS
+  cgroup_file "$team" cpu.weight 100
+  check_says PASS
+  cgroup_file "$lead" cpu.weight 100
+  check_says WARN "agent-lead.slice has cpu.weight 100 and agent-team.slice 100, not ten times it" \
+    "systemctl --user cat agent-lead.slice agent-team.slice shows what sets CPUWeight, then systemctl --user daemon-reload"
+}
+
+@test "check warns on a memory.low under lead_memory_gib on any slice above the leads, and on a mount without memory_recursiveprot" {
+  base_set
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  local uid root slice user manager agent
+  uid=$(id -u)
+  root=/user.slice
+  user=$root/user-$uid.slice
+  manager=$user/user@$uid.service
+  agent=$manager/agent.slice
+  for slice in "$root" "$user" "$manager"; do cgroup_file "$slice" memory.low 2147483648; done
+  cgroup_file "$agent" memory.low max
+  mkdir -p "$TEAM_CGROUP_ROOT/proc"
+  local mounts=$TEAM_CGROUP_ROOT/proc/mounts
+  echo 'cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nsdelegate,memory_recursiveprot 0 0' >"$mounts"
+  check_says PASS
+  local unit step="Daniel runs the root step in sops/resources.md"
+  for slice in "$root" "$user" "$manager" "$agent"; do
+    unit=${slice##*/}
+    cgroup_file "$slice" memory.low 0
+    if [[ $unit == agent.slice ]]; then
+      check_says WARN "memory.low of $unit is 0 bytes, under lead_memory_gib's 2 GiB" "systemctl --user daemon-reload"
+    else
+      check_says WARN "memory.low of $unit is 0 bytes, under lead_memory_gib's 2 GiB" "$step"
+    fi
+    cgroup_file "$slice" memory.low 2147483648
+  done
+  cgroup_file "$root" memory.low 0
+  echo 'cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nsdelegate 0 0' >"$mounts"
+  run_bin -0 team-capacity check --json
+  assert_equal "$(jq -c '[.problems[] | .reason]' <<<"$output")" \
+    '["memory.low of user.slice is 0 bytes, under lead_memory_gib'"'"'s 2 GiB","/sys/fs/cgroup is mounted without memory_recursiveprot"]'
+  # With lead_memory_gib 0 there is no memory to protect.
+  echo '{"base_cores": 9, "lead_memory_gib": 0}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity install
+  check_says PASS
+}
+
+@test "check warns when a lead's scope holds under half of the memory of its processes' own, leaving file pages and unread figures out" {
+  base_set
+  run_bin -0 team-capacity install
+  level_applied manual full 1080
+  local scope pid
+  scope=$(user_cgroup agent-lead-c0ffee00.scope agent-lead.slice)
+  session_tree 100
+  sessions "c0ffee00 coordinator 100"
+  for pid in 99 100 101 102; do
+    echo "0::$scope" >"$TEAM_CGROUP_ROOT/proc/$pid/cgroup"
+  done
+  cgroup_file "$scope" cgroup.procs $'100\n101'
+  # The processes have 400 MiB of their own: 300 MiB of it resident, 100 MiB swapped.
+  printf '%s\n' 'Rss: 999999 kB' 'Anonymous: 204800 kB' 'SwapPss: 51200 kB' >"$TEAM_CGROUP_ROOT/proc/100/smaps_rollup"
+  printf '%s\n' 'Anonymous: 102400 kB' 'SwapPss: 51200 kB' >"$TEAM_CGROUP_ROOT/proc/101/smaps_rollup"
+  check_says PASS
+  cgroup_file "$scope" memory.stat $'anon 104857600\nfile 900000000'
+  check_says PASS
+  cgroup_file "$scope" memory.swap.current 0
+  check_says WARN "coordinator c0ffee00's scope holds 100 MiB of its processes' 400 MiB of memory of their own" \
+    "start that session again with its launcher"
+  cgroup_file "$scope" memory.stat $'anon 209715200\nfile 0'
+  cgroup_file "$scope" memory.swap.current 104857600
+  check_says PASS
+  # A scope that ends between the reads of it: no line about it, and check still gives its verdict.
+  cgroup_file "$scope" memory.stat $'anon 104857600\nfile 0'
+  cgroup_file "$scope" memory.swap.current 0
+  shadow awk "[[ \${!#} != */agent-lead-c0ffee00.scope/memory.stat ]] || rm -f $(printf %q "$TEAM_CGROUP_ROOT/sys/fs/cgroup$scope/cgroup.procs")"
+  check_says PASS
+  [[ ! -e $TEAM_CGROUP_ROOT/sys/fs/cgroup$scope/cgroup.procs ]]
+}
 @test "on Linux check passes with the systemd backend's words, and its JSON names the backend on every verdict" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   base_set
@@ -775,7 +1049,7 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   run_bin -0 team-capacity check --json
   assert_equal "$(jq -c . <<<"$output")" '{"os":"macos","backend":"macos","verdict":"PASS","reason":"manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team'"'"'s sessions, heavy runs or gate; the team'"'"'s containers'"'"' CPU is held with docker update, and their memory within Docker Desktop'"'"'s VM","fix":"","problems":[]}'
   assert_equal "$(stub_calls systemctl)$(stub_calls busctl)$(stub_calls claude)" ""
-  [[ ! -e $UNITS/agent-team.slice ]]
+  [[ ! -e $UNITS/agent-team.slice && ! -e $UNITS/agent-lead.slice && ! -e $UNITS/agent.slice ]]
   # A warning and a failure keep the any-OS reasons, and name the backend too.
   mkdir -p "$HOME/.local/state/agent-team/slots"
   run_bin -0 team-capacity check --json
@@ -2265,7 +2539,7 @@ status_cores() {
   echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook, base_cores, ceiling_cores, allowance_core_hours, memory_gib, session_share, containers_share, session_cores, steal_share)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook, base_cores, ceiling_cores, allowance_core_hours, memory_gib, session_share, containers_share, session_cores, steal_share, lead_memory_gib)"
   done
   local bad key
   for key in test_cores heavy_cores cores_overbook; do
@@ -2273,6 +2547,9 @@ status_cores() {
     run_bin -1 --separate-stderr team-capacity status
     assert_equal "$stderr" "team-capacity: $file: $key must be a number above 0, not 0"
   done
+  echo '{"lead_memory_gib": -1}' >"$file"
+  run_bin -1 --separate-stderr team-capacity status
+  assert_equal "$stderr" "team-capacity: $file: lead_memory_gib must be a number of 0 or more, not -1"
   for bad in 0 101 '"95"'; do
     echo "{\"quota_reserve\": $bad}" >"$file"
     run_bin -1 --separate-stderr team-capacity status
@@ -2694,10 +2971,11 @@ EOF
   assert_equal "$(jq -c 'map(.kind)' "$STATE_DIR/admitted.json")" '["session:reviewer","session:reviewer"]'
   # An entry that reserves nothing asks for no session list.
   assert_equal "$(stub_calls claude)" ""
-  # A heavy run's kind costs has no sample of yet is at heavy_gib.
+  # A heavy run's kind costs has no sample of yet is at heavy_gib, more than is free with no run
+  # live, so it starts alone, held at that room.
   run_waiter aaaaaaaaaaaa heavy:tests-run 5
-  ask 75 aaaaaaaaaaaa
-  assert_regex "$stderr" '^no room for heavy:tests-run: it needs 5\.0 GiB, and '
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run: its size is not known yet, so it starts alone, held at the 2.9 GiB free for runs"
 }
 
 # agents <text>: what claude agents --json prints, the setup's stub reading it.
@@ -3744,6 +4022,89 @@ cores_cost() {
   run_waiter bbbbbbbbbbbb heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
   ask 0 bbbbbbbbbbbb
   assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 3.0 GiB, 4.0 GiB free for runs before it"
+}
+
+# pass_small <GiB>: a 32 GiB machine at full with <GiB> GiB free for runs while none is live.
+pass_small() {
+  team_reading 8
+  level full
+  awk -v gib="$1" 'BEGIN { printf "MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: %d kB\n", (4 + gib) * 1048576 }' \
+    >"$TEAM_MEMINFO"
+}
+
+@test "admit --entry: a heavy run short of 5 samples whose estimate is over the idle room is estimated at the idle room, and starts alone" {
+  pass_small 1.9
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" \
+    "admitted heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1.9 GiB free for runs"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9]]'
+  # While it runs and no memory frees, nothing is admitted beside it.
+  cost test:small 100 100 100 100 100
+  run_waiter bbbbbbbbbbbb test:small 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:small: it needs 0\.1 GiB, and 0\.0 GiB is free for runs now: '
+}
+
+@test "admit --entry: a heavy run of a size not known waits for the run that is live, is passed by nobody from 120 seconds, and starts when it ends" {
+  pass_small 1.9
+  cost test:small 100 100 100 100 100
+  run_entry cccccccccccc test:first "$$" 0 '.estimate_bytes = 536870912'
+  local live=$RUN_FD
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 130
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1\.9 GiB free for runs with none live, and 1\.4 GiB is free for runs now: '
+  # test:small fits the 1.4 GiB, and is held behind it all the same.
+  run_waiter bbbbbbbbbbbb test:small 5
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" \
+    "no room for test:small yet: it waits behind run aaaaaaaaaaaa (heavy:tests-run-shellcheck), which has waited 2 min for 1.9 GiB"
+  exec {live}>&-
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.9],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+@test "admit --entry: a heavy run of a size not known waits for test_gib of idle room, and one of 5 samples over the idle room waits as before" {
+  pass_small 1.4
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: its size is not known yet, so it starts alone once at least 1\.5 GiB \(test_gib\) is free for runs with none live, and 1\.4 GiB is free for runs now: '
+  # An estimate under test_gib fits once its own figure is free, so its line names that figure.
+  pass_small 0.8
+  cost heavy:tests-run 931 931 931 931 931
+  run_waiter bbbbbbbbbbbb heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: it needs 1\.0 GiB, and 0\.8 GiB is free for runs now: '
+  pass_small 1.9
+  cost heavy:tests-run-shellcheck 3000 3000 3000 3000 3000
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run-shellcheck: it needs 3\.2 GiB, and 1\.9 GiB is free for runs now: '
+}
+
+@test "admit --entry: a heavy run of a size not known, estimated from its seed_kind or from older lines, is held at the idle room too" {
+  pass_small 1.9
+  cost heavy:tests-run 2793 2793 2793 2793 2793
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" \
+    "admitted heavy:tests-run-shellcheck: its size is not known yet, so it starts alone, held at the 1.9 GiB free for runs"
+  exec {RUN_FD}>&-
+  old_cost heavy:other 2793 2793 2793 2793 2793
+  run_waiter bbbbbbbbbbbb heavy:other 5
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" \
+    "admitted heavy:other: its size is not known yet, so it starts alone, held at the 1.9 GiB free for runs"
+}
+
+@test "admit --entry: another run's pass sets the idle room aside for a heavy run of a size not known" {
+  pass_small 1.9
+  cost test:small 100 100 100 100 100
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5
+  run_waiter bbbbbbbbbbbb test:small 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:small: it needs 0\.1 GiB, and 0\.0 GiB is free for runs now: .* 1\.9 GiB set aside for run aaaaaaaaaaaa \(heavy:tests-run-shellcheck\), which is next'
+  assert_equal "$(jq -r .reasons.aaaaaaaaaaaa "$STATE_DIR/runs/pass")" \
+    "heavy:tests-run-shellcheck fits, and is admitted at its own asking"
 }
 
 @test "the room kept for runs is at least the largest estimate of the last 20 test cost lines' kinds, never a heavy kind's" {

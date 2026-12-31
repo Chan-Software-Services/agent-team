@@ -1,33 +1,23 @@
-use serde_json::Value;
+use team_model::event::{self, BlockedCause, PausedCause, Reported};
 use team_model::report::{AllowedWay, Blocked, Failed, Injection, NeedToolkit, Paused, Question};
 use team_model::role::Role;
 
-use super::{Fields, Sender};
+use super::Sender;
 
-pub(super) type Events = Result<Vec<(&'static str, Fields)>, Vec<String>>;
+pub(super) type Events = Result<Vec<Reported>, Vec<String>>;
 
 pub fn question(sender: &Sender, question: &Question) -> Events {
     let mut check = Check::new("question");
+    let mut asked = event::Question::new(sender.role.word().to_owned());
     if sender.role == Role::Ops {
         let text = check.filled("text", &question.text);
-        check.done()?;
-        return one(
-            "question",
-            [
-                ("role", text_value("ops")),
-                ("chars", Value::from(text.chars().count())),
-            ],
-        );
+        asked.chars = Some(text.chars().count().into());
+    } else {
+        let text = check.line("text", &question.text);
+        asked.text = Some(text.to_owned());
     }
-    let text = check.line("text", &question.text);
     check.done()?;
-    one(
-        "question",
-        [
-            ("role", text_value(sender.role.word())),
-            ("text", text_value(text)),
-        ],
-    )
+    Ok(vec![asked.into()])
 }
 
 pub fn blocked(sender: &Sender, blocked: &Blocked) -> Events {
@@ -35,7 +25,7 @@ pub fn blocked(sender: &Sender, blocked: &Blocked) -> Events {
     let what = check.line("what", &blocked.what);
     let why = check.line("why", &blocked.why);
     check.done()?;
-    park(sender, "blocked", &format!("{what} {why}"), "worker")
+    Ok(vec![blocked_on(sender, format!("{what} {why}"))])
 }
 
 pub fn allowed_way(sender: &Sender, allowed: &AllowedWay) -> Events {
@@ -49,40 +39,39 @@ pub fn allowed_way(sender: &Sender, allowed: &AllowedWay) -> Events {
         .filter(|way| !way.is_empty());
     let way = way.map(|way| check.line("way", way));
     check.done()?;
-    let mut fields = vec![
-        ("role", text_value(sender.role.word())),
-        ("what", text_value(what)),
-        ("why", text_value(why)),
-        ("session", text_value(&sender.session)),
-    ];
-    fields.extend(way.map(|way| ("way", text_value(way))));
-    one("denied", fields)
+    let mut denied = event::Denied::new(
+        sender.role.word().to_owned(),
+        what.to_owned(),
+        why.to_owned(),
+    );
+    denied.session = Some(sender.session.clone());
+    denied.way = way.map(str::to_owned);
+    Ok(vec![denied.into()])
 }
 
 pub fn need_toolkit(sender: &Sender, need: &NeedToolkit) -> Events {
     let mut check = Check::new("need-toolkit");
     let name = check.word("name", &need.name, "the toolkit's");
     check.done()?;
-    park(
-        sender,
-        "blocked",
-        &format!("needs toolkit {name}"),
-        "worker",
-    )
+    Ok(vec![blocked_on(sender, format!("needs toolkit {name}"))])
 }
 
 pub fn paused(sender: &Sender, paused: &Paused) -> Events {
     let mut check = Check::new("paused");
     let why = check.line("why", &paused.why);
     check.done()?;
-    park(sender, "paused", why, paused_cause(why))
+    let mut parked = event::Paused::new(why.to_owned());
+    parked.cause = Some(paused_cause(why));
+    parked.role = Some(sender.role.word().to_owned());
+    parked.session = Some(sender.session.clone());
+    Ok(vec![parked.into()])
 }
 
 pub fn failed(failed: &Failed) -> Events {
     let mut check = Check::new("failed");
     let why = check.line("why", &failed.why);
     check.done()?;
-    one("failed", [("reason", text_value(why))])
+    Ok(vec![event::Failed::new(why.to_owned()).into()])
 }
 
 pub fn injection(sender: &Sender, injection: &Injection) -> Events {
@@ -90,57 +79,34 @@ pub fn injection(sender: &Sender, injection: &Injection) -> Events {
     let place = check.word("where", &injection.place, "the place the text was");
     let what = check.line("what", &injection.what);
     check.done()?;
-    one(
-        "injection",
-        [
-            ("role", text_value(sender.role.word())),
-            ("source", text_value(place)),
-            ("text", text_value(what)),
-        ],
-    )
+    let found = event::Injection::new(
+        sender.role.word().to_owned(),
+        place.to_owned(),
+        what.to_owned(),
+    );
+    Ok(vec![found.into()])
 }
 
-fn park(sender: &Sender, event: &'static str, reason: &str, cause: &str) -> Events {
-    one(
-        event,
-        [
-            ("reason", text_value(reason)),
-            ("cause", text_value(cause)),
-            ("role", text_value(sender.role.word())),
-            ("session", text_value(&sender.session)),
-        ],
-    )
+fn blocked_on(sender: &Sender, reason: String) -> Reported {
+    let mut parked = event::Blocked::new(reason);
+    parked.cause = Some(BlockedCause::Worker);
+    parked.role = Some(sender.role.word().to_owned());
+    parked.session = Some(sender.session.clone());
+    parked.into()
 }
 
-fn paused_cause(why: &str) -> &'static str {
+fn paused_cause(why: &str) -> PausedCause {
     let word: String = why
         .chars()
         .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
         .collect::<String>()
         .to_lowercase();
     match word.as_str() {
-        "stowed" => "stow",
-        "held" => "coordinator-hold",
-        "offline" => "offline",
-        _ => "worker",
+        "stowed" => PausedCause::Stow,
+        "held" => PausedCause::CoordinatorHold,
+        "offline" => PausedCause::Offline,
+        _ => PausedCause::Worker,
     }
-}
-
-pub(super) fn one<'field>(
-    event: &'static str,
-    fields: impl IntoIterator<Item = (&'field str, Value)>,
-) -> Events {
-    Ok(vec![(
-        event,
-        fields
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value))
-            .collect(),
-    )])
-}
-
-pub(super) fn text_value(text: &str) -> Value {
-    Value::from(text)
 }
 
 pub(super) struct Check {

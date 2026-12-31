@@ -93,7 +93,7 @@ fn block(body: &[&str]) -> Result<Memory, String> {
             "a memory may not be named {name}, which is its directory's index"
         ));
     }
-    if name.to_ascii_lowercase().starts_with(TOPIC) {
+    if is_topic_file(&name) {
         return Err(format!(
             "a memory may not be named {name}: a name starting with {TOPIC} is a topic note's"
         ));
@@ -850,7 +850,7 @@ impl Map {
                         ));
                         continue;
                     }
-                    if memory.to_ascii_lowercase().starts_with(TOPIC) {
+                    if is_topic_file(memory) {
                         refuse(format!(
                             "{memory} starts with {TOPIC}, which names a topic note, not a memory"
                         ));
@@ -1053,10 +1053,19 @@ pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
     }
     let mut described: BTreeMap<&str, Memory> = BTreeMap::new();
     for row in &map.rows {
+        let file = format!("{}.md", row.memory);
         if matches!(row.place, Place::Retire(_)) {
+            if directory
+                .files
+                .get(&file)
+                .is_some_and(|text| revise::is_daniels(text))
+            {
+                problems.push(format!(
+                    "memory/{project}/{file} is a memory of Daniel's word, which a memory review's ask retires: give its row a topic or index"
+                ));
+            }
             continue;
         }
-        let file = format!("{}.md", row.memory);
         match directory.files.get(&file) {
             None => problems.push(format!(
                 "the map files {} but memory/{project}/{file} is not there",

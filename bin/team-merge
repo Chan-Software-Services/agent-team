@@ -43,10 +43,15 @@
 #   confirmed list; a guard review's counts for nothing). One reason names the paths that are
 #   neither, at most 30 and how many more. The paths are GitHub's list of the PR's files, each
 #   rename's old path too, which must number the PR's changedFiles.
-#   the review holds: the latest review of the head logged since the PR's first pr event is a pass
-#   that logged its guarded list and its finding counts, with no blocking, correctness, security or
-#   real-data finding. A head team-catch-up made, with no review of its own, stands on the review of
-#   the head it was made from, once git shows it adds only clean merges of the base to it.
+#   the review holds: the latest review of the head that is no guard review, logged since the PR's
+#   first pr event, is a pass that logged its guarded list and its finding counts, with no blocking,
+#   correctness, security or real-data finding. When that list names an area, or a path the PR
+#   changes is on the project's short list (bin/lib/guarded), the change is guarded, and the latest
+#   guard review of the head (its reviewer launched on a brief guard-review-<k>) must be a pass
+#   with such counts too; the refusal names the team-next run that launches one, where the first
+#   review's report is logged. A head team-catch-up made, with no review of its own, stands on the
+#   reviews of the head it was made from, and one with a guard review alone keeps the first
+#   review of that head, once git shows it adds only clean merges of the base to it.
 #   the reviewer App's check is pinned, on the team's own project and on one
 #   bin/lib/review-app-repos lists while the App is on (own_bar): the base's rules (base_rules)
 #   require agent-review from the App's id, with classic protection enforced for everyone and no
@@ -55,11 +60,12 @@
 # When the ledger showed its gates holding and this run finds one that does not and can be told now,
 # a run without --holds appends one merge-word-refused (word default, url, head, reasons) before it
 # refuses, so every reader sees why the PR waits; one with the same reasons that still stands is not
-# logged again. A new head, a later plan-approved, branch-renamed or passing review of the head, or
-# a covering merge-default-restored ends it (merge_refusal), and it never refuses a merge itself:
-# each run judges afresh. One that could not be appended is said. A refusal ends by saying to clear
-# each reason and run team-merge again, or, when none of them can be told now, to run it again once
-# they can.
+# logged again, nor one that a plan-approved, branch-renamed or passing review of the head logged
+# for the task while the run judged has ended. A new head, a later plan-approved, branch-renamed or
+# passing review of the head, a guard review's too, or a covering merge-default-restored ends it
+# (merge_refusal), and it never refuses a merge itself: each run judges afresh. One that could not
+# be appended is said. A refusal ends by saying to clear each reason and run team-merge again, or,
+# when none of them can be told now, to run it again once they can.
 # Beside the gates, the checks every merge gets: the PR is open, not a draft, does not conflict, and
 # targets the project's base; the PR's body holds no open box (a line starting - [ ] ) from its
 # first line ## Before the merge to its end, the first one named, a check box (below) aside (##
@@ -99,13 +105,13 @@
 # path with no .. part and no leading / or -, naming a file of the head's tree with mode 100755; no
 # env assignment, quote, redirection or other shell syntax, and it runs as an argument list, never
 # through a shell. The review that stands for the head must list it in its checks: of the task's
-# reviews made in the PR's project, the last whose head is the head, or the head a team-catch-up
-# merge of clean base merges alone was made from, and it must be a pass. A box that fails either is
-# a reason beside the checks above, and nothing runs; --holds refuses a listed one not yet passed on
-# the head too, and runs none. Once every other condition holds, and never for a PR the queue
-# landed, each command runs that no pre-merge-check of the task with that url, head, command and
-# exit 0 passed, in body order, up to the first that stops the merge; a passed one whose box is open
-# is ticked. One run at a time runs a task's checks, under
+# reviews made in the PR's project that are no guard review, the last whose head is the head, or the
+# head a team-catch-up merge of clean base merges alone was made from, and it must be a pass. A box
+# that fails either is a reason beside the checks above, and nothing runs; --holds refuses a listed
+# one not yet passed on the head too, and runs none. Once every other condition holds, and never
+# for a PR the queue landed, each command runs that no pre-merge-check of the task with that url,
+# head, command and exit 0 passed, in body order, up to the first that stops the merge; a passed one
+# whose box is open is ticked. One run at a time runs a task's checks, under
 # ~/.local/state/agent-team/merge/checks/T<n>.lock, whose file holds its pid, never the task's merge
 # lock: a run that finds it held exits 75, running nothing.
 # Each check runs from the root of a fresh detached worktree of exactly the head (git worktree prune
@@ -278,38 +284,48 @@
 # merges. With no thread, it posts nothing, saying so on stderr. A post that fails (teamd refuses it
 # on a fenced machine, or door-discord is down or Discord refuses it) is said on stderr with its
 # full text, for the coordinator to post with team post; the merge stands and the exit stays 0.
+# Under that post, for a project whose kept_pictures names a directory, the merge's before and after
+# pictures go to the thread as one message, when a file of the PR is under it or GitHub's list of
+# its files was not read in full: the base is fetched, team screens compares the merge with the base
+# as it was before the PR, and team post sends its post.md with its images, or nothing when no
+# picture changed, was added or was removed. Each of the fetch and team screens has 60 seconds. When
+# the pictures cannot be made or sent, one line in the thread says so with the link to the PR's
+# files, and stderr says why, with that line's text too when it cannot be posted; when the merge's
+# own post failed, none is made and stderr says how to make and post them. The merge stands and the
+# exit stays 0.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
 # merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
 # copies the checkout's bin/ under it into a directory of its own (code_snapshot in
 # bin/lib/code-follow.sh) and starts again from the copy, so the run, team-land and every script
 # they start read the copy, however the checkout moves meanwhile; the copy goes as the run ends, but
-# by SIGKILL. It lets its hold go while team-land lands, and takes it back, with the same wait,
-# before it reads the PR again and logs, going on without it past the wait. The follow runs under
-# the lock exclusive (follow_code), taken with flock -w 300 once the run lets its own hold go, as
-# the run ends, whatever its project and however it ends (but by a signal, or as a --holds run),
-# when it merged the checkout's project or an earlier run left the follow due in
+# by SIGKILL. It lets its hold go while the project's local checks run, while each of the PR's own
+# checks runs and while team-land lands, and takes it back, with the same wait, before it reads or
+# logs again, going on without it past the wait and saying so. The follow runs under the lock
+# exclusive (follow_code), taken with flock -w 300 once the run lets its own hold go, as the run
+# ends, whatever its project and however it ends (but by a signal, or as a --holds run), when it
+# merged the checkout's project or an earlier run left the follow due in
 # ~/.local/state/agent-team/merge/code-follow-due: so a run waits while another follows, a follow
-# waits for each run copying, checking, merging or logging but for none landing, and two runs that
-# end together follow one after the other, the second finding the checkout up to date. team-open and
-# team-resume follow the checkout under the same lock. A run whose wait at its start runs out, or
-# whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>); run team-merge
-# <args> again"), is exit 75, changing nothing; one whose wait to follow runs out says "the code
-# checkout <path> follows the base when the next team-merge ends (another team-merge held <lock>
-# past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base branch and
-# clean (untracked files aside), it is fast-forwarded to origin's, said on one line; on another
-# branch or a detached HEAD, with local changes, ahead or diverged, with untracked files in the way,
-# or with origin out of reach, it is left as it is, with the reason and the command to run, and the
-# exit stays 0. Once fast-forwarded, when settings files' hooks differ between the checkout's old
-# and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant and the open
-# tasks' workers that are not stopped and whose hooks are in those files, each name once, since they
-# keep the hooks they started with until relaunched (hooks_changed_sessions in bin/lib/ledger.jq,
-# over claude agents --json --all): the workers to relaunch on a resume brief where they have work
-# left, and the coordinator and the assistant to tell Daniel of. It names none when no such
-# session's hooks changed; a session list that cannot be read is said, naming the settings files,
-# the exit staying 0. Then it says what follow_code says of the build and of teamd service ensure
-# (bin/lib/code-follow.sh's header gives each line, those of the once-only moves after the ensure
-# among them), the exit staying 0 whatever fails there.
+# waits for each run copying, reading, merging or logging but for none in those checks or landing,
+# and two runs that end together follow one after the other, the second finding the checkout up to
+# date. team-open and team-resume follow the checkout under the same lock. A run whose wait at its
+# start runs out, or whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>);
+# run team-merge <args> again"), is exit 75, changing nothing; one whose wait to follow runs out
+# says "the code checkout <path> follows the base when the next team-merge ends (another team-merge
+# held <lock> past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base
+# branch and clean (untracked files aside), it is fast-forwarded to origin's, said on one line; on
+# another branch or a detached HEAD, with local changes, ahead or diverged, with untracked files in
+# the way, or with origin out of reach, it is left as it is, with the reason and the command to run,
+# and the exit stays 0. Once fast-forwarded, when settings files' hooks differ between the
+# checkout's old and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant
+# and the open tasks' workers that are not stopped and whose hooks are in those files, each name
+# once, since they keep the hooks they started with until relaunched (hooks_changed_sessions in
+# bin/lib/ledger.jq, over claude agents --json --all): the workers to relaunch on a resume brief
+# where they have work left, and the coordinator and the assistant to tell Daniel of. It names none
+# when no such session's hooks changed; a session list that cannot be read is said, naming the
+# settings files, the exit staying 0. Then it says what follow_code says of the build and of teamd
+# service ensure (bin/lib/code-follow.sh's header gives each line, those of the once-only moves
+# after the ensure among them), the exit staying 0 whatever fails there.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
 # GitHub login its session names (use_owner_login in bin/lib/github-login.sh).
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -333,13 +349,15 @@ use_owner_login
 why=$(worker_refusal "" "merges no PR") && die "$why"
 
 # The code checkout's lock, held shared by every run while it copies the checkout's bin/ and, but
-# for its landing, from there to the follow, so no follow moves the code it copies or restarts
-# teamd under its calls (TEAM_MERGE_CODE_FD, closed by without_merge_lock). Taken, a run from the
+# for its checks and its landing (without_code_hold), from there to the follow, so no follow moves
+# the code it copies or, unless its wait to take the hold back after those ran out, restarts teamd
+# as it reads or logs (TEAM_MERGE_CODE_FD, closed by without_merge_lock). Taken, a run from the
 # checkout copies its bin/ (code_snapshot) and starts again from the copy, which keeps the
 # descriptor and goes on (TEAM_MERGE_CODE_PID, the pid exec keeps, owning the copy), so the run and
 # every script it starts read the copy, however the checkout moves meanwhile. A run already in a
-# copy (a --holds run under team-land) takes its own hold and copies nothing. Test seam:
-# TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
+# copy (a --holds run under team-land) takes its own hold and copies nothing; the --holds run
+# team-merge makes itself before gh pr merge shares that run's.
+# Test seam: TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
 # shellcheck source=bin/lib/code-follow.sh
 source "$TEAM_LIB/code-follow.sh"
 code_lock=$CODE_FOLLOW_LOCK code_wait=$CODE_FOLLOW_WAIT
@@ -365,6 +383,25 @@ if [[ ! ${TEAM_MERGE_CODE_FD:-} =~ ^[0-9]+$ || ! -e /dev/fd/$TEAM_MERGE_CODE_FD 
 fi
 # The run exec kept owns its copy, which goes as it ends.
 [[ -z $TEAM_SNAPSHOT || ${TEAM_MERGE_CODE_PID:-} != "$$" ]] || team_tmp_add "$TEAM_SNAPSHOT"
+
+# Run <command>... with this run's hold of the code checkout's lock let go, for a wait that can
+# outlast a follow's (the local checks, a PR's own check, the landing), so the checkout may follow
+# meanwhile. The command has no descriptor of the lock, so nothing it leaves behind keeps it. The
+# hold is taken back before the run reads or logs again, waiting for a follow's teamd service
+# ensure to end; past the wait it says that <what> ended and goes on without it. Returns the
+# command's status: without_code_hold <what> <command>...
+without_code_hold() {
+  local what=$1 rc=0
+  shift
+  flock -u "$TEAM_MERGE_CODE_FD" || true
+  (
+    exec {TEAM_MERGE_CODE_FD}>&-
+    TEAM_MERGE_CODE_FD='' "$@"
+  ) || rc=$?
+  flock -s -w "$code_wait" "$TEAM_MERGE_CODE_FD" ||
+    echo "team-merge: another team-merge held $code_lock past a wait of $code_wait seconds as $what ended; going on without it" >&2
+  return "$rc"
+}
 
 # The code checkout this runs from, the base its project's merge left to follow, and whether this
 # run followed it yet.
@@ -417,12 +454,13 @@ follow_due_base() {
 # (code_merged_base), or an earlier run left the follow to the next one to end (CODE_FOLLOW_DUE
 # names the base). It lets its shared hold go, a merge's base first written there, so no other run
 # ends between seeing nothing due and this one's hold going. It takes the lock exclusive, whatever
-# other run is landing, waiting for every run that holds it shared (copying, checking, merging or
-# logging; a landing holds none) to let its hold go, and fast-forwards the checkout to origin's base
-# when it is on the base and clean, otherwise leaving it as it is, saying why and how, its binaries
-# built and teamd's service ensured (follow_code), all under the lock, so two runs that end together
-# follow one after the other, the second finding it up to date. A wait that runs out leaves the
-# follow due to the run that held the lock. It never fails the run: code_follow
+# other run is in its checks or landing, waiting for every run that holds it shared (copying,
+# reading, merging or logging; checks and a landing hold none) to let its hold go, and fast-forwards
+# the checkout to origin's base when it is on the base and clean, otherwise leaving it as it is,
+# saying why and how, its binaries built and teamd's service ensured (follow_code), all under the
+# lock, so two runs that end together follow one after the other, the second finding it up to date.
+# A wait that runs out leaves the follow due to the run that held the lock. It never fails the run:
+# code_follow
 code_follow() {
   local due_base='' dir
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
@@ -765,6 +803,8 @@ ledger_try() {
 # branch was not read, and for a PR the queue landed, whose branch GitHub may have deleted and whose
 # head the base holds. Fails with fetch_error saying why: fetch_pr [base]
 primary=$(team_project "$project" path) fetched='' fetch_error=''
+# Set once GitHub's list of the PR's files is read in full, so PR_CHANGED names every one.
+files_read=''
 fetch_pr() {
   if [[ -z $fetched ]]; then
     local refs=("+refs/heads/$base:refs/remotes/origin/$base")
@@ -873,6 +913,15 @@ if jq -e .holds <<<"$gates" >/dev/null; then ledger_holds=1; fi
 # guarded is guarded_changes' list of the PR's paths, once they are read, and confirmed scope_gate's
 # {path, reason} list of those outside the scope that the review confirmed.
 by='' message='' channel='' guarded='[]' confirmed='[]'
+# Why no guard review lets the head merge for the areas of the PR's guarded paths, one reason per
+# line, from the task's events (a JSON array): nothing when the ledger's own review gives a reason,
+# since what the areas it names ask for is among those: guard_path_reasons <events>
+guard_path_reasons() {
+  [[ $guarded != '[]' ]] || return 0
+  ledger_jq 'select([review_gate_reasons($url; $head)] == [])
+    | guard_review_reasons($head; [$guarded[0][].areas[]] | unique)' -r --arg url "${url%/}" --arg head "$head" \
+    --slurpfile guarded <(printf '%s' "$guarded") <<<"$1"
+}
 approval=$(jq -c '.facts // empty' <<<"$gates")
 if [[ -n $approval ]]; then
   [[ -z $breaker_untold ]] ||
@@ -959,6 +1008,9 @@ if [[ -n $approval ]]; then
     fi
     reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
     stands_on "$reviewed"
+    # A guard review of a caught-up head alone leaves the first review on the head it was made from.
+    confirming=$(ledger_jq 'confirming_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
+    [[ $confirming == "$reviewed" ]] || stands_on "$confirming"
     rc=0
     pr_file_reasons "$scratch" "$project" "$repo" "$number" "$(jq -r '.changedFiles // "unknown number of"' "$scratch/pr")" || rc=$?
     ((rc != 2)) || jq_failed
@@ -970,15 +1022,13 @@ if [[ -n $approval ]]; then
     fi
     guarded=$PR_GUARDED
     if ((rc == 0)); then
+      if ((${#PR_FILE_REASONS[@]} == 0)); then files_read=1; fi
       outside=$(scope_gate "$events" "$head" "$(jq -c .scope <<<"$approval")" <<<"$PR_CHANGED") || jq_failed $?
       line=$(jq -r '.reasons[]' <<<"$outside")
       if [[ -n $line ]]; then gate_reasons+=("$line"); fi
       confirmed=$(jq -c .confirmed <<<"$outside")
-      # A confirmation can come from an earlier head than the review: a guard review gives none.
-      if [[ $confirmed != '[]' ]]; then
-        confirming=$(ledger_jq 'confirming_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
-        [[ $confirming == "$reviewed" ]] || stands_on "$confirming"
-      fi
+      owed=$(guard_path_reasons "$events") || jq_failed $?
+      while IFS= read -r line; do if [[ -n $line ]]; then gate_reasons+=("$line"); fi; done <<<"$owed"
     fi
   fi
 fi
@@ -1059,19 +1109,20 @@ is_check_command() {
   [[ $(git -C "$primary" --literal-pathspecs ls-tree --full-tree "$head" -- "$program" 2>/dev/null) == "100755 blob "*$'\t'"$program" ]]
 }
 # The check commands the review that stands for the head passed, a JSON list, from the task's
-# events (a JSON array): of its reviews made in the PR's project, the last whose head is
-# reviewed_head(head), when it is a pass and, for a head team-catch-up made, git shows that head
+# events (a JSON array): of its reviews made in the PR's project, the last of confirming_head(head)
+# that is no guard review, when it is a pass and, for a head team-catch-up made, git shows that head
 # adds clean merges of the base alone; [] when none stands: listed_checks <events>
 listed_checks() {
   local reviewed
-  reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$1") || jq_failed $?
+  reviewed=$(ledger_jq 'confirming_head($head)' -r --arg head "$head" <<<"$1") || jq_failed $?
   if ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null &&
     ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >/dev/null; then
     echo '[]'
     return
   fi
-  ledger_jq '. as $events | [project_reviews($project)[] | $events[.] | select(same_head(.head; $reviewed))] | last
-    | if .verdict == "pass" then .checks // [] else [] end' -c --arg reviewed "$reviewed" --arg project "$project" <<<"$1" ||
+  ledger_jq '. as $events | project_reviews($project) as $made
+    | [head_reviews($head; false)[] | select(IN($made[])) | $events[.]] | last
+    | if .verdict == "pass" then .checks // [] else [] end' -c --arg head "$head" --arg project "$project" <<<"$1" ||
     jq_failed $?
 }
 # Whether a pre-merge-check of the task passed <command> on the PR's head now: check_done <events>
@@ -1180,7 +1231,7 @@ refuse_on_problems() {
 # logged, a trip of the circuit breaker included: log_gate_refusal
 refusal_unlogged=''
 log_gate_refusal() {
-  local told=() reason reasons
+  local told=() reason reasons refusal now
   [[ -z $holds ]] || return 0
   if [[ -n $breaker_unlogged ]]; then
     refusal_unlogged="the circuit breaker's trip was not logged ($breaker_unlogged), which that run logs"
@@ -1193,8 +1244,18 @@ log_gate_refusal() {
   ((${#told[@]})) || return 0
   reasons=$(printf '%s\n' "${told[@]}" | jq -R . | jq -cs .)
   ! jq -e --argjson told "$reasons" '.refused.reasons // [] | sort == ($told | sort)' <<<"$gates" >/dev/null || return 0
-  ledger_try "$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --argjson reasons "$reasons" \
-    '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "default", reasons: $reasons}')" merge-word-refused ||
+  refusal=$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --argjson reasons "$reasons" \
+    '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "default", reasons: $reasons}')
+  # The refusal judges the events this run read, so a plan-approved, a branch-renamed or a passing
+  # review of the head logged for the task since, such as the guard review's pass, ends it here:
+  # appended after that event, it would stand and hold the merge.
+  now=$(task_event_array "$task") || now=$events
+  if ledger_jq '($read[0] | length) as $n | .[:$n] + [$refusal] + .[$n:]
+      | merge_refusal($url; $head; $project; []) == null' -e --slurpfile read <(printf '%s\n' "$events") \
+    --argjson refusal "$refusal" --arg url "${url%/}" --arg head "$head" --arg project "$project" <<<"$now" >/dev/null; then
+    return 0
+  fi
+  ledger_try "$refusal" merge-word-refused ||
     refusal_unlogged="the refusal was not logged ($APPEND_ERROR), which that run logs"
   ledger_push
 }
@@ -1247,7 +1308,8 @@ if ((${#local_checks[@]})); then
     refuse_on_problems
   fi
   rc=0
-  without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
+  without_code_hold 'the local checks' without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" \
+    "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
   if ((rc)); then
     why="the local checks did not pass on the head ${head:0:7} (team-checks exit $rc):"$'\n'"$({ grep -v "' passed on the head " "$scratch/checks" || true; } | sed 's/^/    /')"
     # Exit 75: team-checks could not run them now (the heavy-run lock stayed held), and nothing
@@ -1312,6 +1374,12 @@ log_lines() {
   tail -n 20 "$1" | sed 's/^/      /'
 }
 
+# Run <command>... in <dir>, with no input and its output in <log>: logged <dir> <log> <command>...
+logged() (
+  exec </dev/null >"$2" 2>&1
+  cd "$1" && shift 2 && "$@"
+)
+
 # Run <command>, the <n>th check box, in a fresh checkout of the head, log it and judge it; a
 # reason the merge stops for joins merge_reasons, and check_stopped is set: run_check <command> <n>
 run_check() {
@@ -1340,11 +1408,11 @@ run_check() {
   # The command is the argument list of each program in turn, never text a shell reads; the marker
   # says the heavy-run lock was had and the check started.
   # shellcheck disable=SC2016 # the marker's shell expands its own arguments
-  (cd "${check_dirs[0]}" &&
+  without_code_hold "the check \`$command\`" logged "${check_dirs[0]}" "$log" \
     without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-heavy" run \
-      --label "team-merge $task: $command on ${head:0:7}" --kind "checks:$project" -- \
-      bash -c ': >"$0" && exec "$@"' "$scratch/started" env "${CHECK_ENV[@]}" \
-      timeout --kill-after=10 "${TEAM_MERGE_CHECK_SECONDS:-1800}" "$program" "${words[@]:1}") </dev/null >"$log" 2>&1 || rc=$?
+    --label "team-merge $task: $command on ${head:0:7}" --kind "checks:$project" -- \
+    bash -c ': >"$0" && exec "$@"' "$scratch/started" env "${CHECK_ENV[@]}" \
+    timeout --kill-after=10 "${TEAM_MERGE_CHECK_SECONDS:-1800}" "$program" "${words[@]:1}" || rc=$?
   remove_check_dirs
   if [[ ! -e $scratch/started ]]; then
     later merge_reasons "PR #$number's pre-merge check \`$command\` could not start on ${head:0:7} (exit $rc), so try again later: $(tail -n 1 "$log")"
@@ -1464,16 +1532,14 @@ if [[ -n $landing ]]; then
   fi
   # team-land holds the gates and the checks again (--holds) before each trial commit's
   # agent-review, by the task it is given.
-  # The landing, the hours it waits on the queue, holds no code lock, so the checkout may follow
-  # meanwhile: team-land runs from this run's copy, and its --holds runs take their own hold. The
-  # hold is taken back before the run reads and logs again, waiting for a follow's teamd service
-  # ensure to end; past the wait it goes on without it.
-  rc=0 land_code_fd=$TEAM_MERGE_CODE_FD
-  flock -u "$TEAM_MERGE_CODE_FD" || true
-  TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' without_checks_lock "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" {land_code_fd}>&- |
-    tee "$scratch/land" >&2 || rc=${PIPESTATUS[0]}
-  flock -s -w "$code_wait" "$TEAM_MERGE_CODE_FD" ||
-    echo "team-merge: another team-merge held $code_lock past a wait of $code_wait seconds as the landing ended; going on without it" >&2
+  # The landing, the hours it waits on the queue, holds no code lock: team-land runs from this
+  # run's copy, and its --holds runs take their own hold.
+  land() {
+    TEAM_HOME=$TEAM_HOME without_checks_lock "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" |
+      tee "$scratch/land" >&2 || return "${PIPESTATUS[0]}"
+  }
+  rc=0
+  without_code_hold 'the landing' land || rc=$?
   landed_as=$(tail -n 1 "$scratch/land")
   # Whether the PR is in no queue now, and not merged, read again from GitHub: an end of team-land
   # that is neither merged nor dequeued leaves a queued standing only for a PR that may be in the
@@ -1600,7 +1666,11 @@ else
   # them again.
   if [[ -n $checks_fd ]] || ((${#local_checks[@]})); then
     rc=0
-    TEAM_HOME=$TEAM_HOME without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-merge" "$task" \
+    # It shares this run's hold of the code lock, held or gone on without (without_code_hold), so
+    # it waits for none of its own.
+    hold_fd=$TEAM_MERGE_CODE_FD
+    TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' without_merge_lock without_checks_lock \
+      env TEAM_MERGE_CODE_FD="$hold_fd" "$(dirname "$TEAM_LIB")/team-merge" "$task" \
       --pr "$url" --holds "$head" </dev/null >/dev/null 2>"$scratch/hold" || rc=$?
     if ((rc)); then
       cat "$scratch/hold" >&2
@@ -1735,18 +1805,110 @@ if [[ -n $story ]]; then
   fi
 fi
 
+# Post to the task's thread, with why not in $scratch/post-error when it fails:
+# post_to_thread <file> [--attach <image>]...
+post_to_thread() {
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$@" >/dev/null 2>"$scratch/post-error"
+}
+# The first line of why post_to_thread failed.
+post_reason() {
+  grep -m 1 . "$scratch/post-error" || echo "team post failed"
+}
+
+# Whether the merge may have changed a picture the project keeps of its screens (kept_pictures). A
+# list of files not read in full is never taken for one with no picture: Git's comparison decides.
+pictures_may_have_changed() {
+  local kept
+  kept=$(team_project "$project" kept_pictures) || return 1
+  [[ -n $kept ]] || return 1
+  [[ -n $files_read ]] || return 0
+  ! jq -e --arg dir "$kept/" 'all(.[]; .path | startswith($dir) | not)' <<<"$PR_CHANGED" >/dev/null
+}
+
+# Why a step of the pictures ended with <code>, the first line of its stderr or its time run out:
+# pictures_reason <code> <what> <stderr file>
+pictures_reason() {
+  local why
+  case $1 in
+    124) why="it ran past its 60 seconds" ;;
+    137) why="it was killed, or ran past its 60 seconds" ;;
+    *) why=$(grep -m 1 . "$3" || echo "it ended with code $1") ;;
+  esac
+  echo "$2 failed: ${why#team screens: }"
+}
+
+# Fetch the base into the primary checkout, so it holds the merge: a fetch of its own, since
+# fetch_pr's may have come before the merge. Fails with pictures_error saying why.
+fetch_merged_base() {
+  local rc=0
+  TEAM_FETCH_LOCK_WAIT=60 without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" \
+    timeout --kill-after=5 60 git -C "$primary" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
+  ((rc == 0)) || pictures_error=$(pictures_reason "$rc" "the fetch of $base" "$scratch/fetch-error")
+  return "$rc"
+}
+
+# Make the pictures' message from the merge and <before> in $scratch/pictures: images named by
+# number, and post.md, which is not there when nothing changed. Fails with pictures_error saying
+# why: make_pictures <before>
+make_pictures() {
+  local rc=0
+  fetch_merged_base || return 1
+  TEAM_HOME=$TEAM_HOME timeout --kill-after=5 60 "$(dirname "$TEAM_LIB")/team" screens "$project" \
+    --before "$1" --after "$merge" --out "$scratch/pictures" >/dev/null 2>"$scratch/screens-error" || rc=$?
+  ((rc == 0)) || pictures_error=$(pictures_reason "$rc" "team screens" "$scratch/screens-error")
+  return "$rc"
+}
+
+# Say on stderr why the pictures are not in the thread, and there that they are not:
+# pictures_failed <reason> <text>
+pictures_failed() {
+  echo "team-merge: PR #$number is merged, but the message about its kept pictures was not sent: $1" >&2
+  if ! { printf '%s\n' "$2" >"$scratch/pictures-failed"; } 2>"$scratch/post-error" ||
+    ! post_to_thread "$scratch/pictures-failed"; then
+    echo "team-merge: the line that says so failed too ($(post_reason)); post this text with team post $task --file <its file>:" >&2
+    printf '%s\n' "$2" >&2
+  fi
+}
+
+# Send the before and after of the pictures the merge changed under the merge's post, or one line
+# that they could not be made or sent; the merge stands either way: send_pictures <before>
+send_pictures() {
+  local image attach=()
+  pictures_may_have_changed || return 0
+  if ! make_pictures "$1"; then
+    pictures_failed "$pictures_error" "This merge may have changed pictures the project keeps of its screens, but they could not be shown here. The pull request's files have any it changed: $url/files"
+    return 0
+  fi
+  [[ -f $scratch/pictures/post.md ]] || return 0
+  # At most three images, so the glob's order is their numbers'.
+  for image in "$scratch/pictures"/[0-9]-*; do
+    if [[ -f $image ]]; then attach+=(--attach "$image"); fi
+  done
+  post_to_thread "$scratch/pictures/post.md" "${attach[@]}" ||
+    pictures_failed "$(post_reason)" "Sending a message about the pictures this merge changed, added or removed failed, so it may be missing here. The pull request's files have them: $url/files"
+}
+
+# With the merge's own post failed, no picture is made: say how to, the base fetched so that the
+# commands work: say_pictures_unmade <before>
+say_pictures_unmade() {
+  pictures_may_have_changed || return 0
+  fetch_merged_base || echo "team-merge: $pictures_error" >&2
+  echo "team-merge: the message about its kept pictures was not made, since its post failed: once the text is posted, make it with team screens $project --before $1 --after $merge --out <new directory> and post it with team post $task --file <directory>/post.md --attach <each image>; no post.md means that there is nothing to post" >&2
+}
+
 # Daniel hears of every merge at once, with how to revert it: one post in the task's thread, through
 # team post, and the posted digest's Merged section. It names the PR's paths that match the short
-# list, at most five, with their areas, or else the areas the latest review that stands for the head
-# named, a guard review too; and every path outside the approved scope which the latest such review
-# that is no guard review confirmed (confirmed_paths), each with its reason and, when it is guarded,
-# its areas, however many. A post that fails is said on stderr with its text, for the coordinator to
-# post; the merge stands and the exit stays 0.
+# list, at most five, with their areas, or else the areas the review that stands for the head named,
+# a guard review's not counted; and every path outside the approved scope which that review
+# confirmed (confirmed_paths), each with its reason and, when it is guarded, its areas, however
+# many. A post that fails is said on stderr with its text, for the coordinator to post; the merge
+# stands and the exit stays 0. The pictures compare the merge with <before>, the base as it was.
 thread=$(jq -r 'map(select(.event == "conversation")) | last
   | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 if [[ -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
 else
+  before=$merge^1
   case $method in
     merge) revert="\`git revert -m 1 $merge\`" ;;
     squash) revert="\`git revert $merge\`" ;;
@@ -1754,12 +1916,13 @@ else
     # last of them the merge commit GitHub names.
     rebase)
       rebased=$(jq '[.[] | select((.parents // []) | length < 2)] | length' <<<"$commits")
-      revert="\`git revert $merge~$rebased..$merge\`, the $rebased rebased commits"
+      before=$merge~$rebased
+      revert="\`git revert $before..$merge\`, the $rebased rebased commits"
       ;;
   esac
   title=$(jq -r 'map(select(.event == "opened")) | first | .title // empty' <<<"$events")
-  touches=$(ledger_jq '$guarded[0] as $guarded | reviewed_head($head) as $reviewed
-    | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last | .guarded // []) as $named
+  touches=$(ledger_jq '$guarded[0] as $guarded | . as $events
+    | ([head_reviews($head; false)[] | $events[.]] | last | .guarded // []) as $named
     | if $guarded != [] then
         ([$guarded[].path] | if length > 5 then "\(.[:5] | join(", ")) and \(length - 5) more" else and_text end) as $paths
         | "It changes guarded paths: \($paths) (\([$guarded[].areas[]] | unique | join(", ")))."
@@ -1772,9 +1935,12 @@ else
   printf '%s\n' "$task${title:+ $title}: merged $url." ${touches:+"$touches"} ${beyond:+"$beyond"} \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
-  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
-    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team post failed")); post this text with team post $task --file <its file>:" >&2
+  if post_to_thread "$scratch/post"; then
+    send_pictures "$before"
+  else
+    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(post_reason)); post this text with team post $task --file <its file>:" >&2
     cat "$scratch/post" >&2
+    say_pictures_unmade "$before"
   fi
 fi
 

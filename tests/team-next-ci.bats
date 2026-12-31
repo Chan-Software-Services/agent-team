@@ -4,6 +4,8 @@
 # the PR's checks through the team-ci-wait stub (ci_wait_ends), reruns infrastructure, hands a red
 # check back as a round, and is refused or stopped where a wait does not fit. What a passed wait
 # prints is tests/team-next-merge.bats'. The sandbox is helpers/team-next's.
+# One test reads bin/team-next's own code instead, for each gh call of it that writes, and holds
+# them against the writes its --help names.
 
 load helpers/common
 load helpers/github-api
@@ -122,14 +124,14 @@ reruns_logged() {
   reviewing "$sha"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  sends_verdict reviewer pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=reviewer session=r0000002
-logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[\"ci\"] report=$id
+logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[] report=$id
 $(arm_line "$sha")"
   assert_equal "$(logged_from $((count + 1)) | jq -c '{event, verdict, head, guarded, role, session}')" \
     "$(jq -cn --arg h "$sha" '{event: "done", verdict: null, head: null, guarded: null, role: "reviewer", session: "r0000002"},
-      {event: "review", verdict: "pass", head: $h, guarded: ["ci"], role: null, session: null}' | jq -c .)"
+      {event: "review", verdict: "pass", head: $h, guarded: [], role: null, session: null}' | jq -c .)"
   assert_equal "$(outside_calls)" ""
   assert_equal "$(bg_calls)" ""
 }
@@ -392,6 +394,35 @@ launched T7-builder c0000001"
   assert_equal "$(bg_calls | wc -l)" 2
 }
 
+@test "a guard review's pass logged after the checks failed leaves them the round's, and the next rereview's since says they failed" {
+  local short=${sha:0:8} fix
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 260000
+  sends_verdict r0000002 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "launched T7-reviewer c0000001"
+  red_checks "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
+  # The guard reviewer relaunched while the round waits for the stow takes no round.
+  launched r0000009 brief-guard-review-1 '[]' reviewer
+  sends_verdict r0000009 pass "$url" 'guarded=["ci"]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  sends builder paused "why=stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000002"
+  assert_equal "$(record round-1 | jq -r .values.findings)" "the failed checks test-shards (2), build, data and lint of $short"
+  fix=$(commit two.txt "fix: the failed checks")
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  grep -qxF "The last review, of \`$short\`, passed; then the checks test-shards (2), build, data and lint failed on it, which this round fixed." \
+    "$TEAM_HOME/tasks/T7/brief-rereview-2.md"
+}
+
 @test "--ci is refused, logging nothing and waiting on nothing: no pass on an open PR, checks that failed, a closed or held task, an ask, a worker" {
   ci_wait_ends passed "$sha"
   local none="team-next: T7's latest review is not a pass on an open PR, so no checks wait for a merge"
@@ -550,7 +581,145 @@ proposed_by_hand() {
   assert_contains "$output" "sent findings back, or a ci of outcome failed on a PR of its repo, or naming"
   assert_contains "$output" "with infrastructure and roll-up failures alone: reruns each never-started,"
   assert_contains "$output" "so once a check and head until Daniel's word re-arms it after the blocked"
-  assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict, --ci's reruns, and the merge"
+}
+
+# gh_writes <script>: a "line <n>: gh <two words>" line for each gh call of the script's code that
+# is no known read: gh pr view, or gh api of one repos/ path and nothing else. Its comments and the
+# text it only prints make no call. A call built of an array is named by the first two words of each
+# <name>=(<word> <word> the script gives that array, on one line and one blank apart. Printed too,
+# as unread: such a call whose array is also assigned another way, or is named to mapfile, readarray
+# or read, other than in another function that declares its own local of that name; and a gh that
+# starts an assignment's value (a local's or an export's too), alone or behind a path with no
+# variable in it, or stands in its array's list on the line that opens the list, or is written in a
+# heredoc or a here-string.
+# Among the forms not read, so never printed: "${GH:-gh}" pr close 1, GH=${GH:-gh},
+# x="bounded 60 gh pr comment 1" then $x, and echo 'gh pr comment 1' | bash.
+gh_writes() {
+  python3 -I - "$REPO_ROOT/bin/lib" "$1" <<'PY'
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import command_text
+
+with open(sys.argv[2], encoding="utf-8") as script:
+    lines = script.read().split("\n")
+# Each gh is marked with its line, which a call of it then names.
+text = "\n".join(re.sub(r"\b(owner_)?gh\b", lambda gh: f"{gh[0]}@{n}", line) for n, line in enumerate(lines, 1))
+call = re.compile(r"(?:.*/)?(?:owner_)?gh@(\d+)")
+walked = list(command_text.commands(text))
+arrays, found = {}, set()
+declaring = ("local", "declare", "typeset", "export", "readonly")
+listed = re.compile(r"(\w+)=\((\S+) ([^\s)]+)")
+# Each function's lines, from its header through the line that closes it at the header's indent.
+functions = []
+for first, line in enumerate(lines):
+    if head := re.match(r"( *)\w+\(\) *([{(])(?: *#.*)?$", line):
+        close = head[1] + {"{": "}", "(": ")"}[head[2]]
+        last = next(n for n in range(first + 1, len(lines)) if lines[n].startswith(close))
+        functions.append((head[1], range(first, last + 1)))
+
+
+def assigned(command):
+    declared = command.words[1:] if command.words[:1] and command.words[0] in declaring else ()
+    return (*command.assignments, *declared)
+
+
+def unread_fills(name, at):
+    """Each fill of the array <name>, which the gh call on line <at> is given whole, that arrays
+    does not hold. A function that declares its own local <name>, and not the call, has its own."""
+    kept = text.split("\n")
+    for indent, span in functions:
+        own = rf"""{indent}  local\b[^"'#]*\s{name}\b"""
+        if at - 1 not in span and any(re.match(own, lines[n]) for n in span):
+            for n in span:
+                kept[n] = ""
+    for command in command_text.commands("\n".join(kept)):
+        for assignment in assigned(command):
+            if re.match(rf"{name}(\[|\+?=)", assignment) and not listed.match(assignment):
+                yield assignment
+        if command.words[:1] and command.words[0] in ("mapfile", "readarray", "read") and name in command.words[1:]:
+            yield " ".join(command.words)
+
+
+for command in walked:
+    for assignment in assigned(command):
+        if array := listed.match(assignment):
+            arrays.setdefault(array[1], set()).add(f"{array[2]} {array[3]}")
+        if held := re.search(r"""=(?:\(.*\b|["']?(?:[\w./~-]*/)?)(?:owner_)?gh@(\d+)""", assignment):
+            found.add((int(held[1]), f"unread: {assignment}"))
+for command in walked:
+    words = [word for wrapper in command.wrappers for word in wrapper] + list(command.words)
+    gh = next(((at, match) for at, word in enumerate(words) if (match := call.fullmatch(word))), None)
+    if gh is None:
+        continue
+    at, match = gh
+    args = words[at + 1 :]
+    if args[:2] == ["pr", "view"] or (len(args) == 2 and args[0] == "api" and args[1].startswith("repos/")):
+        continue
+    form = " ".join(args[:2])
+    if len(args) == 1 and (array := re.fullmatch(r"\$\{(\w+)\[@\]\}", args[0])):
+        form = " + ".join(sorted(arrays.get(array[1], []))) or form
+        if fills := set(unread_fills(array[1], int(match[1]))):
+            for fill in fills:
+                found.add((int(match[1]), f"unread: gh {args[0]} also filled by {' '.join(fill.split())}"))
+            continue
+    found.add((int(match[1]), f"gh {form}"))
+reading = command_text.read_command(text)
+written = [("heredoc", text[slice(*heredoc.body)]) for heredoc in reading.heredocs]
+written += [("here-string", string[3]) for string in reading.strings]
+for kind, body in written:
+    for held in re.finditer(r"\bgh@(\d+)", body):
+        found.add((int(held[1]), f"unread: gh in a {kind}"))
+for n, form in sorted(found):
+    print(f"line {n}: {form}")
+PY
+}
+
+@test "--help names each write to GitHub that team-next's own code makes, and it makes no other" {
+  # Each write, and the words the header's sentence names it by. A new gh write that gh_writes
+  # finds fails here until it is added to both, and a new gh read until gh_writes knows it.
+  local -A named=(["gh run rerun"]="--ci's reruns" ["gh pr close"]="the close of a replaced PR")
+  local writes sentence write
+  run -0 gh_writes "$REPO_ROOT/bin/team-next"
+  writes=$output
+  assert_equal "$(cut -d' ' -f3- <<<"$writes" | sort)" "$(printf '%s\n' "${!named[@]}" | sort)" ||
+    {
+      printf 'the writes bin/team-next makes:\n%s\n' "$writes" >&2
+      return 1
+    }
+  run_bin -0 team-next --help
+  sentence=$(tr '\n' ' ' <<<"$output")
+  sentence=${sentence#*its writes to GitHub are }
+  sentence=${sentence%%.*}
+  for write in "${!named[@]}"; do
+    assert_contains "$sentence" "${named[$write]}"
+  done
+
+  # A write that goes through the reruns' own gh call, or through a here-string, is met too: one
+  # copy of the script holds each such form, in a branch of the reruns' if and at its end.
+  local script last insert fill copy=$BATS_TEST_TMPDIR/team-next
+  script=$(<"$REPO_ROOT/bin/team-next")
+  last=$'      else\n        args=(run rerun "$run" --job '
+  assert_contains "$script" "$last"
+  insert=$'      elif false; then
+        args=(); args+=(pr comment 1)
+        args=(pr); args+=(comment 1)
+        args=(
+          pr comment 1)
+        args=(pr  comment 1)
+        args=("${other[@]}")
+        args[0]=pr args[1]=comment
+        mapfile -t args
+        read -ra args <<<"pr comment 1"\n'$last
+  printf '%s\n' "${script/"$last"/"$insert"}" 'cat <<<"$(gh pr comment 1)"' "bash <<<'gh pr comment 1'" >"$copy"
+  run -0 gh_writes "$copy"
+  for fill in 'args=()' 'args+=(pr comment 1)' 'args=(pr)' 'args+=(comment 1)' 'args=( pr comment 1)' \
+    'args=(pr comment 1)' 'args=("${other[@]}")' 'args[0]=pr' 'args[1]=comment' 'mapfile -t args' 'read -ra args'; do
+    assert_contains "$output" "unread: gh \${args[@]} also filled by $fill"
+  done
+  assert_equal "$(grep -c ': unread: gh in a here-string$' <<<"$output")" 2
 }
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {

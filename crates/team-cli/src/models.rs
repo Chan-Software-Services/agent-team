@@ -52,8 +52,9 @@ The categories, each falling back through its parent (the part before its last d
     planner.retro              retro
     planner.architecture       architecture
     planner.queue-audit        queue-audit
+    planner.notes-look         notes-look
     planner.load-check         a planner of T0, the load check
-  builder                      a builder whose brief has no template
+  builder                      guide, and a brief of no template
     builder.ticket             builder-ticket
     builder.deliver            builder-deliver
     builder.fix                builder-fix
@@ -61,7 +62,7 @@ The categories, each falling back through its parent (the part before its last d
     builder.merge-base         builder-merge-base
     builder.load-check         a builder of T0
   reviewer                     a reviewer whose brief has no template
-    reviewer.review            reviewer
+    reviewer.review            reviewer, guard-review
     reviewer.rereview          rereview
     reviewer.verify            verify
     reviewer.load-check        a reviewer of T0

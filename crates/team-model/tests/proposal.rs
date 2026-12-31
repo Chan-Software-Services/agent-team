@@ -527,18 +527,26 @@ fn readiness_is_the_first_that_holds_of_the_queues_order() {
 }
 
 #[test]
-fn the_rank_is_by_priority_then_those_that_wait_on_it_then_size_then_id() -> Result<(), String> {
-    let rank = |priority, unblocks, size, proposal| {
-        Ok::<_, String>(Rank::new(priority, unblocks, size, id(proposal)?))
+fn the_rank_is_by_priority_then_waiters_then_size_then_approval_then_id() -> Result<(), String> {
+    let rank = |priority, unblocks, size, approved: Option<&str>, proposal| {
+        let approved = approved
+            .map(Ts::new)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>(Rank::new(priority, unblocks, size, approved, id(proposal)?))
     };
+    let early = Some("2026-12-01T00:00:00Z");
+    let late = Some("2026-12-02T00:00:00Z");
     let ordered = [
-        rank(1, 0, ProposalSize::Large, "z")?,
-        rank(2, 3, ProposalSize::Large, "y")?,
-        rank(2, 1, ProposalSize::Small, "x")?,
-        rank(2, 1, ProposalSize::Medium, "a")?,
-        rank(2, 1, ProposalSize::Medium, "b")?,
-        rank(2, 1, ProposalSize::Large, "a")?,
-        rank(4, 9, ProposalSize::Small, "a")?,
+        rank(1, 0, ProposalSize::Large, late, "z")?,
+        rank(2, 3, ProposalSize::Large, None, "y")?,
+        rank(2, 1, ProposalSize::Small, late, "x")?,
+        rank(2, 1, ProposalSize::Medium, early, "d")?,
+        rank(2, 1, ProposalSize::Medium, late, "b")?,
+        rank(2, 1, ProposalSize::Medium, late, "c")?,
+        rank(2, 1, ProposalSize::Medium, None, "a")?,
+        rank(2, 1, ProposalSize::Large, early, "a")?,
+        rank(4, 9, ProposalSize::Small, early, "a")?,
     ];
     let mut sorted: Vec<Rank> = ordered.iter().rev().cloned().collect();
     sorted.sort();

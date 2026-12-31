@@ -2,28 +2,33 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Number, Value, json};
 use team_api::door::{
     self as wire_door, DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace,
-    PlaceRole, PostJob, ReadSourceJob, SourceAnswer,
+    PlaceRole, PostJob, PostSection, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
 use team_core::door::DEADLINE;
 use team_core::items;
 use team_core::items::owes::{TEAM_ASK_KEY, team_ask_key};
+use team_core::items::pictures::{self, Pictured};
 use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
-use team_model::contract::ACT_KEY_FIELD;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, WordReason};
-use team_model::event::{ItemClosed, ItemNumbered, ItemOpened, ItemSurfaced, Resumed};
+use team_model::event::{
+    Answered as AnsweredEvent, Asked, AttachmentPosted, AttachmentPostedConversationKind,
+    ItemClosed, ItemNumbered, ItemOpened, ItemSurfaced, ItemSurfacedPlace, NewEvent, Question,
+    Resumed,
+};
 use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::preference::ASK_PREFIX;
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
+use team_platform::files::FileKind;
 
 use crate::api::Shared;
 use crate::ask_consults;
@@ -34,6 +39,8 @@ use crate::posts::{
     scan_files, went,
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
+
+const RECORDS_TEXT: &str = "The consult records this ask cites:";
 
 pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
     let Principal::Session {
@@ -119,50 +126,58 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             Some((real, sha256))
         }
     };
+    let pictured = pictures::read(&question, wire_door::MAX_FILES, |named| {
+        picture_file(&shared, named)
+    })
+    .map_err(|faults| {
+        let faults: Vec<String> = faults.iter().map(ToString::to_string).collect();
+        ask_refused(&faults.join("; "))
+    })?
+    .map(|mut pictured| {
+        pictured.first.pictures.extend_from_slice(&request.attach);
+        pictured
+    });
+    if let Some(pictured) = &pictured {
+        question = pictured.text.clone();
+    }
     let ops = request.from.as_deref() == Some("ops");
     let line = if ops {
         items::ops_line(&question, &task)
     } else {
         items::first_line(&question)
     };
-    let mut asked = Map::new();
-    asked.insert("task".to_owned(), json!(task.as_str()));
-    asked.insert("event".to_owned(), json!("asked"));
-    asked.insert("id".to_owned(), json!(id));
-    asked.insert("text".to_owned(), json!(line));
-    if let Some((real, sha256)) = &script {
-        asked.insert("script".to_owned(), json!(real));
-        asked.insert("sha256".to_owned(), json!(sha256));
-    }
-    if !request.tickets.is_empty() {
-        asked.insert("tickets".to_owned(), json!(request.tickets));
-    }
-    let asked_by = request.from.as_ref().map(|role| {
-        let mut line = Map::new();
-        line.insert("task".to_owned(), json!(task.as_str()));
-        line.insert("event".to_owned(), json!("question"));
-        line.insert("role".to_owned(), json!(role));
-        let (key, said) = if ops {
-            ("chars", json!(question.chars().count()))
-        } else {
-            ("text", json!(question))
-        };
-        line.insert(key.to_owned(), said);
-        line
+    let (script, sha256) = script
+        .map(|(real, sha256)| (real.to_string_lossy().into_owned(), sha256))
+        .unzip();
+    let mut asked = Asked {
+        id: id.clone(),
+        text: line.clone(),
+        message: None,
+        script,
+        sha256,
+        tickets: (!request.tickets.is_empty())
+            .then(|| request.tickets.iter().map(|ticket| json!(ticket)).collect()),
+        note: None,
+    };
+    let mut asked_by = request.from.as_ref().map(|role| Question {
+        role: role.clone(),
+        text: (!ops).then(|| question.clone()),
+        chars: ops.then(|| Number::from(question.chars().count())),
+        message: None,
+        report_id: None,
+        report_kind: None,
+        report_session: None,
+        note: None,
     });
-    let checked: Vec<String> = asked_by
+    let checked_at = now();
+    asked_by
         .iter()
-        .cloned()
-        .chain([asked.clone()])
-        .map(|line| stamped(line, &now()))
-        .chain(
-            ask_consults::lines(&consulted.cited, &now())
-                .iter()
-                .map(Value::to_string),
-        )
-        .collect();
-    ledger::check(WRITER, &checked.join("\n"))?;
-    let mut attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
+        .map(|question| NewEvent::new(&checked_at, &task, question.clone()))
+        .chain([NewEvent::new(&checked_at, &task, asked.clone())])
+        .chain(ask_consults::lines(&consulted.cited, &checked_at))
+        .try_for_each(|event| ledger::contracted(&event, WRITER).map(|_| ()))?;
+    let images = images_of(pictured.as_ref(), &request.attach);
+    let mut attachments = staged::attachments(&shared, &images, HardLinks::Any).await?;
     let recorded = attachments.len();
     attachments.extend(consulted.records);
     lease_refusal(&shared, POSTS).await?;
@@ -202,30 +217,35 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     };
 
     let thread = format!("the post to {task}'s thread");
-    let posted = post(
+    let (opening, followed_by) = sections(&question, pictured.as_ref(), &attachments);
+    let has_later_sections = !followed_by.is_empty();
+    let mut posted = post(
         &shared,
         (&thread, StagedAttachment::deadline(&attachments)),
         PostJob {
             place: DoorPlace::Conversation(conversation.clone()),
-            text: question.clone(),
-            attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
+            text: opening.text,
+            attachments: opening.attachments,
             mentions: DoorMentions::Users,
             mention_owner: false,
             flags: 0,
+            followed_by,
         },
     )
     .await;
+    if has_later_sections {
+        posted.require_sectioned();
+    }
     let mut attached = Vec::new();
     if let Some(answer) = &posted.answer {
         for image in answer.attachments.iter().take(recorded) {
-            let mut line = Map::new();
-            line.insert("task".to_owned(), json!(task.as_str()));
-            line.insert("event".to_owned(), json!("attachment-posted"));
-            line.insert("conversation_kind".to_owned(), json!("task"));
-            line.insert("conversation".to_owned(), json!(conversation));
-            line.insert("message".to_owned(), json!(image.message));
-            line.insert("file".to_owned(), json!(image.name));
-            attached.push(line);
+            attached.push(AttachmentPosted {
+                conversation_kind: AttachmentPostedConversationKind::Task,
+                conversation: conversation.clone(),
+                message: image.message.clone(),
+                file: image.name.clone(),
+                note: None,
+            });
         }
     }
     let question_ids = posted.messages();
@@ -261,6 +281,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             mentions: DoorMentions::Users,
             mention_owner: true,
             flags: 0,
+            followed_by: Vec::new(),
         },
     )
     .await;
@@ -291,45 +312,48 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         .ok_or_else(|| Error::from(DoorReason::AnswerNamesNoMessage(coordinator.to_string())))?;
 
     let ts = now();
-    let item = ItemId::ask(&task, &id, &Ts::new(ts.clone())?)?;
-    let mut lines = Vec::new();
-    if let Some(mut line) = asked_by {
-        line.insert("ts".to_owned(), json!(ts));
-        if ops {
-            line.insert("message".to_owned(), json!(first));
-        }
-        lines.push(Value::Object(line));
+    let item = ItemId::ask(&task, &id, &ts)?;
+    if let Some(question) = asked_by.as_mut().filter(|_| ops) {
+        question.message = Some(first.clone());
     }
-    asked.insert("message".to_owned(), json!(first));
-    asked.insert("ts".to_owned(), json!(ts));
-    lines.push(Value::Object(asked));
+    asked.message = Some(first);
+    let mut lines: Vec<NewEvent> = asked_by
+        .map(|question| NewEvent::new(&ts, &task, question))
+        .into_iter()
+        .chain([NewEvent::new(&ts, &task, asked)])
+        .collect();
     lines.extend(ask_consults::lines(&consulted.cited, &ts));
     let question_refs: Vec<DoorRef> = posted
         .answer
         .as_ref()
         .map(|answer| answer.messages.clone())
         .unwrap_or_default();
-    lines.push(json!({
-        "ts": ts, "task": task.as_str(), "event": "item-surfaced", "item": item.to_string(),
-        "place": "conversation", "messages": question_refs,
-    }));
-    lines.push(json!({
-        "ts": ts, "task": task.as_str(), "event": "item-surfaced", "item": item.to_string(),
-        "place": "coordinator", "messages": [ping_ref],
-    }));
-    let mut written: Vec<String> = lines.iter().map(Value::to_string).collect();
+    for (place, messages) in [
+        (ItemSurfacedPlace::Conversation, question_refs.clone()),
+        (ItemSurfacedPlace::Coordinator, vec![ping_ref.clone()]),
+    ] {
+        lines.push(NewEvent::new(
+            &ts,
+            &task,
+            ItemSurfaced::new(item.clone(), place, messages),
+        ));
+    }
     let mut sent = question_refs;
     sent.push(ping_ref.clone());
-    written.push(effects::settle_posted(
+    lines.push(effects::settle_posted(
         &mut effects,
         task.as_str(),
         &key,
         &effects::Settle::Done,
         &sent,
-        &ts,
+        ts.as_str(),
     )?);
-    written.extend(attached.into_iter().map(|line| stamped(line, &ts)));
-    let batched = append_all(&shared, written, None).await?;
+    lines.extend(
+        attached
+            .into_iter()
+            .map(|line| NewEvent::new(&ts, &task, line)),
+    );
+    let batched = append_all(&shared, lines, None).await?;
     Ok(AskAnswer {
         task: task.to_string(),
         id,
@@ -409,6 +433,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             mentions: DoorMentions::Users,
             mention_owner: true,
             flags: 0,
+            followed_by: Vec::new(),
         },
     )
     .await;
@@ -442,7 +467,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         &effect,
         &effects::Settle::Done,
         &messages,
-        &now(),
+        now().as_str(),
     )?;
     let owe = owes::ask(
         &shared,
@@ -452,11 +477,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             place: format!("Discord {}", first.id()),
             messages,
             after: std::iter::once(settled)
-                .chain(
-                    ask_consults::lines(&consulted.cited, &now())
-                        .iter()
-                        .map(Value::to_string),
-                )
+                .chain(ask_consults::lines(&consulted.cited, &now()))
                 .collect(),
         },
     )
@@ -550,6 +571,75 @@ impl Posted {
             .map(|message| message.id().to_owned())
             .collect()
     }
+
+    fn require_sectioned(&mut self) {
+        let sectioned = self.answer.as_ref().is_some_and(|answer| answer.sectioned);
+        if self.failure.is_none() && !sectioned {
+            self.failure = Some(Failure::Door(DoorFailure::new(
+                DoorFailureClass::Bug,
+                "the door did not say it posted the sections after the first, so the door service is older than teamd",
+            )));
+        }
+    }
+}
+
+fn picture_file(shared: &Shared, named: &str) -> Option<PathBuf> {
+    let path = match named.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+        None => PathBuf::from(named),
+    };
+    let is_file = path.is_absolute()
+        && shared
+            .platform
+            .file_state(&path)
+            .ok()
+            .flatten()
+            .is_some_and(|state| state.kind == FileKind::File);
+    is_file.then_some(path)
+}
+
+fn images_of(pictured: Option<&Pictured>, attach: &[PathBuf]) -> Vec<PathBuf> {
+    let Some(pictured) = pictured else {
+        return attach.to_vec();
+    };
+    std::iter::once(&pictured.first)
+        .chain(&pictured.followed_by)
+        .flat_map(|section| &section.pictures)
+        .cloned()
+        .collect()
+}
+
+fn sections(
+    question: &str,
+    pictured: Option<&Pictured>,
+    staged: &[StagedAttachment],
+) -> (PostSection, Vec<PostSection>) {
+    let mut files = staged.iter().map(StagedAttachment::for_door);
+    let Some(pictured) = pictured else {
+        let whole = PostSection {
+            text: question.to_owned(),
+            attachments: files.collect(),
+        };
+        return (whole, Vec::new());
+    };
+    let mut section = |text: &str, count: usize| PostSection {
+        text: text.to_owned(),
+        attachments: files.by_ref().take(count).collect(),
+    };
+    let opening = section(&pictured.first.text, pictured.first.pictures.len());
+    let mut followed_by: Vec<PostSection> = pictured
+        .followed_by
+        .iter()
+        .map(|next| section(&next.text, next.pictures.len()))
+        .collect();
+    let records: Vec<_> = files.collect();
+    if !records.is_empty() {
+        followed_by.push(PostSection {
+            text: RECORDS_TEXT.to_owned(),
+            attachments: records,
+        });
+    }
+    (opening, followed_by)
 }
 
 impl Failure {
@@ -581,21 +671,26 @@ async fn settle(
     effects: &mut Effects,
     failure: Option<&Failure>,
     messages: &[String],
-    attached: Vec<Map<String, Value>>,
+    attached: Vec<AttachmentPosted>,
 ) -> Result<Batched, Error> {
     let ts = now();
     let settle = match failure {
         None => effects::Settle::Done,
         Some(failure) => effects::Settle::Failed(went(&failure.reason(), messages)),
     };
-    let mut lines = vec![effects::settle(effects, task.as_str(), key, &settle, &ts)?];
-    lines.extend(attached.into_iter().map(|line| stamped(line, &ts)));
+    let mut lines = vec![effects::settle(
+        effects,
+        task.as_str(),
+        key,
+        &settle,
+        ts.as_str(),
+    )?];
+    lines.extend(
+        attached
+            .into_iter()
+            .map(|line| NewEvent::new(&ts, task, line)),
+    );
     append_all(shared, lines, None).await
-}
-
-fn stamped(mut line: Map<String, Value>, ts: &str) -> String {
-    line.insert("ts".to_owned(), json!(ts));
-    Value::Object(line).to_string()
 }
 
 fn hashed(
@@ -668,7 +763,7 @@ pub async fn answer(
                 if let Some(id) = team_answered_by_number(&events, number, &reference) {
                     return team_answer(&shared, &id, request).await;
                 }
-                match numbered(&shared, number, message).await? {
+                match numbered(&shared, number).await? {
                     Numbered::Ask(task, id) => (task, id),
                     Numbered::Team(id) => {
                         return team_answer(&shared, &id, request).await;
@@ -743,10 +838,7 @@ pub async fn answer(
         item: request.item,
         waits: &items::old_waits(&events, &id),
     }
-    .lines()
-    .iter()
-    .map(Value::to_string)
-    .collect();
+    .lines();
     let batched = append_all(&shared, lines, Some(act.as_str())).await?;
     if batched.already {
         let events = events_of(&shared, &task).await?;
@@ -849,7 +941,7 @@ async fn answered_by_number(
 }
 
 pub(crate) struct Answered<'a> {
-    pub(crate) ts: &'a str,
+    pub(crate) ts: &'a Ts,
     pub(crate) task: &'a TaskId,
     pub(crate) id: &'a str,
     pub(crate) answer: &'a str,
@@ -860,22 +952,31 @@ pub(crate) struct Answered<'a> {
 }
 
 impl Answered<'_> {
-    pub(crate) fn lines(&self) -> Vec<Value> {
-        let mut answered = Map::new();
-        answered.insert("ts".to_owned(), json!(self.ts));
-        answered.insert("task".to_owned(), json!(self.task.as_str()));
-        answered.insert("event".to_owned(), json!("answered"));
-        answered.insert("id".to_owned(), json!(self.id));
-        answered.insert("answer".to_owned(), json!(self.answer));
-        answered.insert("message".to_owned(), json!(self.message));
-        answered.insert(ACT_KEY_FIELD.0.to_owned(), json!(self.act.as_str()));
-        if let Some(number) = self.item {
-            answered.insert("item".to_owned(), json!(number));
-        }
+    pub(crate) fn lines(&self) -> Vec<NewEvent> {
+        let answered = AnsweredEvent {
+            id: self.id.to_owned(),
+            answer: self.answer.to_owned(),
+            message: Some(self.message.clone()),
+            item: self.item.map(Number::from),
+            act_key: Some(self.act.as_str().to_owned()),
+            note: None,
+        };
         let resumed = self.waits.iter().map(|park| {
-            json!({"ts": self.ts, "task": self.task.as_str(), "event": "resumed", "id": park})
+            NewEvent::new(
+                self.ts,
+                self.task,
+                Resumed {
+                    id: Some(park.clone()),
+                    all: None,
+                    message: None,
+                    brief: None,
+                    week_back: None,
+                    act_key: None,
+                    note: None,
+                },
+            )
         });
-        std::iter::once(Value::Object(answered))
+        std::iter::once(NewEvent::new(self.ts, self.task, answered))
             .chain(resumed)
             .collect()
     }
@@ -1096,7 +1197,7 @@ enum Numbered {
     Team(String),
 }
 
-async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Numbered, Error> {
+async fn numbered(shared: &Arc<Shared>, number: u32) -> Result<Numbered, Error> {
     if !(1..=999).contains(&number) {
         return Err(answer_refused(&format!(
             "--item takes a number from 1 to 999, not {number}"
@@ -1116,15 +1217,6 @@ async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Nu
                 task_of(task, answer_refused)?,
                 ask_id(id, answer_refused)?,
             ));
-        }
-        "pr" => {
-            let (url, head) = match id.rsplit_once(" at ") {
-                Some((url, head)) => (url, format!("head={head} item={number}")),
-                None => (id, "head=<the full sha you asked on>".to_owned()),
-            };
-            format!(
-                "item {number} is {task}'s PR {url}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={url} message={message} {head}, then run team-merge {task}"
-            )
         }
         "interview" => format!(
             "item {number} is {task}'s interview, which Daniel answers in <#{id}>; nothing is logged"
