@@ -401,7 +401,7 @@ case_26() {
 TOML
   reader -0 list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 31
+  assert_equal "$(jq length <<<"$listed")" 32
   while read -r category; do
     reader -0 resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"
