@@ -1366,6 +1366,23 @@ pub struct FindingsLookQuery {
     pub list: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingsLookQueryError {
+    NotAProjectAndList,
+}
+
+impl fmt::Display for FindingsLookQueryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FindingsLookQueryError::NotAProjectAndList => {
+                formatter.write_str("findings look takes a project= and list=true and no more")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FindingsLookQueryError {}
+
 impl FindingsLookQuery {
     #[must_use]
     pub fn to_query(&self) -> String {
@@ -1373,8 +1390,7 @@ impl FindingsLookQuery {
         format!("?project={}{list}", self.project)
     }
 
-    pub fn parse(query: Option<&str>) -> Result<FindingsLookQuery, String> {
-        let refused = || "findings look takes a project= and list=true and no more".to_owned();
+    pub fn parse(query: Option<&str>) -> Result<FindingsLookQuery, FindingsLookQueryError> {
         let asked = query.unwrap_or("");
         let (asked, list) = match asked.strip_suffix("&list=true") {
             Some(rest) => (rest, true),
@@ -1385,7 +1401,7 @@ impl FindingsLookQuery {
                 project: name.to_owned(),
                 list,
             }),
-            Some(_) | None => Err(refused()),
+            Some(_) | None => Err(FindingsLookQueryError::NotAProjectAndList),
         }
     }
 }

@@ -13,8 +13,9 @@ use team_api::door::{
     PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
 };
 use team_api::wire::{
-    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FrameFault,
-    InboxAnswer, LeaseStatus, MemoryDueQuery, StreamFrame, UnreadJob, http_status, socket_path,
+    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FindingsLookQuery,
+    FindingsLookQueryError, FrameFault, InboxAnswer, LeaseStatus, MemoryDueQuery, StreamFrame,
+    UnreadJob, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
@@ -906,6 +907,33 @@ fn a_memory_due_query_of_another_shape_is_refused_naming_it() {
             Err(format!(
                 "memory due takes only project=, list=true and limit= with a plain value, not {pair}"
             ))
+        );
+    }
+}
+
+#[test]
+fn a_findings_look_query_reads_back_as_it_was_sent_and_another_shape_is_refused() {
+    for list in [false, true] {
+        let asked = FindingsLookQuery {
+            project: "a_b.c".to_owned(),
+            list,
+        };
+        let sent = asked.to_query();
+        assert_eq!(FindingsLookQuery::parse(sent.strip_prefix('?')), Ok(asked));
+    }
+    for query in [
+        None,
+        Some("project="),
+        Some("project=a/b"),
+        Some("project=a&list=1"),
+        Some("list=true"),
+        Some("project=a&task=T1"),
+    ] {
+        let refused = FindingsLookQuery::parse(query).expect_err("another shape");
+        assert_eq!(refused, FindingsLookQueryError::NotAProjectAndList);
+        assert_eq!(
+            refused.to_string(),
+            "findings look takes a project= and list=true and no more"
         );
     }
 }

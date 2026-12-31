@@ -611,8 +611,12 @@ async fn answer(
         }
         Target::Of(Verb::FindingsList) => json(&detached(shared, findings::list).await?),
         Target::Of(Verb::FindingsLook) => {
-            let query = team_api::wire::FindingsLookQuery::parse(request.uri().query())
-                .map_err(|why| Error::from(team_model::error::ItemReason::FindingsRefused(why)))?;
+            let query =
+                team_api::wire::FindingsLookQuery::parse(request.uri().query()).map_err(|why| {
+                    Error::from(team_model::error::ItemReason::FindingsRefused(
+                        why.to_string(),
+                    ))
+                })?;
             json(&detached(shared, |shared| findings::look(shared, query)).await?)
         }
         Target::Of(Verb::FindingsApply) => {
