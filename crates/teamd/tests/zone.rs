@@ -32,10 +32,7 @@ impl Home {
 fn zone_home() -> Home {
     let home = Home::new();
     home.registry(&[("proj", "")]);
-    home.write_record(
-        "projects/proj/real-data-markers.json",
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    );
+    home.mark_no_real_data();
     home.released();
     home
 }

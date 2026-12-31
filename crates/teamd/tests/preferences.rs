@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use home::{Home, Served};
+use home::{Home, SESSION_ID, Served};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events};
 use team_api::wire::{
@@ -131,15 +131,6 @@ impl Served {
     }
 }
 
-fn preferences_home(events: &[Value]) -> Home {
-    let home = Home::new();
-    home.registry(&[("proj", ""), ("other", "")]);
-    home.record_scans();
-    let text: String = events.iter().map(|event| format!("{event}\n")).collect();
-    home.write_ledger(&text);
-    home
-}
-
 impl Home {
     fn settle(
         &self,
@@ -178,7 +169,7 @@ fn propose(ask: &str, tables: &str) -> PreferenceProposeRequest {
 
 #[test]
 fn three_valid_tables_log_three_proposals_and_print_them_numbered() {
-    let home = preferences_home(&[]);
+    let home = Home::with_two_projects_and_scans(&[]);
     let served = home.serve_with_client(&[]);
 
     let answer = served
@@ -254,7 +245,7 @@ source = "1004"
 
 #[test]
 fn one_invalid_table_logs_nothing_and_each_problem_is_named() {
-    let home = preferences_home(&[]);
+    let home = Home::with_two_projects_and_scans(&[]);
     let served = home.serve_with_client(&[]);
     let tables = format!(
         "{THREE}\n[[preference]]\ntopic = \"cooking\"\nprojects = [\"nowhere\"]\ntext = \"x\"\n\
@@ -295,7 +286,7 @@ fn one_invalid_table_logs_nothing_and_each_problem_is_named() {
 
 #[test]
 fn an_ask_id_lists_once_and_again_lists_the_open_entries_under_a_new_one() {
-    let home = preferences_home(&[]);
+    let home = Home::with_two_projects_and_scans(&[]);
     let served = home.serve_with_client(&[]);
     let none = refusal(served.client.preference_propose(&again("preferences-0")));
     assert!(none.contains("no entry is open"), "{none}");
@@ -333,7 +324,7 @@ fn an_ask_id_lists_once_and_again_lists_the_open_entries_under_a_new_one() {
 
 #[test]
 fn the_record_is_written_at_start_even_with_no_entry() {
-    let home = preferences_home(&[]);
+    let home = Home::with_two_projects_and_scans(&[]);
 
     let _served = home.serve_with_client(&[Background::PreferencesRecord]);
 
@@ -347,7 +338,7 @@ fn the_record_is_written_at_start_even_with_no_entry() {
 
 #[test]
 fn settle_enters_the_yeses_drops_the_noes_and_writes_the_record() {
-    let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
+    let home = Home::with_two_projects_and_scans(&[team_ask("preferences-1", QUESTION)]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -401,7 +392,7 @@ type Refusal = (&'static str, fn(&mut Value), &'static str);
 
 #[test]
 fn a_refused_message_logs_nothing_and_the_next_one_settles_the_same_ask() {
-    let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
+    let home = Home::with_two_projects_and_scans(&[team_ask("preferences-1", QUESTION)]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -460,7 +451,7 @@ fn a_settle_past_sixty_set_entries_is_refused_whole() {
         })
         .chain([team_ask("preferences-1", QUESTION)])
         .collect();
-    let home = preferences_home(&held);
+    let home = Home::with_two_projects_and_scans(&held);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -502,7 +493,7 @@ fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn a_bare_yes_is_taken_when_no_other_ask_was_open() {
-    let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
+    let home = Home::with_two_projects_and_scans(&[team_ask("preferences-1", QUESTION)]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -517,7 +508,7 @@ fn a_bare_yes_is_taken_when_no_other_ask_was_open() {
 
 #[test]
 fn a_bare_yes_is_refused_when_it_may_answer_another_ask() {
-    let home = preferences_home(&[
+    let home = Home::with_two_projects_and_scans(&[
         opened_task(),
         task_asked("q1"),
         team_ask("preferences-1", QUESTION),
@@ -561,7 +552,7 @@ fn a_bare_yes_counts_the_asks_that_were_open_when_it_was_written() {
             Some("team ask q2 was open too"),
         ),
     ] {
-        let home = preferences_home(&events);
+        let home = Home::with_two_projects_and_scans(&events);
         let served = home.serve_with_client(&[]);
         served
             .client
@@ -589,7 +580,7 @@ fn a_bare_yes_counts_the_asks_that_were_open_when_it_was_written() {
 
 #[test]
 fn a_later_list_leaves_an_open_entry_alone_until_it_is_asked_again() {
-    let home = preferences_home(&[
+    let home = Home::with_two_projects_and_scans(&[
         team_ask("preferences-1", QUESTION),
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
         team_ask_numbered("request/team/0a1b2e", "preferences-3", QUESTION),
@@ -646,7 +637,7 @@ fn a_later_list_leaves_an_open_entry_alone_until_it_is_asked_again() {
 #[test]
 fn a_bare_yes_or_all_to_a_second_list_leaves_the_first_lists_open_entries() {
     for word in ["yes", "all"] {
-        let home = preferences_home(&[
+        let home = Home::with_two_projects_and_scans(&[
             team_ask("preferences-1", QUESTION),
             team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
         ]);
@@ -676,7 +667,7 @@ fn a_bare_yes_or_all_to_a_second_list_leaves_the_first_lists_open_entries() {
 
 #[test]
 fn two_proposals_filed_at_once_are_given_ids_of_their_own() {
-    let home = preferences_home(&[]);
+    let home = Home::with_two_projects_and_scans(&[]);
     let _served = home.serve_with_client(&[]);
 
     let filing = ["preferences-1", "preferences-2"].map(|ask| {
@@ -697,7 +688,7 @@ fn two_proposals_filed_at_once_are_given_ids_of_their_own() {
 
 #[test]
 fn a_yes_to_a_list_asked_again_since_says_that_nothing_went_in_or_out() {
-    let home = preferences_home(&[
+    let home = Home::with_two_projects_and_scans(&[
         team_ask("preferences-1", QUESTION),
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
     ]);
@@ -748,7 +739,7 @@ source = "a note"
 
 #[test]
 fn a_yes_replaces_or_retires_the_old_entry_and_a_no_leaves_it_set() {
-    let home = preferences_home(&[
+    let home = Home::with_two_projects_and_scans(&[
         team_ask("preferences-1", QUESTION),
         team_ask_numbered("request/team/0a1b2d", "preferences-2", QUESTION),
     ]);
@@ -798,7 +789,7 @@ fn a_yes_replaces_or_retires_the_old_entry_and_a_no_leaves_it_set() {
 
 #[test]
 fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
-    let home = preferences_home(&[opened_task(), task_asked("preferences-1")]);
+    let home = Home::with_two_projects_and_scans(&[opened_task(), task_asked("preferences-1")]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -844,7 +835,7 @@ fn a_tasks_ask_is_settled_and_logged_answered_and_team_answer_is_refused() {
 
 #[test]
 fn the_rest_after_a_first_answer_fills_only_the_entries_still_open() {
-    let home = preferences_home(&[opened_task(), task_asked("preferences-1")]);
+    let home = Home::with_two_projects_and_scans(&[opened_task(), task_asked("preferences-1")]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -885,7 +876,7 @@ fn rewritten(home: &Home, expected: &str) {
 
 #[test]
 fn a_record_edited_or_removed_is_written_again_at_the_next_start() {
-    let home = preferences_home(&[team_ask("preferences-1", QUESTION)]);
+    let home = Home::with_two_projects_and_scans(&[team_ask("preferences-1", QUESTION)]);
     let served = home.serve_with_client(&[]);
     served
         .client
@@ -912,13 +903,13 @@ fn a_record_edited_or_removed_is_written_again_at_the_next_start() {
 
 #[test]
 fn a_work_session_proposes_and_settles_nothing() {
-    let home = preferences_home(&[
+    let home = Home::with_two_projects_and_scans(&[
         opened_task(),
         json!({"ts": "2026-10-28T13:00:04Z", "task": "T1", "event": "launch", "role": "builder",
             "session": "aaaa1111", "toolkits": [], "worktree": "/nowhere"}),
     ]);
     let list = json!([{"id": "aaaa1111", "name": "T1-worker", "state": "working",
-        "sessionId": "aaaa1111-0000-4000-8000-000000000000", "pid": std::process::id()}]);
+        "sessionId": SESSION_ID, "pid": std::process::id()}]);
     home.stub("claude", &format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n"));
     let program = home.program();
     let code = home.code();

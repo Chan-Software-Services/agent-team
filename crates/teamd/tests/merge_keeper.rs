@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use home::{Engine, Home, executable, now};
+use home::{Engine, Home, RAN, executable, now};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events, Next};
 use team_api::wire::{AppendRequest, DoorJob, DoorJobResult, PostInboxRequest, StreamFrame};
@@ -19,7 +19,6 @@ const RETRY: Duration = Duration::from_secs(1);
 const WAIT: Duration = Duration::from_secs(15);
 const QUIET: Duration = Duration::from_millis(1500);
 const URL: &str = "https://github.com/o/r/pull/9";
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const EPOCH_MS: u64 = 1_420_070_400_000;
 
 fn candidate(head: &str) -> Value {

@@ -10,10 +10,12 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use home::{Engine, Home, UID, door_job_within};
+use home::{
+    CONVERSATION, Engine, Home, RAN, SESSION_ID, UID, door_job_within, opened_and_builder_launched,
+};
 use serde_json::{Value, json};
 use team_api::client::ClientError;
-use team_api::wire::{DoorJobResult, PostAnswer, PostRequest, PostTo};
+use team_api::wire::{DoorJobResult, PostAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
 use team_harness::fake::FakeHarness;
@@ -29,9 +31,7 @@ use teamd::background::Background;
 const CAP: Duration = Duration::from_millis(600);
 const ONE_SECOND: Duration = Duration::from_secs(1);
 const FRAME_WAIT: Duration = Duration::from_secs(20);
-const MINE: &str = "aaaa1111-0000-4000-8000-000000000000";
 const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
-const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
 
 fn hold_the_ledger_lock(served: &Engine) -> fs::File {
     let lock = fs::OpenOptions::new()
@@ -87,25 +87,14 @@ fn assert_no_report_file(served: &Engine, worktree: &Path) {
 }
 
 fn opened_and_launched(home: &Home, worktree: &Path) {
-    let opened = json!({
-        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
-    })
-    .to_string();
-    let launch = json!({
-        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "launch", "role": "builder",
-        "session": "aaaa1111", "toolkits": [], "worktree": worktree.to_string_lossy(),
-        "ticket": "01", "brief": "brief-build-01",
-    })
-    .to_string();
-    home.append_outside(&opened);
-    home.append_outside(&launch);
+    for line in opened_and_builder_launched(worktree) {
+        home.append_outside(&line);
+    }
 }
 
 fn session_of(pid: u32) -> Listed {
     let listing = SessionListing::from_value(&json!(
-        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": pid}
+        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": SESSION_ID, "pid": pid}
     ))
     .expect("a listing");
     Listed {
@@ -130,7 +119,7 @@ fn sent() -> Report {
         "id": REPORT_ID,
         "task": "T1",
         "session": "T1-builder-01",
-        "session_id": MINE,
+        "session_id": SESSION_ID,
         "kind": "failed",
         "fields": {"why": "the base is gone"},
         "at": "2026-12-02T21:33:00Z",
@@ -272,21 +261,6 @@ fn lease_record(state: &Path, held: State) {
     .expect("the lease record");
 }
 
-fn post_to_t1(home: &Home) -> PostRequest {
-    let file = home.root().join("post.txt");
-    fs::write(&file, "the text").expect("the post's text");
-    PostRequest {
-        to: PostTo::Task,
-        task: Some("T1".to_owned()),
-        file: Some(file),
-        attach: Vec::new(),
-        retract: None,
-        call: None,
-        thread: None,
-        release: false,
-    }
-}
-
 fn effect_lines(home: &Home) -> Vec<Value> {
     home.lines()
         .into_iter()
@@ -309,7 +283,7 @@ fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_faile
     let client = served.client();
     let started = Instant::now();
     let error = client
-        .post(&post_to_t1(&home))
+        .post(&home.post_to_t1())
         .expect_err("no door posts nothing");
     assert!(started.elapsed() >= CAP, "{error}");
     assert!(started.elapsed() < ONE_SECOND * 2, "{error}");
@@ -346,7 +320,7 @@ fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_t
     let (home, served) = door_served();
     let client = served.client();
     let (door, mut jobs) = served.door();
-    let request = post_to_t1(&home);
+    let request = home.post_to_t1();
     let caller =
         thread::spawn(move || -> Result<PostAnswer, ClientError> { client.post(&request) });
     let job = door_job_within(&door, &mut jobs, FRAME_WAIT);
@@ -385,7 +359,6 @@ fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_t
 
 const CLAIMED: &str = r#"{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"effect-claimed","effect":"door-post","target":"500","key":"post-0a1b2c3d"}"#;
 const OWES_NO_NOTICE: &str = r#"{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-claimed","effect":"session-send","target":"coordinator","key":"20261207T100200Z-0a1b2c"}"#;
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
 
 fn wait_for_lines(home: &Home, served: &Engine, lines: usize) {

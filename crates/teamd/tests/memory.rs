@@ -84,12 +84,8 @@ fn stub(path: &Path, script: &str) {
 }
 
 fn memory_home(events: &[Value]) -> Home {
-    let home = Home::new();
+    let home = Home::with_two_projects_and_scans(events);
     fs::create_dir_all(home.records().join("proposals")).expect("the directory");
-    home.registry(&[("proj", ""), ("other", "")]);
-    home.record_scans();
-    let text: String = events.iter().map(|event| format!("{event}\n")).collect();
-    home.write_ledger(&text);
     home
 }
 

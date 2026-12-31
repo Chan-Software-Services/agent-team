@@ -10,10 +10,9 @@ use team_api::client::REPORT_WAIT;
 use team_model::error::Class;
 use team_model::report::Report;
 
-use home::{Home, mirror};
+use home::{Home, SESSION_ID, mirror, opened_and_builder_launched};
 
 const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
-const MINE: &str = "aaaa1111-0000-4000-8000-000000000000";
 const PR_URL: &str = "https://github.com/owner/proj/pull/12";
 const PR_HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 const NO_LOGIN: &str = "no login config";
@@ -52,37 +51,6 @@ fn stub_gh(home: &Home, calls: &Path, down: &Path) {
     );
 }
 
-fn ledger(worktree: &Path) -> String {
-    let worktree = worktree.to_string_lossy();
-    format!(
-        "{}\n{}\n",
-        json!({
-            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-            "base_sha": "0123456", "worktree": worktree,
-        }),
-        json!({
-            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "launch", "role": "builder",
-            "session": "aaaa1111", "toolkits": [], "worktree": worktree, "ticket": "01",
-            "brief": "brief-build-01",
-        }),
-    )
-}
-
-const PROJECTS: &str = concat!(
-    "[proj]\n",
-    "repo = \"owner/proj\"\n",
-    "path = \"projects/proj\"\n",
-    "base = \"dev\"\n",
-    "delivery = \"direct-pr\"\n",
-    "merge_method = \"merge\"\n",
-    "required_checks = []\n",
-    "task_dir = \".scratch/task\"\n",
-    "docs = []\n",
-    "toolkits = []\n",
-    "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-);
-
 fn given(calls: &Path) -> Vec<String> {
     fs::read_to_string(calls)
         .unwrap_or_default()
@@ -95,17 +63,17 @@ fn given(calls: &Path) -> Vec<String> {
 fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
     let home = Home::new();
     let root = home.root();
-    let records = home.records();
     let worktree = root.join("work/T1");
     fs::create_dir_all(worktree.join(".scratch/task/tickets")).expect("the task's tickets");
-    fs::write(records.join("projects.toml"), PROJECTS).expect("the registry");
-    home.write_ledger(&ledger(&worktree));
+    home.register_proj_with_a_slot();
+    let [opened, launch] = opened_and_builder_launched(&worktree);
+    home.write_ledger(&format!("{opened}\n{launch}\n"));
     let served = served_checkout(root);
     let worker_login = served.join("bin/lib/worker-login");
     fs::write(&worker_login, "login=served-agents\n").expect("the served worker login");
 
     let listed = json!([
-        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": std::process::id()},
+        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": SESSION_ID, "pid": std::process::id()},
     ]);
     home.stub("claude", &format!("#!/bin/sh\nprintf '%s\\n' '{listed}'\n"));
     let (calls, down) = (root.join("gh-calls"), root.join("github-down"));
@@ -127,7 +95,7 @@ fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
         "id": REPORT_ID,
         "task": "T1",
         "session": "T1-builder-01",
-        "session_id": MINE,
+        "session_id": SESSION_ID,
         "kind": "pr",
         "fields": {"url": PR_URL},
         "at": "2026-12-02T21:33:00Z",

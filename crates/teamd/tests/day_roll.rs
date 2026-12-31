@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use home::{Engine, Home, now, wait_for};
+use home::{Engine, Home, now, wait_for, without_stamps};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Next};
 use team_api::door::{
@@ -473,18 +473,14 @@ impl Town {
     }
 
     fn events(&self) -> Vec<Value> {
-        fs::read_to_string(self.served.home().join("ledger.jsonl"))
-            .expect("the ledger")
-            .lines()
-            .map(|line| {
-                let mut event: Value = serde_json::from_str(line).expect("a ledger line");
-                let fields = event.as_object_mut().expect("an object");
-                for noise in ["ts", "v", "prev", "writer", "machine"] {
-                    fields.remove(noise);
-                }
-                event
-            })
-            .collect()
+        let ledger =
+            fs::read_to_string(self.served.home().join("ledger.jsonl")).expect("the ledger");
+        without_stamps(
+            ledger
+                .lines()
+                .map(|line| serde_json::from_str(line).expect("a ledger line"))
+                .collect(),
+        )
     }
 
     fn todos_opened(&self) -> usize {
@@ -1508,14 +1504,14 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
         SEEN_WAIT,
         || {
             town.events().iter().any(|line| {
-            line["event"] == "item-opened"
-                && line["key"] == format!("assistant/day-post/{TUE}")
-                && line["text"].as_str().is_some_and(|text| {
-                    text.starts_with(&format!(
-                        "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
-                    ))
-                })
-        })
+                line["event"] == "item-opened"
+                    && line["key"] == format!("assistant/day-post/{TUE}")
+                    && line["text"].as_str().is_some_and(|text| {
+                        text.starts_with(&format!(
+                            "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
+                        ))
+                    })
+            })
         },
     );
 }

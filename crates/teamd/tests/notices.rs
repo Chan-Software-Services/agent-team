@@ -6,7 +6,7 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use home::{Home, now, without_fields};
+use home::{Home, now, without_fields, without_stamps};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{NoticeJudgeAnswer, NoticeJudgeRequest, NoticeProblem};
@@ -73,7 +73,7 @@ fn notice_events(home: &Home) -> Vec<Value> {
                 .is_some_and(|item| item.starts_with("notice/"))
         })
         .collect();
-    without_fields(notices, &["ts", "v", "prev", "writer", "machine", "opened"])
+    without_fields(without_stamps(notices), &["opened"])
 }
 
 const WEEK: &str = "seven_day/90/2099-01-01T00:00:00Z";

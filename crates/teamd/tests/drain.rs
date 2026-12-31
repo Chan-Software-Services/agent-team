@@ -10,58 +10,32 @@ use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     AppendRequest, AskAnswer, AskRequest, DoorJobKind, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, PostTo,
+    PostInboxRequest,
 };
 use team_model::error::Class;
 
-use home::{END_WAIT, Home, answer, door_job, posted, seen};
+use home::{CONVERSATION, END_WAIT, Home, OPENED, RAN, answer, door_job, posted, seen};
 
 const DOOR_LATE: Duration = Duration::from_secs(1);
 const CUT_WITHIN: Duration = Duration::from_secs(2);
 const AS_FAST_AS_TODAY: Duration = Duration::from_secs(2);
 const SETTLED_WAIT: Duration = Duration::from_secs(10);
 const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
-const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
-const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 
 fn built() -> Home {
     let home = Home::new();
     home.released();
     home.registry(&[("proj", "")]);
-    fs::create_dir_all(home.records().join("projects/proj")).expect("the project's records");
-    fs::write(
-        home.records().join("projects/proj/real-data-markers.json"),
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    )
-    .expect("its markers");
+    home.mark_no_real_data();
     home.append_outside(CONVERSATION);
     home.append_outside(OPENED);
     home
 }
 
 impl Home {
-    fn post_request(&self) -> PostRequest {
-        let file = self.root().join("post.txt");
-        fs::write(&file, "the text").expect("the post's text");
-        PostRequest {
-            to: PostTo::Task,
-            task: Some("T1".to_owned()),
-            file: Some(file),
-            attach: Vec::new(),
-            retract: None,
-            call: None,
-            thread: None,
-            release: false,
-        }
-    }
-
     fn post(&self) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
-        let (runtime, records, request) = (
-            self.program().runtime(),
-            self.records(),
-            self.post_request(),
-        );
+        let (runtime, records, request) =
+            (self.program().runtime(), self.records(), self.post_to_t1());
         thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
     }
 
@@ -286,7 +260,7 @@ fn during_a_drain_a_new_post_is_refused_as_teamd_not_running_while_appends_and_s
     let before = home.text();
     let client = home.program().client();
     let error = client
-        .post(&home.post_request())
+        .post(&home.post_to_t1())
         .expect_err("a post during a drain is refused");
     assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     assert!(

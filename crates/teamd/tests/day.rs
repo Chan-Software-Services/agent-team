@@ -92,26 +92,8 @@ impl Home {
             format!("{}\n", self.records().display()),
         )
         .expect("the team home's name");
-        self.write_record(
-            "projects.toml",
-            concat!(
-                "[proj]\n",
-                "repo = \"owner/proj\"\n",
-                "path = \"projects/proj\"\n",
-                "base = \"dev\"\n",
-                "delivery = \"direct-pr\"\n",
-                "merge_method = \"merge\"\n",
-                "required_checks = []\n",
-                "task_dir = \".scratch/task\"\n",
-                "docs = []\n",
-                "toolkits = []\n",
-                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-            ),
-        );
-        self.write_record(
-            "projects/proj/real-data-markers.json",
-            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-        );
+        self.register_proj_with_a_slot();
+        self.mark_no_real_data();
     }
 
     fn append(&self, lines: &[Value]) {

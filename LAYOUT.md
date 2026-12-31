@@ -210,7 +210,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
     - `tests/background.rs`: the tests of the background jobs, on an engine in the test's process and on the real program.
     - `tests/home/`: the test home `teamd`'s engine is started from, inside the test's process on fakes or as the real program; `tests/rust-tree-exceptions` counts the homes test files still build for themselves.
-      `ports.rs` there, the lease's ports on fakes, is included by path by the test files that use it and is no module of the home, since `door-discord`'s tests include the home and take neither `team-vcs` nor `team-harness`.
+    - `tests/home/ports.rs`: the lease's ports on fakes, included by path by the test files that use it and no module of the home, since `door-discord`'s tests include the home and take neither `team-vcs` nor `team-harness`.
     - `tests/home_itself.rs`: the tests of the test home.
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: the test home under its older names, with `Layout`, for the test files that have not moved onto it and `door-discord`'s stream tests.

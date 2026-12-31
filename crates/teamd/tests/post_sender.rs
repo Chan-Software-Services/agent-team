@@ -42,7 +42,8 @@ fn built(launched: Option<&str>) -> Home {
     let home = Home::new();
     home.released();
     fs::create_dir_all(home.worktree().join(".scratch/task")).expect("the task directory");
-    scannable(&home);
+    home.register_proj_with_a_slot();
+    home.mark_no_real_data();
     let mut lines = vec![
         json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
             "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
@@ -67,32 +68,6 @@ fn built(launched: Option<&str>) -> Home {
     home.write_ledger(&ledger);
     stub_claude(&home);
     home
-}
-
-fn scannable(home: &Home) {
-    fs::create_dir_all(home.records().join("projects/proj")).expect("the team home");
-    fs::write(
-        home.records().join("projects.toml"),
-        concat!(
-            "[proj]\n",
-            "repo = \"owner/proj\"\n",
-            "path = \"projects/proj\"\n",
-            "base = \"dev\"\n",
-            "delivery = \"direct-pr\"\n",
-            "merge_method = \"merge\"\n",
-            "required_checks = []\n",
-            "task_dir = \".scratch/task\"\n",
-            "docs = []\n",
-            "toolkits = []\n",
-            "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-        ),
-    )
-    .expect("the registry");
-    fs::write(
-        home.records().join("projects/proj/real-data-markers.json"),
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    )
-    .expect("its markers");
 }
 
 fn stub_claude(home: &Home) {

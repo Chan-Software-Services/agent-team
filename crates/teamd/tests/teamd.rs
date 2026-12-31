@@ -8,14 +8,10 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
-use home::{Home, said};
+use home::{DONE, DONE_PROBLEM, Home, RAN, said};
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
-const DONE: &str =
-    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 
 impl Home {
     fn teamd(&self, arguments: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {

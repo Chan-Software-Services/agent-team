@@ -15,9 +15,8 @@ use team_api::wire::{
 use team_model::error::Class;
 use teamd::background::Background;
 
-use home::{END_WAIT, Home, Service, answer, door_job, posted, seen};
+use home::{END_WAIT, Home, OPENED, Service, answer, door_job, posted, seen};
 
-const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:02Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
 const INTERVIEW: &str = r#"{"ts":"2026-12-07T10:00:03Z","task":"T1","event":"interview-conversation","conversation":{"door":"discord","id":"800"}}"#;
 const IMAGE: &str = r#"{"ts":"2026-12-07T10:00:04Z","task":"T1","event":"attachment-posted","conversation_kind":"interview","conversation":{"door":"discord","id":"800"},"message":{"door":"discord","id":"901"},"file":"a.png"}"#;
@@ -34,13 +33,7 @@ fn held(lines: &[&str]) -> Home {
     let home = Home::new();
     home.registry(&[("proj", "")]);
     home.accept_every_scan();
-    let project = home.records().join("projects/proj");
-    std::fs::create_dir_all(&project).expect("the project's records");
-    std::fs::write(
-        project.join("real-data-markers.json"),
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    )
-    .expect("its markers");
+    home.mark_no_real_data();
     for line in lines {
         home.append_outside(line);
     }
@@ -88,18 +81,7 @@ fn retract(client: Client, message: &str) -> thread::JoinHandle<Result<PostAnswe
 }
 
 fn post(home: &Home, client: Client) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
-    let file = home.root().join("post.txt");
-    std::fs::write(&file, "the text").expect("the post's text");
-    let request = PostRequest {
-        to: PostTo::Task,
-        task: Some("T1".to_owned()),
-        file: Some(file),
-        attach: Vec::new(),
-        retract: None,
-        call: None,
-        thread: None,
-        release: false,
-    };
+    let request = home.post_to_t1();
     thread::spawn(move || client.post(&request))
 }
 

@@ -15,15 +15,11 @@ use team_api::client::{Client, REPORT_WAIT};
 use team_model::error::Class;
 use team_model::report::Report;
 
-use home::{Home, START_WAIT, Service, mirror};
+use home::{Home, SESSION_ID, START_WAIT, Service, mirror};
 
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const SHORT: Duration = Duration::from_secs(2);
-const REVIEWER: (&str, &str, &str) = (
-    "aaaa1111",
-    "T1-reviewer",
-    "aaaa1111-0000-4000-8000-000000000000",
-);
+const REVIEWER: (&str, &str, &str) = ("aaaa1111", "T1-reviewer", SESSION_ID);
 const T1_BUILDER: (&str, &str, &str) = (
     "bbbb2222",
     "T1-builder-01",
@@ -42,7 +38,7 @@ const SENDER: &str = "a_report_sender_in_a_process_of_its_own";
 fn reviewed() -> Home {
     let home = Home::new();
     fs::create_dir_all(home.records().join("projects/proj")).expect("the team home");
-    fs::write(home.records().join("projects.toml"), PROJECTS).expect("the registry");
+    home.register_proj_with_a_slot();
     home.write_ledger(&home.ledger_lines());
     home.list(&[]);
     home.stub(
@@ -224,20 +220,6 @@ impl Home {
             .collect()
     }
 }
-
-const PROJECTS: &str = concat!(
-    "[proj]\n",
-    "repo = \"owner/proj\"\n",
-    "path = \"projects/proj\"\n",
-    "base = \"dev\"\n",
-    "delivery = \"direct-pr\"\n",
-    "merge_method = \"merge\"\n",
-    "required_checks = []\n",
-    "task_dir = \".scratch/task\"\n",
-    "docs = []\n",
-    "toolkits = []\n",
-    "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-);
 
 fn verdict() -> Report {
     serde_json::from_value(json!({

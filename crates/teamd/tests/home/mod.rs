@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::ClientError;
-use team_api::wire::{AppendRequest, socket_path};
+use team_api::wire::{AppendRequest, PostRequest, PostTo, socket_path};
 use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::ledger::ledger_path;
 use team_model::chain;
@@ -46,6 +46,13 @@ pub const UID: u32 = 4242;
 pub const NOW: &str = "2026-12-07T10:00:00Z";
 pub const MACHINE: &str = "box-1";
 pub const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+pub const RAN: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
+pub const DONE: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
+pub const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
+pub const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
+pub const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
 pub const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
 const LEASE_COMMIT: &str = "c1";
 const NO_PARENT: u32 = 0;
@@ -69,6 +76,15 @@ pub struct Home {
 }
 
 impl Home {
+    pub fn with_two_projects_and_scans(events: &[Value]) -> Self {
+        let home = Self::new();
+        home.registry(&[("proj", ""), ("other", "")]);
+        home.record_scans();
+        let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+        home.write_ledger(&text);
+        home
+    }
+
     pub fn new() -> Self {
         let root = made_root();
         let path = root.path().to_path_buf();
@@ -147,6 +163,47 @@ impl Home {
             })
             .collect();
         fs::write(self.records().join("projects.toml"), registry).expect("the registry");
+    }
+
+    pub fn register_proj_with_a_slot(&self) {
+        self.write_record(
+            "projects.toml",
+            concat!(
+                "[proj]\n",
+                "repo = \"owner/proj\"\n",
+                "path = \"projects/proj\"\n",
+                "base = \"dev\"\n",
+                "delivery = \"direct-pr\"\n",
+                "merge_method = \"merge\"\n",
+                "required_checks = []\n",
+                "task_dir = \".scratch/task\"\n",
+                "docs = []\n",
+                "toolkits = []\n",
+                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
+            ),
+        );
+    }
+
+    pub fn mark_no_real_data(&self) {
+        self.write_record(
+            "projects/proj/real-data-markers.json",
+            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
+        );
+    }
+
+    pub fn post_to_t1(&self) -> PostRequest {
+        let file = self.root().join("post.txt");
+        fs::write(&file, "the text").expect("the post's text");
+        PostRequest {
+            to: PostTo::Task,
+            task: Some("T1".to_owned()),
+            file: Some(file),
+            attach: Vec::new(),
+            retract: None,
+            call: None,
+            thread: None,
+            release: false,
+        }
     }
 
     pub fn stub(&self, name: &str, script: &str) {
@@ -284,7 +341,7 @@ impl Home {
     }
 
     pub fn logged(&self, kind: &str) -> Vec<Value> {
-        without_fields(self.events(kind), &["ts", "v", "prev", "writer", "machine"])
+        without_stamps(self.events(kind))
     }
 
     pub fn effects(&self) -> Vec<Value> {
@@ -423,6 +480,10 @@ pub fn wait_for(what: &str, limit: Duration, done: impl FnMut() -> bool) {
     assert!(seen(limit, done), "{what} never came");
 }
 
+pub fn without_stamps(events: Vec<Value>) -> Vec<Value> {
+    without_fields(events, &["ts", "v", "prev", "writer", "machine"])
+}
+
 pub fn without_fields(mut events: Vec<Value>, fields: &[&str]) -> Vec<Value> {
     for event in &mut events {
         if let Some(object) = event.as_object_mut() {
@@ -442,6 +503,24 @@ pub fn mirror(from: &Path, to: &Path, kept: &str) {
             symlink(from.join(&name), to.join(&name)).expect("a mirrored entry");
         }
     }
+}
+
+pub fn opened_and_builder_launched(worktree: &Path) -> [String; 2] {
+    let worktree = worktree.to_string_lossy();
+    [
+        json!({
+            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+            "base_sha": "0123456", "worktree": worktree,
+        })
+        .to_string(),
+        json!({
+            "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "launch", "role": "builder",
+            "session": "aaaa1111", "toolkits": [], "worktree": worktree, "ticket": "01",
+            "brief": "brief-build-01",
+        })
+        .to_string(),
+    ]
 }
 
 pub fn ran(id: &str, ts: &str) -> AppendRequest {
