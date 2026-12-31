@@ -19,6 +19,7 @@ use team_api::client::ClientError;
 use team_api::wire::{ConversationKind, ConversationOpenRequest, DoorJobResult, PostAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::sessions::Listed;
+use team_core::writer::Writer;
 use team_harness::fake::FakeHarness;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
