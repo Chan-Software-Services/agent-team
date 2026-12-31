@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use home::Home;
+use home::{Home, seen};
 use serde_json::json;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{AppendRequest, SessionsAnswer};
@@ -53,18 +53,6 @@ impl Home {
     }
 }
 
-fn until(limit: Duration, done: impl FnMut() -> bool) -> bool {
-    let mut done = done;
-    let started = Instant::now();
-    while !done() {
-        if started.elapsed() > limit {
-            return false;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    true
-}
-
 fn runs(pid: u32) -> bool {
     Command::new("kill")
         .args(["-0", &pid.to_string()])
@@ -107,7 +95,7 @@ fn a_hung_session_list_ends_at_its_limit_for_every_caller_and_stops_nobody_else(
         })
         .collect();
     assert!(
-        until(RUN_WAIT, || !home.calls().is_empty()),
+        seen(RUN_WAIT, || !home.calls().is_empty()),
         "claude never ran"
     );
     let (listing, words) = home.calls().remove(0);

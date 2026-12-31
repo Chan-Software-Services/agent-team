@@ -1,14 +1,17 @@
 #![cfg(test)]
 
-use std::process::Command;
+mod home;
+
+use home::Home;
 
 const UPCAST_JQ: &str = include_str!("../../../bin/lib/upcast.jq");
 
 #[test]
 fn generate_upcast_jq_prints_the_committed_module_exactly() {
-    let output = Command::new(env!("CARGO_BIN_EXE_teamd"))
-        .args(["generate", "upcast-jq"])
-        .env_clear()
+    let home = Home::new();
+    let output = home
+        .program()
+        .command(&["generate", "upcast-jq"])
         .output()
         .expect("teamd runs");
     assert_eq!(
