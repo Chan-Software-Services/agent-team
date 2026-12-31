@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>The Rust core - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html">Room and allowance</a></li>
+<li><a href="10-rust-core.html" aria-current="page">The Rust core</a></li>
+<li><a href="11-toolkits.html">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="workspace">
+<details open>
+<summary><h2>The workspace</h2></summary>
+<p class="lead">The team's Rust code is one Cargo workspace at the root of the repository, with its toolchain pinned and what it may depend on held by a policy file.</p>
+<p>The root manifest, <code>Cargo.toml</code>, makes every crate under <code>crates/</code> a member of one workspace. <cite>Cargo.toml:7-8</cite></p>
+<p>Its header gives the shape the workspace keeps: the core holds the team's rules alone, with no code for one platform and no interface, and each platform's implementation and each interface is a crate of its own that the core never depends on, so that a new platform or interface is a new crate and no change to the core. <cite>Cargo.toml:3-6</cite></p>
+<p>A dependency from crates.io is declared once in the root manifest, and a crate takes it from there. <cite>Cargo.toml:17-18</cite></p>
+<p>The workspace's lints forbid unsafe code and warn at what can stop a program part way, among them an unwrap, an expect, a panic and an index. <cite>Cargo.toml:58-73</cite></p>
+<p><code>clippy.toml</code> lets a test do those things, since a failed test is the point there, unlike in the core. <cite>clippy.toml:1-5</cite></p>
+<p>The manifest also has a build profile of its own for the programs a bats run builds in a linked worktree when it can take no stored build: the release build left unoptimised, so that an edit costs seconds to build, and never the one to measure a program's speed on. <cite>Cargo.toml:86-89</cite></p>
+<p><code>Cargo.lock</code> is the file Cargo writes itself, and it is not edited by hand. <cite>Cargo.lock:1-2</cite></p>
+<p><code>rust-toolchain.toml</code> names the Rust toolchain every checkout builds with: rustup reads it in any directory below it, and the doctor has a line that checks the toolchain is installed. <cite>rust-toolchain.toml:1-3</cite></p>
+<p><code>deny.toml</code> is the dependency policy: the Rust test run has <code>cargo-deny</code> check the workspace against it, a crate is added only by a ticket that names it, and the file is a guarded one. <cite>deny.toml:1-4</cite></p>
+<p>By that policy a crate comes from crates.io alone, from no other registry and no git source. <cite>deny.toml:37-41</cite></p>
+</details>
+</section>
+<section id="crates">
+<details open>
+<summary><h2>The crates and their layers</h2></summary>
+<p class="lead">Each crate has one job and a row that says which other crates it may depend on, so the team's rules stay apart from the machine, the harness and GitHub.</p>
+<p><code>crates/</code> holds the workspace's members, one crate a directory. <cite>LAYOUT.md:136</cite></p>
+<p><strong><code>team-model</code></strong> is the record itself: ids, events, the contract, the machines and the hash chain. <cite>crates/team-model/Cargo.toml:4</cite> It does no I/O, and a check of the tree fails a call there that reaches the machine. <cite>docs/rust-core.md:1053</cite></p>
+<p><strong><code>team-core</code></strong> is the engine over ports: the append to the ledger with its contract, lifecycle check, hash chain and lock, the single writer, effects, replay, items, words, door jobs, reports, sessions and the lease. <cite>LAYOUT.md:166</cite> Of the workspace's other members its manifest takes the model and the Platform, Harness, Vcs and Clock ports. <cite>crates/team-core/Cargo.toml:11-15</cite></p>
+<p><strong><code>team-api</code></strong> holds the API: its wire types, the verbs' wire names, the client, the schema and the help levels. <cite>crates/team-api/Cargo.toml:4</cite> Its row in the core doc's table of crates gives it the model alone to depend on. <cite>docs/rust-core.md:1011</cite></p>
+<p><strong><code>teamd</code></strong> is the daemon: the engine service, its user unit and the commands bash calls. <cite>crates/teamd/Cargo.toml:4</cite> It wires adapters to the core. <cite>docs/rust-core.md:1041</cite></p>
+<p>The manifest of <code>teamd</code> gives each operating system its own Platform adapter alone, so a Linux build takes the Linux one and a macOS build the macOS one. <cite>crates/teamd/Cargo.toml:37-42</cite></p>
+<p><strong><code>team-cli</code></strong> is the <code>team</code> command, among its parts the status, the lease, sessions, the team's MCP server, its guard hooks and the link fetcher. <cite>crates/team-cli/Cargo.toml:4</cite></p>
+<p><strong><code>team-platform</code></strong> is the Platform port, the engine's way to the operating system: paths, locks and files, with a fake and a contract suite. <cite>crates/team-platform/Cargo.toml:4</cite> Its fake is a file tree that refuses any path outside its root. <cite>LAYOUT.md:200</cite></p>
+<p><strong><code>team-platform-linux</code></strong> is that port's Linux adapter, which keeps the user services of <code>teamd</code> and the Discord door by systemd, and it is an empty crate on any other system. <cite>LAYOUT.md:198</cite> <cite>crates/team-platform-linux/src/lib.rs:2-4</cite></p>
+<p><strong><code>team-platform-macos</code></strong> is the macOS adapter, which keeps the same two services as LaunchAgents by launchd, and it too is empty elsewhere. <cite>LAYOUT.md:199</cite> <cite>crates/team-platform-macos/src/lib.rs:2-4</cite></p>
+<p><strong><code>team-vcs</code></strong> is the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with a fake and a contract suite. <cite>crates/team-vcs/Cargo.toml:4</cite></p>
+<p><strong><code>vcs-github</code></strong> is that port's adapter for GitHub, which works by <code>gh</code> and <code>git</code> as the worker or the owner login. <cite>crates/vcs-github/Cargo.toml:4</cite></p>
+<p>The Harness port holds the session verbs and the session list's types, and its adapter for Claude Code does the verbs by <code>claude</code> and sends by the messaging socket. <cite>crates/team-harness/Cargo.toml:4</cite> <cite>crates/harness-claude-code/Cargo.toml:4</cite></p>
+<p>The Clock port holds the system clock and schedules, with a fake of its own. <cite>crates/team-clock/Cargo.toml:4</cite></p>
+<p>The Fetchers port holds links and the record of a fetch, and its adapter runs each stage of a fetch as a program in a sandbox whose one way out is the egress proxy. <cite>crates/team-fetch/Cargo.toml:4</cite> <cite>crates/fetch-sites/Cargo.toml:4</cite></p>
+<p><code>team-guard</code> holds the fence that keeps a machine that lost the lease from acting, <code>door-discord</code> is the Discord door, which takes its jobs from the event stream of <code>teamd</code>, and <code>comment-check</code> holds a repository's baseline of comment lines, which only goes down. <cite>crates/team-guard/Cargo.toml:4</cite> <cite>crates/door-discord/Cargo.toml:4</cite> <cite>crates/comment-check/Cargo.toml:4</cite></p>
+<p>The core doc gives the rules of the layers: a port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system, an adapter is a crate of its own, and <code>team-core</code> and <code>team-model</code> depend on no adapter and name no operating system, harness, door or host. <cite>docs/rust-core.md:1032-1034</cite></p>
+<p>By the same doc a door depends on <code>team-api</code> only. <cite>docs/rust-core.md:1040</cite></p>
+<p>The table of crates is what the check <code>tests/crate-rules</code> holds the workspace to: each member's normal and build dependencies on other members stay within its row, and a member with no row fails, so a new crate's row is written with the crate. <cite>docs/rust-core.md:1042-1044</cite></p>
+<p>A second check reads the text of the sources for what a graph of dependencies cannot show, among it the lines of <code>team-core</code> that reach the machine directly or name an outside system. <cite>docs/rust-core.md:1051-1052</cite></p>
+</details>
+</section>
+<section id="ports">
+<details open>
+<summary><h2>Ports, adapters and fakes</h2></summary>
+<p class="lead">A port is a seam inside the process: a trait that <code>teamd</code> links with its adapters and a fake.</p>
+<p>The decision record gives the reason: the team runs on two operating systems, may run on more than one harness, and talks to Daniel through Discord today and other doors later. <cite>docs/adr/0003-a-port-for-every-outside-system.md:12</cite></p>
+<p>The core doc tells two kinds of <strong>seam</strong> apart: a port is in the process, a trait <code>teamd</code> links with its adapters and a fake, and the API is between processes, with the <code>team</code> command and every door as its clients. <cite>docs/rust-core.md:752-754</cite></p>
+<p>The design's list of ports is Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers. <cite>docs/rust-core.md:759</cite></p>
+<p>The core doc has a port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate, and has a test script the fake; a check of the tree refuses a test's own implementation of the platform, version control or harness port that a list of exceptions does not name. <cite>docs/rust-core.md:760</cite></p>
+<p>A capabilities report is what an adapter says it cannot do, so that a weaker adapter never passes silently. <cite>docs/rust-core.md:761</cite></p>
+<p>The shipped <code>teamd</code> is built with the real adapters: GitHub for version control, Claude Code for the harness and the system's clock. <cite>crates/teamd/src/serve.rs:337-351</cite></p>
+<p>The API has a fake of its own for its clients' tests: behind a feature that only test builds turn on, a server on a Unix socket answers a client's test with scripted answers, for the tests of the API crate and of the command line. <cite>LAYOUT.md:143</cite> <cite>crates/team-api/src/lib.rs:5-6</cite> <cite>crates/team-api/src/fake.rs:22-24</cite></p>
+</details>
+</section>
+<section id="teamd">
+<details open>
+<summary><h2>teamd, the engine</h2></summary>
+<p class="lead">One long-running program holds the team's rules and is the one writer of the ledger; the command line and each door are its clients.</p>
+<p>The core doc has five kinds of process make up the running team, among them these three: <code>teamd</code> is the engine and the only writer, one on the machine that holds the lease, a service the platform keeps running; <code>team</code> is the command line, a client of the API, one run for each command; a door is a client of the API with its own token, a separate process. <cite>docs/rust-core.md:647</cite> <cite>docs/rust-core.md:651-653</cite></p>
+<p>One <code>teamd</code> serves a team home: at its start it takes an exclusive lock named for that home without waiting, and a second one is refused as already serving. <cite>crates/teamd/src/serve.rs:285-290</cite> <cite>crates/teamd/src/serve.rs:300</cite></p>
+<p>The serving itself is one function that the binary and the tests that serve a home both run, the server and the writer loop, with a trait for what only the process has: signals, the scheduler, the watchdog and the idle exit. <cite>LAYOUT.md:215</cite> <cite>crates/teamd/src/service/serve.rs:182-194</cite></p>
+<p>It starts by cutting a torn last line off the ledger and keeping the cut bytes, then opens the writer on the ledger, and runs the reconciler when this machine holds the lease or no lease is known yet, else the reconciler runs with the writer's first job after the lease is taken; then it listens on its socket. <cite>crates/teamd/src/service/serve.rs:197-199</cite> <cite>crates/teamd/src/service/serve.rs:206-223</cite> <cite>docs/rust-core.md:693</cite></p>
+<p><code>teamd</code> is a service and not a broker: it holds the doors' jobs, the writer's queued appends and the keys clients send with an append in memory, and what it must keep across a restart is in the records. <cite>docs/rust-core.md:657</cite></p>
+<p>A <strong>background job</strong> is work <code>teamd</code> starts by itself, at its start, at a heartbeat mark or on an event, and not to answer a request. <cite>CONTEXT.md:272-273</cite></p>
+<p>Each background job, the stall guard's thread apart, is an entry of one list, which starts it and says what a stop does with it: awaited, cut at once, left, or stopped after the writer; the decision record has the shipped program ask for all of them but what its flags leave out, and a test's engine for those the test names. <cite>docs/rust-core.md:661</cite> <cite>LAYOUT.md:205</cite> <cite>crates/teamd/src/background.rs:10-35</cite> <cite>docs/adr/2026-12-28-a-tests-engine-runs-no-background-job-the-test-does-not-name.md:12-17</cite></p>
+<p>On a stop signal or an idle exit the core doc has <code>teamd</code> tell its service manager it is stopping and drain: it begins no effect and waits for those begun to settle, up to a limit, while it goes on serving. <cite>docs/rust-core.md:658</cite></p>
+<p>A second signal ends the drain at once; an effect still unsettled keeps its claim, which the reconciler settles at the next start or, on a machine that does not hold the lease, after it takes it. <cite>docs/rust-core.md:659</cite></p>
+<p>The service manager restarts a <code>teamd</code> whose heartbeat marks stop: the watchdog of systemd on Linux, and on macOS a stall guard of its own, since launchd keeps none. <cite>docs/rust-core.md:665</cite></p>
+<p>A <strong>test home</strong> is the shared layout of a machine and its team home that a test of <code>teamd</code> starts the engine from, in place of a layout of its own; the engine is started from it inside the test's process on fakes, or as the real program. <cite>CONTEXT.md:275-276</cite> <cite>LAYOUT.md:218</cite> <cite>crates/teamd/tests/home/mod.rs:7-10</cite></p>
+<p>The core is not responsible for judgment, which is a model's; for rendering, which is a door's; for the operating system, which is the platform's; or for a harness's internals, which are its adapter's. <cite>docs/rust-core.md:72</cite> <code>teamd</code> calls no model. <cite>docs/rust-core.md:73</cite></p>
+</details>
+</section>
+<section id="keys">
+<details open>
+<summary><h2>Claims, keys and handlers</h2></summary>
+<p class="lead">An act on an outside system is recorded before and after it, under a key, so that a crash or a retry never leaves the team guessing whether it happened.</p>
+<p>The decision record gives the trouble this answers: a crash between an act and its record left nobody knowing whether it had happened, so a rerun either did it twice or never did it. <cite>docs/adr/0005-effects-are-claimed-and-settled.md:12-13</cite></p>
+<p>By that decision every outside effect but one has a claim before it, recorded in the ledger under an idempotency key, and a settle after it that records what happened; a claim with no settle is reconciled. <cite>docs/adr/0005-effects-are-claimed-and-settled.md:15-16</cite></p>
+<p>In the glossary a <strong>claim</strong> is the event that says an effect is about to be tried, and its <strong>settle</strong> says how it ended. <cite>CONTEXT.md:227-228</cite></p>
+<p>An <strong>act key</strong> names one act, so that a retry of it is known. <cite>CONTEXT.md:233-234</cite></p>
+<p>The core doc has every act that must happen once carry a key on its ledger line, and <code>teamd</code> rebuild its index of keys from those lines at a start, so that a key holds across a restart. <cite>docs/rust-core.md:543</cite></p>
+<p>A <strong>call id</strong> is what the <code>team</code> command makes for one run of a post or an ask, and sends again when it retries that run. <cite>CONTEXT.md:236-237</cite> The core doc adds that a retry of that run gets the first result, and that a command run again is a new call. <cite>docs/rust-core.md:547</cite></p>
+<p>A <strong>recorded fact</strong> is a field an event carries so that no reader infers it; a line from before the field answers "not recorded". <cite>CONTEXT.md:230-231</cite></p>
+<p>The design goes further for the lifecycle: a launch, a merge or a close is several effects in order, with waits of up to hours between them, and the core doc gives them to the engine's handlers, which a step of the port builds. <cite>docs/rust-core.md:573-574</cite></p>
+<p>In that design a <strong>handler</strong> is a rule of <code>team-core</code> that reads the read model and the time and says which actions are due and what each open action does next. <cite>docs/adr/0025-the-engines-handlers-are-level-triggered-rules.md:16</cite></p>
+<p>The decision record's reason is that a wait held as a task in memory would be lost by every stop of <code>teamd</code>. <cite>docs/adr/0025-the-engines-handlers-are-level-triggered-rules.md:14</cite></p>
+<p>The design's rule is level-triggered: an appended line or a timer only wakes it, and what to do is worked out from the read model, never from the line that woke it, so that a wake lost to a crash loses nothing. <cite>docs/rust-core.md:577-580</cite></p>
+<p>An <strong>action</strong>, in the design, is one lifecycle operation with an id; it starts with a ledger line that names its kind, its target and its steps in order, each an effect or a wait. <cite>docs/rust-core.md:583-587</cite></p>
+<p>A <strong>wait</strong>, in the design, is recorded state: it names what it waits on, when it is next checked and its deadline, and one line ends it and says how. <cite>docs/rust-core.md:595-596</cite></p>
+</details>
+</section>
+<section id="api">
+<details open>
+<summary><h2>The API and how it is reached</h2></summary>
+<p class="lead">The command line and each door reach the engine through one versioned API on a local socket, and a generated schema holds that API against a breaking change.</p>
+<p>A <strong>seam</strong> is where the core meets something outside it, and its kinds are the ports and the API. <cite>CONTEXT.md:239-240</cite></p>
+<p>The core doc has <code>teamd</code> as the only writer, and the <code>team</code> command and every door as clients of its API that hold no state. <cite>docs/rust-core.md:948</cite></p>
+<p>Its transport is HTTP and JSON, with Server-Sent Events, over a Unix socket. <cite>docs/rust-core.md:983</cite></p>
+<p>The socket sits in the runtime directory under a name that carries a digest of the team home. <cite>crates/team-api/src/wire.rs:331-333</cite></p>
+<p>A request that carries no token is judged by its peer on the socket: a caller whose user id is <code>teamd</code>'s own is taken as the <strong>principal</strong> the code names Daniel at the command line, and another user is refused; a request with a token is the door its token names. <cite>crates/teamd/src/api.rs:329-351</cite></p>
+<p>A request is then matched to a route, and its principal must be allowed the route's verb. <cite>crates/teamd/src/api.rs:353-364</cite></p>
+<p>The event side of the API, in the core doc, is a stream a client can resume by sequence number, with two kinds of frame: a ledger line, and a door job for the door that asked. <cite>docs/rust-core.md:961</cite></p>
+<p><code>teamd</code> never calls a door: if it did, it would need the door's address and a second channel, and a door that is down would block its writer. <cite>docs/adr/0021-teamd-never-calls-a-door.md:12-13</cite></p>
+<p>So it queues a <strong>door job</strong>, such as a post, an edit or the reading of a word's source, and sends it on that door's event stream; the door answers it on its own route, and a job that no door takes in time answers its caller unavailable. <cite>docs/adr/0021-teamd-never-calls-a-door.md:16</cite></p>
+<p>One error type has four classes, each with its exit code: refused, which is final; conflict and unavailable, which both exit 75 and ask for a retry; and a bug, where the core broke its own rule. <cite>docs/rust-core.md:526-533</cite></p>
+<p>The core doc has nothing else write when <code>teamd</code> is down, so that a command then exits 75. <cite>docs/rust-core.md:694-695</cite></p>
+<p>While a client waits for an answer it asks <code>teamd</code> at a steady pace whether it answers, waits on while it does, and gives up after several missed checks in a row or at one long limit; a caller that names its own wait keeps it. <cite>docs/adr/2026-12-28-a-client-waits-while-teamd-answers.md:15-17</cite></p>
+<p>The API is versioned from its first release, and its generated schema is what a check holds against a breaking change. <cite>docs/rust-core.md:984</cite></p>
+<p>The schema file says of itself that it is generated from the wire types of <code>team-api</code>, which are what a change edits. <cite>crates/team-api/api-v1.schema.json:2</cite> A drift test holds the file to those types. <cite>LAYOUT.md:142</cite></p>
+<p><code>team mcp</code> and <code>team codegraph-mcp</code> share one module for their line framing and their common answers: the reading of a request, the writing of a whole answer line, <code>initialize</code>, <code>tools/list</code> and the errors for an unknown method or tool. <cite>LAYOUT.md:162</cite> A line that is not JSON gets a parse error for its answer. <cite>crates/team-cli/src/stdio_mcp.rs:15-17</cite></p>
+<figure>
+<svg viewBox="0 0 340 300" width="340" height="300" role="img" aria-label="The team command and a door are clients of teamd's API on a Unix socket; teamd alone writes the ledger and reaches the outside through its ports.">
+<rect x="20" y="8" width="140" height="30" rx="4"/>
+<text x="90" y="28" text-anchor="middle" font-size="12">the team command</text>
+<rect x="180" y="8" width="140" height="30" rx="4"/>
+<text x="250" y="28" text-anchor="middle" font-size="12">a door</text>
+<path d="M90 38V68H170V88M166 82L170 88L174 82"/>
+<path d="M250 38V68H170"/>
+<text x="178" y="60" font-size="11">clients</text>
+<rect x="70" y="88" width="200" height="30" rx="4"/>
+<text x="170" y="108" text-anchor="middle" font-size="12">the API, on a Unix socket</text>
+<path d="M170 118V158M166 152L170 158L174 152"/>
+<rect x="100" y="158" width="140" height="30" rx="4"/>
+<text x="170" y="178" text-anchor="middle" font-size="12">teamd</text>
+<path d="M170 188V218H90V248M86 242L90 248L94 242"/>
+<path d="M170 218H250V248M246 242L250 248L254 242"/>
+<text x="98" y="238" font-size="11">the only writer</text>
+<rect x="20" y="248" width="140" height="30" rx="4"/>
+<text x="90" y="268" text-anchor="middle" font-size="12">the ledger</text>
+<rect x="180" y="248" width="140" height="30" rx="4"/>
+<text x="250" y="268" text-anchor="middle" font-size="12">the ports</text>
+</svg>
+<figcaption>The <code>team</code> command and every door are clients of the API of <code>teamd</code>, which is the only writer. <cite>docs/rust-core.md:948</cite> The API is reached over a Unix socket. <cite>docs/rust-core.md:983</cite> The running <code>teamd</code> holds its ports: the platform, version control, the clock and the harness. <cite>crates/teamd/src/serve.rs:337-351</cite></figcaption>
+</figure>
+</details>
+</section>
+<section id="binaries">
+<details open>
+<summary><h2>The binaries bash runs</h2></summary>
+<p class="lead">One file builds <code>teamd</code>, <code>team</code> and the Discord door from the code checkout for the scripts.</p>
+<p>One file builds <code>teamd</code>, <code>team</code> and <code>door-discord</code> from the code checkout for the scripts; the scripts' library sources it, so every script that sources the library has it. <cite>bin/lib/teamd.sh:1-4</cite></p>
+<p>The three are built together, so that one build serves all of them. <cite>bin/lib/teamd.sh:8-10</cite></p>
+<p>Before a build the freshness test runs again once the build lock is held, so that two scripts at once build once. <cite>bin/lib/teamd.sh:62-64</cite> A caller that bounds its wait, as a hook does, never runs a build: it waits no longer than its bound for a held lock, and the binary is refused if it is still missing or stale. <cite>bin/lib/teamd.sh:65-69</cite></p>
+<p>A store on the machine keeps builds under a key that is the hash of what they were built from, never a branch, a commit or a time. <cite>bin/lib/teamd.sh:36-41</cite> A build in a primary checkout fills the store, so that no worktree's build reaches another session, and a linked worktree takes from it where a build would start; the primary checkout always builds its own. <cite>bin/lib/teamd.sh:43-48</cite></p>
+<p><code>bin/team</code> is the team's client of the API of <code>teamd</code>. <cite>bin/team:2</cite> The script itself is a launcher: it runs the <code>team</code> binary, a prebuilt one where the tests and CI name it, else the code checkout's, built first when missing or stale, with every argument as given; for the two commands a hook runs it is never built. <cite>bin/team:78-80</cite> <cite>bin/team:87-93</cite></p>
+<p>The library's call of <code>teamd</code> for a script ends the script on any failure, of the build or of <code>teamd</code>, with the last line <code>teamd</code> said on its standard error. <cite>bin/lib/team.sh:357-363</cite></p>
+<p><code>teamd service ensure</code> installs, starts and keeps current the services of <code>teamd</code> and of the Discord door together. <cite>docs/rust-core.md:666</cite></p>
+<p>The doctor's line for <code>teamd</code> fails where its binary is missing or stale or the door's is missing, and names the build as the fix; and where a service of either is not installed, not active, on another binary or an old unit, with <code>teamd service ensure</code> as the fix. <cite>LAYOUT.md:49</cite> <cite>bin/lib/doctor.d/036-teamd.sh:1-8</cite></p>
+</details>
+</section>
+<section id="port">
+<details open>
+<summary><h2>What is still bash</h2></summary>
+<p class="lead">The core is moving from bash to Rust a step at a time, and one doc says where each part of today's team lands.</p>
+<p>The team's core, the scripts in <code>bin/</code> with their library and their hooks, is being ported to Rust step by step, and the core doc is the one place that says what the core is, how its parts agree and where each part of today's team lands. <cite>docs/rust-core.md:3-4</cite></p>
+<p>The doc states the design in the present tense, so a sentence of it can describe what a later step builds. <cite>docs/rust-core.md:5</cite> Its design sections bind a step, while the crate names, the rows of its port map and each statement marked as a proposal are proposals that the step reaching one confirms or changes. <cite>docs/rust-core.md:30</cite></p>
+<p>During the port there is one append path: the bash <code>ledger_append</code> goes through <code>teamd</code>, and the jq fold stays the oracle until the step of each read model deletes it. <cite>docs/rust-core.md:1150</cite></p>
+<p>Each step deletes the bash it replaces in the same step, so that no part has two paths for good. <cite>docs/rust-core.md:1153</cite></p>
+<p>The doc's <strong>port map</strong> has a row for each part of today's team: a <code>team-&lt;name&gt;</code> command becomes <code>team &lt;name&gt;</code> of the command line crate unless its row says otherwise. <cite>docs/rust-core.md:1429</cite> A row names the crate it lands in, or says that it stays or retires, the seam it reaches, and the step that replaces the bash. <cite>docs/rust-core.md:1434-1436</cite></p>
+<p>A pull request that adds, renames or removes a script of <code>bin/</code>, a ledger event kind or a config file changes its row of the port map in the same pull request, and the reviewer checks that the spec's section, the doc and the change agree. <cite>docs/rust-core.md:27</cite></p>
+<p>A spec of the team's own project has a <code>## Rust core</code> section, which says where the change lands and which lines of the doc it adds or changes; the tickets' check refuses a spec without it. <cite>docs/rust-core.md:26</cite></p>
+<p>That section starts from a template that <code>team-open</code> puts in a plan of the team's own project alone. <cite>LAYOUT.md:324</cite> <cite>templates/plan-rust-core.md:1-3</cite></p>
+<p>A step of the port reads the doc first; when it replaces a script it deletes the bash and the script's row together, and the names of the crate's tests and the command's help take over. <cite>docs/rust-core.md:28</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>

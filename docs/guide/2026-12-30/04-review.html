@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>Review, gates and merging - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html" aria-current="page">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html">Room and allowance</a></li>
+<li><a href="10-rust-core.html">The Rust core</a></li>
+<li><a href="11-toolkits.html">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="review">
+<details open>
+<summary><h2>The review</h2></summary>
+<p class="lead">A fresh session reads the change without the builder's reasoning, writes its findings to a file, and reports a verdict.</p>
+<p>The <strong>reviewer</strong> is a fresh session without the builder's reasoning. <cite>roles/reviewer.md:3</cite></p>
+<p>Its brief names the worktree, the branch and the range to review, from the base to a named head. <cite>templates/briefs/reviewer.md:5</cite></p>
+<p>Code is reviewed line by line: by the reviewer on a project that opens its pull request directly, else by the project's gate. <cite>roles/reviewer.md:8</cite></p>
+<p>In a gated project the review comes first. There is no pull request yet: the builder stopped before the gate, which runs once the review passes or its findings are fixed, and reviews the code line by line after the reviewer. <cite>templates/briefs/review/no-mistakes.md:1</cite></p>
+<p>The reviewer writes its findings to the task directory's <code>review.md</code>, numbered, each with its file and line, one kind and one scope. The kinds are <code>blocking</code>, notes that name what they are about (correctness, security, real data, design or the user), and the plain <code>note</code>. <cite>templates/briefs/review/direct-pr.md:1</cite></p>
+<p>The reviewer runs the project's local checks on the head with <code>team-checks</code>, which runs them as <code>team-merge</code> does, in a fresh clone checked out at that head, and says in the review file whether they passed. <cite>templates/briefs/reviewer.md:45-46</cite></p>
+<p>Before its counts the review file holds a <strong>Not verified</strong> section: each behaviour the change touches that neither the reading, a test, CI nor a check proved. <cite>templates/briefs/reviewer.md:47</cite></p>
+<p>For a change that touches a guarded area the review file also holds a section that says, for each area, what the change lets through that was refused before, who could use it, and what still stops them. An answer that is a hole is a finding. <cite>templates/briefs/guards.md:1-2</cite></p>
+<p>The reviewer of an open pull request ends with a <code>verdict</code> report: a pass that names the pull request, or findings that name the review file, with the count of each kind. <cite>templates/briefs/review/direct-pr.md:8</cite> In a review that comes before the gate, where there is no pull request yet, the pass names the reviewed head. <cite>templates/briefs/review/no-mistakes.md:1</cite> <cite>templates/briefs/review/no-mistakes.md:8</cite></p>
+<p>The facts of the diff that a review brief lists for its reviewer come from <code>bin/lib/review_facts.py</code>, which reads the diff the reviewer reads and each file's text at the merge base and at the head from git, never from the working tree. <cite>bin/lib/review_facts.py:2-3</cite> <cite>bin/lib/review_facts.py:9-11</cite></p>
+</details>
+</section>
+<section id="rounds">
+<details open>
+<summary><h2>Rounds</h2></summary>
+<p class="lead">A review is meant to find everything in one round, and a later round reads what changed and checks that each finding sent back was answered.</p>
+<p>A finding the pull request must not merge with is <code>blocking</code> or one of three note kinds, and a review that counts only plain notes is a pass. The reviewer is told to find every finding in one round, since a rereview reads only what changed since its head. <cite>roles/reviewer.md:20-22</cite></p>
+<p>A rereview's brief names the pull request, the head that was reviewed and the head it has now. <cite>templates/briefs/rereview.md:8</cite></p>
+<p>The rereview goes through every finding that went back to the builder. A finding with a test plan is answered by the test it planned, passing at the new head, with a build note that says whether the test failed before the fix or the suspicion was wrong. <cite>templates/briefs/rereview.md:44-45</cite></p>
+</details>
+</section>
+<section id="verdict">
+<details open>
+<summary><h2>The verdict on GitHub</h2></summary>
+<p class="lead">The verdict reaches GitHub as <code>agent-review</code> on the reviewed commit, as a check run from the reviewer App's key or as a commit status the reviewer sets.</p>
+<p><code>team-review-check</code> posts <code>agent-review</code> as the reviewer App's check run on the head of a pull request whose review the ledger holds, so the check comes from the App's key and from no session's token. <cite>bin/team-review-check:2-4</cite></p>
+<p>It refuses when the ledger's latest review of that head, or for a head that catching up with the base made, of the head it leads back to, is not the verdict asked for, a pass for success and findings for failure, and it matches each head in full, never by a prefix. <cite>bin/team-review-check:28-31</cite></p>
+<p>It then signs with the App's key, mints a token for that one repository that may write checks and nothing else, posts the check run and revokes the token. <cite>bin/team-review-check:42-48</cite></p>
+<p>Where the App does not post, the reviewer sets a commit status with <code>team-review-status</code>, its only way to set one. The script builds the whole GitHub call itself, so the rule that allows the script lets nothing else through. <cite>bin/team-review-status:2-5</cite></p>
+<p>The status goes on exactly the reviewed commit, so it never approves a commit pushed after the review, and the script sets nothing when the pull request's head has moved past the reviewed one. <cite>bin/team-review-status:13-14</cite> <cite>bin/team-review-status:87-91</cite> A second form sets success on a merge queue's trial commit, only once that commit is proved to be the reviewed head merged cleanly onto what is ahead of it in the queue. <cite>bin/team-review-status:15-17</cite></p>
+<p>On a project whose <code>agent-review</code> the App posts, the script refuses and tells the reviewer to send its verdict to the coordinator, whose <code>team-next</code> posts it. <cite>bin/team-review-status:29-33</cite></p>
+<p>Which projects those are is a committed file: <code>bin/lib/review-app</code> names the App, and with no such file the App is off. <cite>bin/lib/review-app:1-2</cite> <cite>bin/lib/team.sh:3267-3276</cite></p>
+<p><code>bin/lib/review-app-repos</code> lists the repositories beside the team's own whose <code>agent-review</code> the App posts. It is a committed constant, never a record: it changes only through a pull request, and it is a guarded path, so the merge's post tells Daniel that it changed. <cite>bin/lib/review-app-repos:1-4</cite></p>
+<p>On those projects the merge wants the check pinned: the base branch's rules must require <code>agent-review</code> from the App itself, enforced for everyone. <cite>bin/team-merge:50-53</cite></p>
+</details>
+</section>
+<section id="findings">
+<details open>
+<summary><h2>Notes that outlive the review</h2></summary>
+<p class="lead">A plain note that does not go back to the builder is queued as a finding, held for a triage where the project has one, and expired if it stays pending too long.</p>
+<p>A plain note that does not go back to the builder is queued as the task's follow-up at the verdict. <cite>roles/reviewer.md:20</cite></p>
+<p>The core takes a review's plain notes, of the change and of what was there before it, and queues each one that was not sent back. <cite>crates/team-core/src/findings.rs:341-353</cite></p>
+<p>Where a queued note is filed follows the project's triage setting: held for the architecture review, held for a look at the notes, filed as a note about the user, or just kept where nobody triages. <cite>crates/team-core/src/findings.rs:399-415</cite></p>
+<p>A finding still pending when its time since the review has run out gets a <code>finding-expired</code> event, so a note nobody decides on does not wait for ever. <cite>crates/team-core/src/findings.rs:975-979</cite> <cite>crates/team-core/src/findings.rs:984-997</cite></p>
+<p><code>team findings</code> records, triages, lists and counts them. Each of these is handed to <code>teamd</code>'s writer as a job and answered by it, and it fails when <code>teamd</code> is not running. <cite>crates/teamd/src/findings.rs:213-225</cite></p>
+<p>Triage gives a finding its fate: it is let go, or kept as a patch or as a design matter in a proposal. <cite>crates/teamd/src/findings.rs:262-268</cite></p>
+<p>The numbers verb says how many tasks fix review notes, how long their chains are and what became of the notes, for one project over a window of time. <cite>crates/team-cli/src/findings.rs:60-62</cite> <cite>crates/teamd/src/findings.rs:271-277</cite></p>
+<p>It counts from the ledger as it stood at the window's end: a note recorded after it is left out. <cite>crates/team-core/src/numbers.rs:33-40</cite></p>
+</details>
+</section>
+<section id="gate">
+<details open>
+<summary><h2>The gate before a pull request</h2></summary>
+<p class="lead">On a gated project the builder runs the gate once the team's review is done, the gate's run opens the pull request, and its agents run under the team's guard too.</p>
+<p>On a gated project the builder pushes its branch, though under a Disclosure section not before the review passes, reports that it is ready for review and waits: the team reviews that head before the gate runs. Once the findings are fixed or the review passed, the builder runs the gate with its CI step skipped, so the run ends when the pull request is opened or updated. <cite>templates/briefs/delivery/no-mistakes.md:8-10</cite></p>
+<p>A step of the gate that parks with no finding the builder may approve itself, without a question, only when the park is one of the kinds its brief names. <cite>templates/briefs/delivery/no-mistakes.md:14</cite></p>
+<p>One committed file, <code>bin/lib/gate-models.json</code>, states which agent the gate should run on, and which model its steps and its review should use. <cite>bin/lib/gate-models.json:1-5</cite> The doctor compares it with the agent the gate's own config names, and a model that differs only warns. <cite>bin/lib/doctor.d/170-gate-agent.sh:1-3</cite> <cite>bin/lib/doctor.d/170-gate-agent.sh:9-12</cite></p>
+<p><code>bin/lib/gate-rules.md</code> holds the rules for every agent the gate runs, which shares its CPUs and processes with many other agents' tests. <cite>bin/lib/gate-rules.md:1-3</cite></p>
+<p>Among its rules: a scratch path is made under the worktree and never under <code>/tmp</code>, a server is stopped by its own pid alone, and the repository's <code>AGENTS.md</code> is read before the repository is judged or changed. <cite>bin/lib/gate-rules.md:7-8</cite> <cite>bin/lib/gate-rules.md:12</cite></p>
+<p>A gate that runs on Claude gets <code>bin/lib/gate-claude-settings.json</code>: a hook at the session's start prints the gate rules, and a hook before each Bash call runs <code>command-guard</code> and blocks the call when the guard fails. <cite>bin/lib/gate-claude-settings.json:97-111</cite></p>
+<p>A gate that runs on OpenCode is started through the wrapper <code>bin/lib/opencode-gate</code>, which the gate's own config names as its OpenCode, so every OpenCode the gate starts reads the gate-only config. <cite>bin/lib/opencode-gate:2-6</cite></p>
+<p>The wrapper refuses to start OpenCode unless its version is the one the guard plugin is written for and the plugin's files are there, because an OpenCode that fails to load a plugin only logs it and runs the agents unguarded. <cite>bin/lib/opencode-gate:11-17</cite></p>
+<p>It names the gate rules as an instruction, turns formatters off, since a formatter is a command the plugin's hook never sees, and keeps OpenCode from reading any config of the worktree, so no plugin, MCP server or other command that only the branch under review or a file a gate agent wrote names runs on the gate outside <code>command-guard</code>. <cite>bin/lib/opencode-gate:18-24</cite> <cite>bin/lib/opencode-gate:25-29</cite></p>
+<p>The plugin in <code>bin/lib/opencode-guard/</code> runs <code>command-guard</code> before each shell call of the gate's agents, as the Claude gate's hook does. <cite>bin/lib/opencode-guard/server.js:1-6</cite></p>
+<p>A call passes when the guard exits with success and is refused when the guard refuses it, and any other end refuses it too: a guard that cannot decide refuses. <cite>bin/lib/opencode-guard/server.js:24-29</cite></p>
+<p>One list gives each tool a verdict: allowed, judged by the guard, or refused. A tool with no row is refused, so a tool a new OpenCode release adds is off on the gate until Daniel judges it. <cite>bin/lib/opencode-guard/tools.js:1-9</cite></p>
+<p><code>bin/lib/opencode-probe.mjs</code> proves the guard refuses: the doctor runs it on an OpenCode gate, so an OpenCode that no longer runs the plugin fails the doctor's line. <cite>bin/lib/opencode-probe.mjs:1-3</cite></p>
+<p>The probe calls no model. A fake one on the loopback asks for two shell calls, an allowed one and one the guard refuses. <cite>bin/lib/opencode-probe.mjs:13-17</cite></p>
+<p><code>bin/lib/gate-config.awk</code> reads the few keys of the gate's config that the team reads, and writes one of them, the path of the wrapper, leaving every other byte as it was. <cite>bin/lib/gate-config.awk:1-7</cite> <cite>bin/lib/gate-config.awk:10-14</cite></p>
+</details>
+</section>
+<section id="checks">
+<details open>
+<summary><h2>Checks</h2></summary>
+<p class="lead">A change is proved by a project's local checks, run on a clean copy of the head, and by CI on GitHub, whose waits always end.</p>
+<p><code>team-checks</code> reads a project's local checks from its registry entry and runs them in a shared clone checked out at the head, so nothing the checkout has that the head lacks, an install, a build or an untracked file, can make a check pass. <cite>bin/team-checks:5-10</cite></p>
+<p>Each command runs under the machine's heavy-run lock, which waits for another holder. <cite>bin/team-checks:13-16</cite></p>
+<p>Its exit tells a failure from a check that could not run yet. <cite>bin/team-checks:37</cite></p>
+<p>A builder of a project with branch CI runs <code>team-ci-run</code> once its head is pushed: it finds CI's run of that head, or starts one on the branch, waits on that one run to its end, and always ends. <cite>bin/team-ci-run:2-4</cite></p>
+<p><code>team-ci-wait</code> waits on a pull request's GitHub checks and always ends. The coordinator's checks wait runs it and acts on how it ended. <cite>bin/team-ci-wait:2-5</cite></p>
+<p><code>bin/lib/advisory-checks</code> lists the checks of the team's own project that no merge waits on: their findings show on a pull request and are fixed in a task of their own. It is a committed constant and not a registry key, since the registry is a record any session can edit. <cite>bin/lib/advisory-checks:1-4</cite></p>
+</details>
+</section>
+<section id="merge">
+<details open>
+<summary><h2>The merge gates</h2></summary>
+<p class="lead">A pull request merges through one script, once every gate the ledger, git and GitHub can show holds on its head, and nobody is asked for the merge.</p>
+<p>A pull request merges only through <code>team-merge</code>, and nobody is asked for the merge. <cite>sops/merging.md:10</cite></p>
+<p><code>team-merge</code> merges a task's pull request once its gates pass and every required check is green on its head. It needs no word of Daniel's. <cite>bin/team-merge:2-3</cite></p>
+<p>The <strong>merge gates</strong> are the same for every project and path but where the script says otherwise. A derivation over the ledger reads those the ledger shows, and the script itself reads those that need Discord, git or GitHub. <cite>bin/team-merge:27-28</cite></p>
+<p>The ledger's derivation gathers the reasons a merge must wait, among them that merges are stopped, that Daniel holds the task, that it has no approved plan or the approval was withdrawn, that it logged no branch, and what the review gate finds. <cite>bin/lib/ledger.jq:2073-2085</cite></p>
+<p>The plan gate: the latest word on the plan is an approval, and the plan's files still hash as the approval recorded, a small task's builder's own spec aside, while an old approval that recorded no hashes has none to compare. <cite>bin/team-merge:33-38</cite></p>
+<p>The pull request must be the task's own: its head branch is the branch the task logged, and every path it changes is within the approval's scope when it has one, or is one the review that stands for the head confirms the change needs. <cite>bin/team-merge:39-43</cite></p>
+<p>The review gate: the latest review of the head is a pass that logged its guarded list and its finding counts, with no blocking, correctness, security or real-data finding. <cite>bin/team-merge:46-48</cite></p>
+<p>A head that <code>team-catch-up</code> made, with no review of its own, stands on the review of the head it was made from, once git shows it adds only clean merges of the base. <cite>bin/team-merge:48-49</cite></p>
+<p>Beside the gates every merge gets GitHub's checks: the pull request is open, is no draft, does not conflict and targets the project's base, its body holds no open box under its heading for steps before the merge, and every required check is present on the head and passed. <cite>bin/team-merge:63-69</cite></p>
+<p>No check on the head may be failing or pending, an advisory one aside unless it is required, and <code>agent-review</code> must be a success on the head. <cite>bin/team-merge:72-74</cite></p>
+<p>The script runs a check the pull request lists itself, from a fresh worktree of exactly the head, with no input, under the heavy-run lock and a time limit, in an environment that holds little beside a path and a fresh home. <cite>bin/team-merge:111-116</cite></p>
+<p>The gates are read before those checks, which may be hours before the merge, so on a base with no merge queue a run that ran them reads the gates once more right before it merges. <cite>bin/team-merge:139-142</cite></p>
+<p>When the ledger showed the gates holding and a run finds one that does not and can be told now, the run logs the refusal with its reasons before it refuses, so every reader sees why the pull request waits, unless it runs with <code>--holds</code> or a refusal with the same reasons still stands. The logged refusal never refuses a merge itself: each run judges afresh. <cite>bin/team-merge:55-60</cite></p>
+</details>
+</section>
+<section id="stops">
+<details open>
+<summary><h2>What stops a merge, and what only names it</h2></summary>
+<p class="lead">Daniel can withdraw merges, a reverted merge of the team's own code withdraws them by itself, and a guarded path stops nothing but is named to Daniel.</p>
+<p>An <strong>unattended merge</strong> is one that no word of Daniel's named, which every merge now is. <cite>CONTEXT.md:156-157</cite></p>
+<p>A <strong>merge stop</strong> is Daniel's withdrawal of merges for a task, a project or all, until they give them back. <cite>CONTEXT.md:153-154</cite></p>
+<p>The <strong>circuit breaker</strong> is read on the team's own project alone. A revert on the base of a merge that <code>team-merge</code> made on its gates, soon after that merge, is a trip: it is logged under the task of the reverted merge, and it stops every merge of the project until merges are given back. A revert merged outside <code>team-merge</code> counts too. <cite>bin/team-merge:16-23</cite></p>
+<p>The <strong>guarded paths</strong> are the changes a merge is named to Daniel for. No merge is refused for them: the merge's post to the task's thread names the guarded paths the pull request changes, the first few and how many more, with their areas, and the review says what a change to them lets through. <cite>bin/lib/guarded:1-4</cite></p>
+<p>Each line of <code>bin/lib/guarded</code> is an area and a pattern matched against the whole repository path, for every project or for one. <cite>bin/lib/guarded:9-13</cite></p>
+<p>The areas are CI, migrations, deploys, permissions, secrets and guardrails, the last being the team's own guards on its code repository. <cite>bin/lib/guarded:14-19</cite></p>
+<p><code>team-merge</code> reads the list from its own checkout, so a pull request cannot loosen its own check, only the ones after it. <cite>bin/lib/guarded:59-61</cite></p>
+<p>The design behind this is that only Daniel's attested words grant, and every other mechanism can only narrow what a grant allows. <cite>docs/adr/0004-authority-is-verified-never-granted.md:15-16</cite></p>
+<p>Parts of that design are not behaviour yet: the action tiers have their three names in the model and no table. <cite>docs/rust-core.md:301</cite></p>
+</details>
+</section>
+<section id="landing">
+<details open>
+<summary><h2>Landing and closing</h2></summary>
+<p class="lead">The merge itself is pinned to the reviewed head, directly or through the base's merge queue, and a task closes after its work has merged, or is dropped with a reason.</p>
+<p>On a base with no merge queue the script merges with the head pinned to the one it judged, never with auto-merge and never as an admin, then reads the pull request again, which must be merged. <cite>bin/team-merge:247-249</cite></p>
+<p>On a base with a merge queue <code>team-merge</code> runs <code>team-land</code>, which is the landing alone and reads no gate of the merge itself: it enqueues the pull request, posts <code>agent-review</code> on each trial commit the queue builds for it, waits on that commit's checks, and ends once the queue merged it, dropped it, or the deadline came. <cite>bin/team-land:2-6</cite></p>
+<p>On each trial commit it first holds the merge again. A merge that no longer holds, because merges were stopped, a later review has findings or a check is gone, has the pull request taken out of the queue. <cite>bin/team-land:25-30</cite></p>
+<p>It posts <code>agent-review</code> on a trial commit only once that commit is proved to be the reviewed head merged cleanly onto what is ahead of it. <cite>bin/team-land:31-34</cite></p>
+<p><code>team-close</code> closes a task once its worktrees have landed and no worker is busy: it stops the task's sessions, archives its task directories, returns its worktrees and appends the closing event. <cite>bin/team-close:2-3</cite></p>
+<p>It refuses while a pull request the task logged has not merged, or a phase is not built and merged, with ways past each: among them, a closed pull request passes when a pull request of its repository first logged after it has merged, and the phase rule does not hold when the pull request is the task's whole scope. <cite>bin/team-close:22-27</cite> For work that is dropped, a reason given with <code>--drop</code> passes over those two refusals alone. <cite>bin/team-close:35-36</cite></p>
+<figure>
+<svg viewBox="0 0 340 486" width="340" height="486" role="img" aria-label="A change's way from the builder's report to the closed task, on a project that uses the gate">
+<rect x="70" y="8" width="200" height="30" rx="15"/>
+<text x="170" y="28" text-anchor="middle" font-size="12">builder: review-ready</text>
+<path d="M170 38V68M166 62L170 68L174 62"/>
+<rect x="70" y="68" width="200" height="30" rx="4"/>
+<text x="170" y="88" text-anchor="middle" font-size="12">reviewer, a fresh session</text>
+<path d="M170 98V128M166 122L170 128L174 122"/>
+<text x="178" y="110" font-size="11">the review passes, or</text>
+<text x="178" y="123" font-size="11">its findings are fixed</text>
+<rect x="70" y="128" width="200" height="30" rx="4"/>
+<text x="170" y="148" text-anchor="middle" font-size="12">the gate</text>
+<path d="M170 158V188M166 182L170 188L174 182"/>
+<text x="178" y="177" font-size="11">opens the pull request</text>
+<rect x="70" y="188" width="200" height="30" rx="4"/>
+<text x="170" y="208" text-anchor="middle" font-size="12">a re-review of its head</text>
+<path d="M170 218V248M166 242L170 248L174 242"/>
+<rect x="70" y="248" width="200" height="30" rx="4"/>
+<text x="170" y="268" text-anchor="middle" font-size="12">agent-review on its head</text>
+<path d="M170 278V308M166 302L170 308L174 302"/>
+<rect x="70" y="308" width="200" height="30" rx="4"/>
+<text x="170" y="328" text-anchor="middle" font-size="12">team-merge: the gates</text>
+<path d="M170 338V356H83V378M79 372L83 378L87 372"/>
+<path d="M170 356H257V378M253 372L257 378L261 372"/>
+<text x="77" y="372" text-anchor="end" font-size="11">no queue</text>
+<text x="264" y="372" font-size="11">a queue</text>
+<rect x="8" y="378" width="150" height="30" rx="4"/>
+<text x="83" y="398" text-anchor="middle" font-size="12">merge at that head</text>
+<rect x="182" y="378" width="150" height="30" rx="4"/>
+<text x="257" y="398" text-anchor="middle" font-size="12">team-land</text>
+<path d="M83 408V426H257V408M170 426V448M166 442L170 448L174 442"/>
+<rect x="70" y="448" width="200" height="30" rx="15"/>
+<text x="170" y="468" text-anchor="middle" font-size="12">team-close</text>
+</svg>
+<figcaption>A change's way to a merge on a project that uses the gate. The builder reports <code>review-ready</code> and waits for the review. <cite>templates/briefs/delivery/no-mistakes.md:8</cite> The reviewer is a fresh session, and the gate runs once its review passes or its findings are fixed. <cite>roles/reviewer.md:3</cite> <cite>templates/briefs/review/no-mistakes.md:1</cite> The gate's run opens the pull request. <cite>templates/briefs/delivery/no-mistakes.md:10</cite> That first review posts nothing to GitHub: a re-review of the gate's pull request sets the status. <cite>templates/briefs/review/no-mistakes.md:7</cite> <code>agent-review</code> is posted on the head of a pull request whose review the ledger holds. <cite>bin/team-review-check:2-4</cite> <code>team-merge</code> merges at the head it judged, or lands the pull request through the base's merge queue with <code>team-land</code>. <cite>bin/team-merge:247-249</cite> <cite>bin/team-land:2-6</cite> <code>team-close</code> closes the task once its work has landed. <cite>bin/team-close:2-3</cite></figcaption>
+</figure>
+</details>
+</section>
+<section id="git-hooks">
+<details open>
+<summary><h2>The code repository's git hooks</h2></summary>
+<p class="lead">The code repository's own git hooks keep commits off its long-lived branches and records out of its history.</p>
+<p>With git's hooks path set to <code>bin/hooks/git</code>, the commit hook refuses every commit on <code>dev</code> and on <code>main</code>, since <code>dev</code> changes only through a pull request merged on GitHub and a release reaches <code>main</code> by fast-forward from <code>dev</code>. On any other branch it refuses a commit that adds or changes a records path, since the code never holds records. <cite>bin/hooks/git/pre-commit:2-7</cite></p>
+<p>Where gitleaks is installed, the commit hook also refuses a commit whose staged change holds a secret-shaped line. <cite>bin/hooks/git/pre-commit:7-9</cite></p>
+<p>The merge-commit hook applies the commit hook's check to a merge commit git makes without stopping. <cite>bin/hooks/git/pre-merge-commit:2-3</cite></p>
+<p>The push hook guards the commits the commit hook never sees, since cherry-pick, revert, am and a fast-forward merge skip it: a push to <code>dev</code> is refused, and a push to <code>main</code> may only fast-forward it to a commit already on the remote's <code>dev</code>. <cite>bin/hooks/git/pre-push:2-6</cite></p>
+<p>A session reads its hooks as it starts and keeps running them after the checkout moves under it, and a blocking hook whose script is gone blocks every call it matches. So a change must leave each file a session's hooks run where it is, or a shim in its place. <code>bin/lib/hook-paths</code> finds those files, for CI to check on a pull request to <code>dev</code> and for <code>team-merge</code> to check on a merge into the code checkout's base. <cite>bin/lib/hook-paths:2-8</cite></p>
+</details>
+</section>
+<section id="logins">
+<details open>
+<summary><h2>Which GitHub login acts</h2></summary>
+<p class="lead">Sessions act on GitHub as a worker account, and the merge is made as the owner.</p>
+<p>The <strong>worker login</strong> is the GitHub account the team's sessions run on, one that pushes branches and opens pull requests. It is named by <code>bin/lib/worker-login</code>, a committed constant and not a registry key, since the registry is a record. With no such file every session runs on the machine's own GitHub login. <cite>bin/lib/github-login.sh:7-10</cite> <cite>bin/lib/worker-login:1</cite></p>
+<p>The <strong>owner login</strong> is the machine's own <code>gh</code> login, which <code>team-merge</code> runs on. <cite>bin/lib/github-login.sh:13-14</cite></p>
+<p>A session's environment names the worker login's <code>gh</code> configuration directory and empties the token variables, so a token in the launching environment never wins over the directory. <cite>bin/lib/github-login.sh:37-41</cite></p>
+<p>Where a base carries an update rule the worker login never bypasses, GitHub refuses a merge into it by a session's login, so a pull request merges only through <code>team-merge</code>, whatever session runs it. <cite>sops/merging.md:44</cite></p>
+<p><code>bin/lib/github-api.sh</code> gives GitHub reads a cache that every process on one login shares. It revalidates with ETags, so a read of an unchanged answer does not count against GitHub's limit, and it holds a rate-limit refusal until it lifts, so no process on that login asks again before then. <cite>bin/lib/github-api.sh:2-5</cite></p>
+<p>Its state is one directory for each GitHub login, since GitHub's limits are per account. <cite>bin/lib/github-api.sh:11-12</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>

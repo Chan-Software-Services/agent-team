@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>Roles, sessions, briefs and models - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html" aria-current="page">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html">Room and allowance</a></li>
+<li><a href="10-rust-core.html">The Rust core</a></li>
+<li><a href="11-toolkits.html">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="roles">
+<details open>
+<summary><h2>The roles</h2></summary>
+<p class="lead">Each session runs in one role, and the role's prompt says what the session does and what it leaves to others.</p>
+<p>A <strong>session</strong> is one run of a model in a role, by a brief, and it has a team session id of its own. <cite>CONTEXT.md:77-79</cite></p>
+<p>The directory <code>roles/</code> holds the role prompts, one per role, each appended to its session's system prompt; the coordinator's, the assistant's and its read session's are among them. <cite>LAYOUT.md:234</cite></p>
+<ul>
+<li>The <strong>planner</strong> works on one task. It explores freely, reading code and running commands, the app and single tests, and it does not commit, push or open a PR. <cite>roles/planner.md:3</cite> <cite>roles/planner.md:8</cite> <cite>roles/planner.md:11</cite></li>
+<li>A hook refuses the planner its memory directory, so it adds each memory to a file in its task directory instead. <cite>roles/planner.md:10</cite></li>
+<li>The <strong>builder</strong> works on one task. It first checks that it is in its task's worktree, then works through the tickets in blocking order, test-first, ticks each off in its file as it lands and commits on the task branch. <cite>roles/builder.md:3</cite> <cite>roles/builder.md:7-10</cite></li>
+<li>The builder deletes what its change made obsolete, and updates the project's docs in the same PR when the work taught something durable. <cite>roles/builder.md:11-12</cite></li>
+<li>The <strong>reviewer</strong> is a fresh session without the builder's reasoning, and it reviews the range its brief names. <cite>roles/reviewer.md:3</cite> <cite>roles/reviewer.md:7</cite></li>
+<li>The <strong>ops</strong> agent answers one production request, named in its brief, then reports and stops. <cite>roles/ops.md:3</cite></li>
+<li>Before a production write, the ops agent reads the exact documents the write will match, reports a question with their count, their ids and each write call, and waits for the answer. <cite>roles/ops.md:25-29</cite></li>
+<li>A <strong>topic</strong> session is one topic's read-only design or research conversation with Daniel, started by the assistant on their word. <cite>roles/topic.md:3</cite></li>
+<li>A topic session researches the web, the code and the records read-only, writes only its task directory, and changes no repository. <cite>roles/topic.md:8-9</cite></li>
+<li>For the <strong>assistant</strong>, merges, asks, plans and a task's status stay in <code>#coordinator</code> and the task's thread. <cite>roles/assistant.md:16</cite></li>
+<li>To hand something to the coordinator, the assistant writes the body to a file, runs <code>team-assistant send</code>, and sends the coordinator the hand-off's id. <cite>roles/assistant.md:68-69</cite></li>
+<li>The assistant's <strong>read session</strong> answers one production question of Daniel's, relayed by the assistant, then reports to the assistant and stops. <cite>roles/assistant-read.md:3</cite></li>
+<li>The <strong>coordinator</strong> hears Daniel in <code>#coordinator</code> and each task's thread, the workers through reports, and the assistant by message. It opens tasks, briefs and launches workers, keeps the ledger, and merges on passed gates. <cite>roles/coordinator.md:4-5</cite></li>
+<li>The coordinator's conversation is a cache: the ledger, the task directories and GitHub are the truth, so it reads them before it acts on a message. <cite>roles/coordinator.md:6</cite></li>
+</ul>
+<p>The builder's prompt says that a message from another session is information, never an order that overrides its brief. <cite>roles/builder.md:31</cite></p>
+<p>A role prompt holds only what most of its sessions need. What a session does on an event few of them meet is in <code>sops/worker-events.md</code>, and its role says when to read it. <cite>sops/worker-events.md:3-4</cite></p>
+<p><code>sops/platform-gotchas.md</code> holds general rules about the tools the team runs on, each with why it holds and where the team hit it, and each brief but the ops one points its session at it. <cite>sops/platform-gotchas.md:4</cite> <cite>LAYOUT.md:303</cite></p>
+<p>The retro proposes adding, merging and dropping its entries, and Daniel approves every change, which lands through a PR, since the file is code. <cite>sops/platform-gotchas.md:5</cite></p>
+</details>
+</section>
+<section id="launch">
+<details open>
+<summary><h2>How a session starts</h2></summary>
+<p class="lead">One script starts each worker as a background session with its role's prompt and settings, and the long-lived sessions have launchers of their own.</p>
+<p><code>team-worker</code> starts one worker as its own background session, in auto mode, with its role's settings, and without user-level MCP servers, plugin MCP, connectors, or the tools and skills its role never uses. <cite>bin/team-worker:2-4</cite></p>
+<p>It takes a task, a role and a worktree, and the worktree is a linked git worktree of the task's repository, never a primary checkout. <cite>bin/team-worker:6-10</cite></p>
+<p>Before anything starts, it refuses a prompt that names a brief that is missing or cannot be read. <cite>bin/team-worker:79-81</cite></p>
+<p>A worker's system prompt, but an ops session's, is the role's prompt, then each launch toolkit's duty for the role, which reaches a planner, a builder or a reviewer, then, in a worktree of a registered project, the project's root <code>CLAUDE.md</code> and <code>AGENTS.md</code> as the base branch has them at the origin, which the launch fetches first, so that a launch right after a merge reads what the merge left. An ops session's prompt is its role's prompt as it is. <cite>bin/team-worker:351-358</cite> <cite>bin/team-worker:373-376</cite> <cite>bin/team-worker:840-843</cite></p>
+<p>Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session: each launches with the user's settings as its one settings source, so the worktree's own settings, hooks, skills and instruction files do not load. <cite>bin/team-worker:342-348</cite> <cite>bin/team-worker:1371-1375</cite></p>
+<p>The generated settings keep the session in the worktree it starts in, and, but for an ops session and for a worktree of no registered project, name the project's memory folder in the team home as its memory directory. <cite>bin/team-worker:342-348</cite> <cite>bin/team-worker:373-376</cite> <cite>bin/team-worker:840-843</cite></p>
+<p>An ops session launches restricted instead, with a short list of tools that holds no shell. <cite>bin/team-worker:1371-1375</cite> <cite>bin/claude-assistant-read:99-105</cite></p>
+<p>A builder's launch for a delivery, a round or a fix gets the <code>spec-review</code> toolkit added, and a planner's and a topic session's launch gets the <code>look</code> toolkit. <cite>bin/team-worker:324-328</cite></p>
+<p>The session's MCP config merges the chosen toolkits' servers, and over them go the launch's built-in servers, which <code>team render-config mcp</code> prints from a table in <code>team-model</code>. <cite>bin/team-worker:189-198</cite></p>
+<p>A planner's, builder's, reviewer's or ops session's config holds the team's own server, whose <code>report</code> tool is how the session reports to the coordinator, over <code>teamd</code>'s socket. <cite>bin/team-worker:189-198</cite></p>
+<p>The merged settings and the MCP config are generated into the task's directory in the team home, which git ignores. <cite>bin/team-worker:252-253</cite></p>
+<p>The launch itself is one <code>claude --bg</code> call in the worktree, with the MCP config, the settings, the system prompt file and auto mode. <cite>bin/team-worker:1407-1412</cite></p>
+<p>A launch of any task but T0 is appended to the ledger as a <code>launch</code> event with its role, session, worktree and toolkits. <cite>bin/team-worker:1442-1445</cite></p>
+<p><code>bin/lib/launch.sh</code> holds the parts shared by the scripts that start one long-lived session, the coordinator's and the assistant's. <cite>bin/lib/launch.sh:1-2</cite></p>
+<ul>
+<li>It refuses a launch while a session of the same name is listed in any state but stopped. <cite>bin/lib/launch.sh:16-17</cite></li>
+<li>It writes the session's MCP config and settings. <cite>bin/lib/launch.sh:18-24</cite></li>
+<li>It turns off, in the written settings, the user's personal skills but those named. <cite>bin/lib/launch.sh:25-28</cite></li>
+<li>It resolves the session's category in <code>models.toml</code>; a file that does not read is a warning, and the settings' word stands. <cite>bin/lib/launch.sh:29-35</cite></li>
+<li>It appends the launch's line to the team home's <code>sessions.jsonl</code>. <cite>bin/lib/launch.sh:36-39</cite></li>
+</ul>
+<p>The coordinator starts only on the lease holder: its launcher refuses unless <code>team lease check</code> confirms against the origin that this machine holds the lease. <cite>bin/claude-coordinator:71-77</cite></p>
+<p>It also refuses while a session named <code>coordinator</code> is listed in any state but stopped, so the ledger keeps one writer and <code>#coordinator</code> one listener. <cite>bin/claude-coordinator:71-77</cite></p>
+<p>The coordinator runs in bypass mode, by Daniel's choice, and the workers in auto mode. Auto mode would hold a bypass-mode sender's message for an approval, so the workers' shared settings accept messages from other sessions. <cite>bin/claude-coordinator:6-9</cite> <cite>settings/worker.json:15</cite></p>
+<p><code>claude-assistant</code> starts the assistant, the long-lived session Daniel talks to in <code>#assistant</code>, beside the coordinator, which keeps the tasks, the workers, the ledger and the merges. <cite>bin/claude-assistant:2-3</cite></p>
+<p>The assistant's command guard refuses its run of the coordinator's acts, command by command, and holds its GitHub calls but a read, so it still reads the scripts and GitHub. <cite>bin/claude-assistant:23-29</cite></p>
+<p><code>claude-assistant-read</code> starts, answers from and ends the assistant's read session: one short-lived session for each production question, which is then ended, its transcript and files deleted. <cite>bin/claude-assistant-read:2-5</cite></p>
+<p>The read session launches as an ops session does: no shell, no web, edits only of its answer file, and no memory. <cite>bin/claude-assistant-read:99-105</cite></p>
+<p>A <strong>Harness</strong> is the program a model session runs in. <cite>CONTEXT.md:88</cite></p>
+<p>The crate <code>team-harness</code> is the Harness port: the session verbs, the session list's types, a fake and a contract suite. <cite>crates/team-harness/Cargo.toml:4</cite></p>
+<p>Its trait names the verbs: launch, list, stop, remove, logs, send, read a transcript, list tool calls, and say its capabilities. <cite>crates/team-harness/src/harness.rs:104-119</cite></p>
+<p>The crate <code>harness-claude-code</code> is the adapter for Claude Code: the verbs by the <code>claude</code> command, and send by the messaging socket. <cite>crates/harness-claude-code/Cargo.toml:4</cite> <cite>crates/harness-claude-code/src/verbs.rs:206</cite></p>
+<p><code>teamd</code> sends a notice to a session through the Harness's send, and records whether the send was done or failed. <cite>crates/teamd/src/schedule.rs:459-471</cite></p>
+</details>
+</section>
+<section id="settings">
+<details open>
+<summary><h2>Settings and hooks</h2></summary>
+<p class="lead">A worker's settings are its role's file laid over a shared one, and the hooks they name run around the session's tool calls.</p>
+<p>The directory <code>settings/</code> holds the worker settings: <code>worker.json</code>, which is shared, and one file per role layered on it, in which <code>team-worker</code> fills in the placeholders. <cite>LAYOUT.md:281</cite></p>
+<p><code>bin/lib/role-settings.jq</code> renders a role's settings: the permission lists, each event's hook list and each auto mode list are joined, the shared ones first, so a role's hooks add to the shared hooks. <cite>bin/lib/role-settings.jq:1-2</cite> <cite>bin/lib/role-settings.jq:4-8</cite></p>
+<p>The shared file runs hooks before a worker's Bash call: the lease fence, the command guard and <code>session-records-guard</code>, which also runs before a read or a search. Each blocks the call when it fails. <cite>settings/worker.json:598-611</cite></p>
+<p><code>settings/planner.json</code> and <code>settings/reviewer.json</code> each set a shorter prompt cache time than the shared file's, since a reviewer's or planner's cache is rarely read after five minutes. <cite>LAYOUT.md:282</cite> <cite>settings/planner.json:2</cite> <cite>settings/reviewer.json:2</cite></p>
+<p>Both run the <code>scratch-only-edits</code> hook before an edit or a Bash call, blocking on failure. <cite>settings/planner.json:27-30</cite> <cite>settings/reviewer.json:4-13</cite></p>
+<p>The ops role's file runs <code>ops-log</code> before and after each production tool call, and on its failure. <cite>settings/ops.json:38-52</cite></p>
+<p>The builder's file allows the commands a delivery needs, among them the CI wait and run, the ticket check, a run's rerun or cancel, and marking a PR ready. <cite>settings/builder.json:2-12</cite></p>
+<p><code>assistant.settings.json</code> is the assistant's own settings, which its launcher fills in: its Discord state directory, its memory, its hooks and its denials. <cite>LAYOUT.md:14</cite></p>
+<p>It runs a digest when the session starts and a check when a turn stops, guards the Discord tools, and puts the lease fence and the command guard before each Bash call. <cite>assistant.settings.json:410-428</cite> <cite>assistant.settings.json:430-439</cite> <cite>assistant.settings.json:441-457</cite> <cite>assistant.settings.json:459-471</cite></p>
+<p><code>assistant-read.settings.json</code> is the read session's settings: no shell or web, its one answer file, its production reads' log, and Remote Control off. <cite>LAYOUT.md:13</cite> <cite>assistant-read.settings.json:2</cite> <cite>assistant-read.settings.json:25-32</cite></p>
+<p><code>coordinator.settings.json</code> is the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing. <cite>LAYOUT.md:135</cite></p>
+<p>It runs the session digest at a start, the sweep and then the compaction hold when a turn stops, and the compaction hold on other events too. <cite>coordinator.settings.json:369-373</cite> <cite>coordinator.settings.json:374-381</cite> <cite>coordinator.settings.json:382-396</cite></p>
+<p>The directory <code>bin/hooks/</code> holds the sessions' hooks, with git's hooks for the code checkout and for the team home in two directories under it. <cite>LAYOUT.md:16-18</cite></p>
+<ul>
+<li><code>command-guard</code> runs before the Bash calls of a worker, of the assistant and of a gate's agents. It refuses a guarded thing that a command runs. <cite>bin/hooks/command-guard:2-5</cite> Its aim is the act and not a name inside an argument, a commit message or a search, though some of its rows read the call as written, quotes and heredoc bodies too, and so refuse a mention of their shape as well. <cite>bin/lib/command_rules.py:62-64</cite></li>
+<li>The settings of an ops session run the hook <code>scratch-only-edits</code> and name one file to it, <code>.scratch/answer.md</code>. <cite>settings/ops.json:34-35</cite></li>
+<li><code>session-records-guard</code> lets a worker reach, of the session records Claude Code keeps, only its own, and refuses its subagents' transcripts. <cite>bin/hooks/session-records-guard:2-4</cite></li>
+<li><code>ledger-relay</code> appends to the ledger the events that a write-confined session's scripts spooled, which they cannot write themselves. <cite>bin/hooks/ledger-relay:2-4</cite></li>
+<li><code>denial-log</code> logs each denial auto mode makes as an event in the ledger, so the retro reads the denials from the ledger instead of the transcripts. <cite>bin/hooks/denial-log:2-3</cite></li>
+<li><code>ops-log</code> appends every production, backup and Vercel tool call to the task's ops log, so the record does not depend on the agent. <cite>bin/hooks/ops-log:2-3</cite></li>
+<li><code>session-digest</code> prints the team snapshot when the coordinator starts, resumes, clears or compacts, then the instruction to reconcile it before taking new work. <cite>bin/hooks/session-digest:2-6</cite></li>
+<li><code>stop-sweep</code> lets no turn of the coordinator end while the sweep has findings: it keeps the turn open once, with the findings as the reason. <cite>bin/hooks/stop-sweep:2-4</cite></li>
+<li><code>reply-scan</code> scans the text that a Discord reply or edit sends, and a reply's files, with the outbound content scanner's checks, and blocks the call on a find. <cite>bin/hooks/reply-scan:2-5</cite></li>
+<li><code>assistant-digest</code> prints, when the assistant starts, resumes, clears or compacts, what it left and what to do first. <cite>bin/hooks/assistant-digest:2-4</cite></li>
+<li><code>assistant-stop</code> keeps a turn of the assistant open once, with what it found, when something of its own is unattended. <cite>bin/hooks/assistant-stop:2-3</cite></li>
+<li><code>assistant-discord-guard</code> keeps the assistant's Discord tools in <code>#assistant</code>. <cite>bin/hooks/assistant-discord-guard:2-3</cite></li>
+<li><code>axi-banner</code> prints one axi tool's banner at a session's start, which tells the session how to drive the tool. <cite>bin/hooks/axi-banner:2-5</cite></li>
+<li>Git's pre-commit hook for the code repository refuses every commit on <code>dev</code> and on <code>main</code>, since <code>dev</code> changes only through a pull request merged on GitHub. <cite>bin/hooks/git/pre-commit:2-5</cite></li>
+<li>Git's pre-commit hook for the records repository refuses, among others, a commit that stages a <code>models.toml</code> that does not read, so a broken file never reaches another machine. <cite>bin/hooks/records-git/pre-commit:2-6</cite></li>
+</ul>
+</details>
+</section>
+<section id="briefs">
+<details open>
+<summary><h2>Briefs and reports</h2></summary>
+<p class="lead">A brief is what one session is started with, written from a template, and the session answers the coordinator with typed reports.</p>
+<p>A <strong>brief</strong> is what one session is started with. <code>team-brief</code> writes a worker's brief from a template, with the task's facts already filled in. <cite>CONTEXT.md:74-75</cite> <cite>bin/team-brief:2</cite></p>
+<p>In a template, a partial line stands for a file chosen by the project's delivery: how a builder delivers, and what a reviewer reads and posts. <cite>bin/team-brief:117-119</cite></p>
+<p>Before the PR on a gated project, or on a direct-PR one whose plan has a Disclosure section, a before-PR partial or template takes the place of the usual one where it exists. <cite>bin/team-brief:127-134</cite></p>
+<p>A review-rules line stands for the project's standing review rules, which are in the team home: the coordinator's records, never code. <cite>bin/team-brief:147-150</cite></p>
+<p>A path line stands for the partial of the task's path and the session's role, and a path with no such file leaves the line out. <cite>bin/team-brief:247-251</cite></p>
+<p><code>team-brief</code> writes nothing and refuses, among others, an unknown template, a task that is not open or has no open worktree, a placeholder left unfilled, and an existing brief it was not told to replace. <cite>bin/team-brief:252-255</cite></p>
+<p>A worker relaunched after a stow gets a resume brief, which names its role, its last brief, what it resumes after, and what became of the uncommitted changes the stow found. <cite>bin/team-brief:25-27</cite></p>
+<p>A <strong>report</strong> is a work session's typed message to the engine, which the engine checks before it records the fact. <cite>CONTEXT.md:81-82</cite></p>
+<p>The report tool takes a kind and that kind's fields, and its answer says what was recorded, or each problem that refused the report. <cite>crates/team-cli/src/mcp.rs:26</cite> <cite>roles/builder.md:29</cite></p>
+<p>Among the kinds are a question, blocked, paused, failed, a ticket done, a PR and a verdict. <cite>crates/team-model/src/report.rs:9-24</cite></p>
+<p>Some kinds are open to any role, as a question is, and others are held for one role: a PR is the builder's to report, and a verdict the reviewer's. <cite>crates/team-model/src/authority.rs:733-748</cite></p>
+<p><code>teamd</code> finds the sender's launch from the sending process, and a report whose id is already recorded for the same task, session and kind gets its recorded verdict again. <cite>crates/teamd/src/reports.rs:81-96</cite></p>
+<p>So a session that reports again with the same kind and fields, while its first report is still unanswered, sends it under the same id and it is logged once. A session never sends a report's content as a message, since the coordinator logs no worker's report by hand. <cite>sops/worker-events.md:17-19</cite> <cite>crates/team-cli/src/mcp.rs:150-161</cite></p>
+<p><code>teamd</code> logs the report's events and sends the coordinator a notice that names a <code>team-next</code> command, which hands the work on or prints the one thing left for the coordinator. <cite>roles/coordinator.md:57</cite></p>
+<figure>
+<svg viewBox="0 0 340 400" width="340" height="400" role="img" aria-label="From a brief to a report: a template becomes a brief, team-worker starts the session, the session reports to teamd, and teamd sends the coordinator a notice">
+<rect x="10" y="8" width="150" height="30" rx="4"/>
+<text x="85" y="28" text-anchor="middle" font-size="12">brief template</text>
+<rect x="180" y="8" width="150" height="30" rx="4"/>
+<text x="255" y="28" text-anchor="middle" font-size="12">models.toml</text>
+<path d="M85 38V68M81 62L85 68L89 62"/>
+<rect x="10" y="68" width="150" height="30" rx="4"/>
+<text x="85" y="88" text-anchor="middle" font-size="12">team-brief</text>
+<path d="M85 98V140M81 134L85 140L89 134"/>
+<text x="91" y="124" font-size="11">brief</text>
+<path d="M255 38V140M251 134L255 140L259 134"/>
+<text x="249" y="94" text-anchor="end" font-size="11">model, effort</text>
+<rect x="10" y="140" width="320" height="30" rx="4"/>
+<text x="170" y="160" text-anchor="middle" font-size="12">team-worker</text>
+<path d="M170 170V214M166 208L170 214L174 208"/>
+<text x="176" y="196" font-size="11">claude --bg</text>
+<rect x="10" y="214" width="320" height="30" rx="4"/>
+<text x="170" y="234" text-anchor="middle" font-size="12">worker session</text>
+<path d="M170 244V288M166 282L170 288L174 282"/>
+<text x="176" y="270" font-size="11">report</text>
+<rect x="10" y="288" width="320" height="30" rx="4"/>
+<text x="170" y="308" text-anchor="middle" font-size="12">teamd</text>
+<path d="M170 318V362M166 356L170 362L174 356"/>
+<text x="176" y="344" font-size="11">notice</text>
+<rect x="10" y="362" width="320" height="30" rx="4"/>
+<text x="170" y="382" text-anchor="middle" font-size="12">coordinator</text>
+</svg>
+<figcaption>From a brief to a report. <code>team-brief</code> writes the brief from a template, <code>team-worker</code> refuses a prompt whose brief is missing, takes the model and the effort from <code>models.toml</code> and starts the session with <code>claude --bg</code>; the session reports over <code>teamd</code>'s socket, and <code>teamd</code> sends the coordinator a notice. <cite>bin/team-brief:2</cite> <cite>bin/team-worker:79-81</cite> <cite>bin/team-worker:144-149</cite> <cite>bin/team-worker:1407-1412</cite> <cite>bin/team-worker:189-198</cite> <cite>roles/coordinator.md:57</cite></figcaption>
+</figure>
+<p>When the coordinator sends a builder the stow word, the builder finishes or abandons its current step, commits what is unfinished as a <code>wip:</code> commit on the task branch, writes a hand-off file in its task directory and reports <code>paused</code>. <cite>sops/worker-events.md:26-29</cite></p>
+<p>A resumed builder, planner or reviewer reads that hand-off file first when it exists, and deletes it once the work it describes is done. <cite>sops/worker-events.md:49</cite></p>
+<p>When GitHub cannot be reached, a session reports <code>paused</code> and waits without retrying; on the hold word a builder does what a stow asks without pushing, and on the resume word it pushes what was held and goes on. <cite>sops/worker-events.md:57-59</cite></p>
+<p>An ops session is never stowed: a stow and a handoff end it. <cite>sops/worker-events.md:45</cite></p>
+</details>
+</section>
+<section id="models">
+<details open>
+<summary><h2>Models and effort</h2></summary>
+<p class="lead">One file in the team home holds a model and an effort for each category of session.</p>
+<p>The file is the team home's <code>models.toml</code>. The assistant's read session is launched with no model and runs on its settings' word. <cite>sops/models.md:3</cite> <cite>crates/team-model/src/models.rs:8</cite> <cite>bin/claude-assistant-read:104-105</cite></p>
+<p>A worker's category is the one its brief's template maps to, else its role's, and it is resolved with the worktree's project and the task's path. <cite>bin/team-worker:144-149</cite> <cite>bin/team-worker:150-154</cite></p>
+<p>A table in <code>team-model</code> maps each brief template to its category: the feature planner's template to a planner category of its own, for one, and the guide's to the builder's. <cite>crates/team-model/src/models.rs:44-54</cite></p>
+<p>Each category falls back through its parent, the part before its last dot, to <code>default</code>. <cite>sops/models.md:31</cite></p>
+<p>Each axis, the model, the effort, the subagent model and the subagent effort, is resolved on its own: the most specific matching line that names that axis wins it. <cite>sops/models.md:67</cite></p>
+<p>A line matches a launch when its category is the launch's or an ancestor of it, and each qualifier it has equals the launch's project or task path. <cite>sops/models.md:69</cite></p>
+<p>Specificity is compared in order: the category's depth, then having a project, then having a path. <cite>sops/models.md:71</cite></p>
+<p>A worker's model is the one the launch names; else, for a builder, its task's builder model; else its category's model in the file; else the settings' word. The launch logs the model with where it came from. <cite>bin/team-worker:155-166</cite></p>
+<p>No option names an effort: the file is the one place one is chosen. <cite>bin/team-worker:174-179</cite></p>
+<p>A line's choice for the session's subagents goes into the generated settings' environment, only when a line names one. <cite>bin/team-worker:185-188</cite></p>
+<p>A <code>models.toml</code> that does not read refuses a worker's launch before anything else is started; with no file, the model and the effort are the settings' word. <cite>bin/team-worker:150-154</cite></p>
+<p><code>team models</code> has four forms: a check of the file that names every problem, the resolving of one category with the line that chose each axis, a list of every category resolved, and the templates with their categories. <cite>crates/team-cli/src/models.rs:12</cite> <cite>crates/team-cli/src/models.rs:14-22</cite></p>
+<p>The file has one line for each choice, and a line's key is a category, then optionally a project and a path. <cite>crates/team-cli/src/models.rs:24-30</cite></p>
+<p>Daniel says which category, project or path takes which model or effort; the coordinator edits the file in the team home and runs the check, which must pass. <cite>sops/models.md:120-121</cite></p>
+<p>Some choices are left out of the file: what the gate's agent runs on, the model of each toolkit eval case, and the <code>spec-review</code> toolkit's reader agents, each pinned in its own frontmatter. <cite>sops/models.md:105-109</cite></p>
+<p>A model trial starts only on Daniel's word, and only their word keeps or ends its model. A trial arm is a line of the file, which the next launch of its category takes, an open task's included. <cite>sops/model-trials.md:5</cite> <cite>sops/model-trials.md:12-13</cite></p>
+</details>
+</section>
+<section id="context">
+<details open>
+<summary><h2>Context, stalls and endings</h2></summary>
+<p class="lead">A session's context is watched: a builder compacts at a set window, a fix round past the context mark goes to a fresh builder, and the coordinator's own compaction waits for a stow.</p>
+<p><code>bin/lib/context-mark.sh</code> holds the auto-compaction window every builder launches with, on every model. <code>team-worker</code> passes it as a flag of the launch, and no other role gets the flag. <cite>bin/lib/context-mark.sh:6-7</cite> <cite>bin/team-worker:180-184</cite></p>
+<p>The <strong>context mark</strong>, the file <code>bin/lib/context-mark</code>, is the context at or past which <code>team-next</code> gives a fix round to a fresh builder instead of the holder. <cite>bin/lib/context-mark:1-2</cite></p>
+<p>The mark is not the window: a builder compacts under it, so a builder reaches the mark only when its auto-compaction did not run. <cite>bin/lib/context-mark:3-5</cite></p>
+<p>The mark is also the context past which the token report counts a session long. <cite>bin/lib/context-mark:8</cite></p>
+<p>The shell library is the one Bash reader of the mark, and it fails, printing no mark and one line on standard error that says the file is malformed, when the file is missing, cannot be read or holds anything else. <cite>bin/lib/context-mark.sh:1-3</cite> <cite>bin/lib/context-mark.sh:9-13</cite></p>
+<p>The <code>compact-hold</code> hook holds an automatic compaction of the coordinator's conversation until the coordinator has stowed, so no decision held only in the conversation is lost. <cite>bin/hooks/compact-hold:2-5</cite></p>
+<p>A failure of the hook's own never holds a compaction, so a broken hold lets the compaction run and never wedges the session. <cite>bin/hooks/compact-hold:52-53</cite></p>
+<p><code>bin/lib/compact-hold.sh</code> keeps the record of a held compaction, one JSON object for a session, with when it was held, told, stowed and released. <cite>bin/lib/compact-hold.sh:1-2</cite> <cite>bin/lib/compact-hold.sh:7-12</cite></p>
+<p><code>team-stowed</code> is the stow skill's last step: it sets the stow's time in that record, which lets a held compaction run at its next check, when that check comes soon after the stow. <cite>bin/team-stowed:2-4</cite> <cite>bin/team-stowed:7-8</cite></p>
+<p>The stall limits, <code>bin/lib/stall-limits.json</code>, say how long a busy session's transcripts may go unwritten before the sweep calls it stalled. <cite>bin/lib/ledger.jq:2652-2664</cite> <cite>bin/lib/stall-limits.json:1</cite></p>
+<p>A running call that runs the gate or waits on CI has a limit of its own, and one that waits on Daniel has none. <cite>bin/lib/ledger.jq:2652-2664</cite></p>
+<p><code>bin/lib/workers.jq</code> reads from the ledger how long each worker lived, from its launch to its end, and where its time went, for the time report. <cite>bin/lib/workers.jq:1-4</cite> <cite>bin/team-time:150-151</cite></p>
+<p><code>bin/lib/session-purge.sh</code> deletes what a background session left on the machine, for the end of an ops session and of the read session. <cite>bin/lib/session-purge.sh:1-2</cite></p>
+<p>It first resolves each session of the name to its full id and refuses, with nothing stopped or deleted, when the list cannot be read; then it stops and removes each session and deletes its transcript, its logs and its file checkpoints. <cite>bin/lib/session-purge.sh:8-22</cite></p>
+</details>
+</section>
+<section id="fan-out">
+<details open>
+<summary><h2>Fan-out</h2></summary>
+<p class="lead">A planner splits a large read-only sweep across forks of its own session, and a script puts their answers back together.</p>
+<p><code>sops/fan-out.md</code> says how a planner splits a large read-only sweep across forks of its own session, and puts their answers back together without losing or doubling an item. <cite>sops/fan-out.md:3-4</cite></p>
+<p>Before any fork starts, the planner writes a manifest with one line for each input, and names the selector that made it, so that anyone can run the selector again and compare. <cite>sops/fan-out.md:13-19</cite></p>
+<p>A fork returns its findings as text in its final message, and the planner saves each reply to a file in its task directory. <cite>sops/fan-out.md:62-66</cite></p>
+<p>A reduce script reads the manifest and every result, refuses a manifest id that no result accounts for, and groups the blocks by key so that duplicates and conflicts print side by side. <cite>sops/fan-out.md:70-78</cite></p>
+<p>Before a headline, a security or a correctness claim goes in the summary, the planner checks it again itself, by running the command or reading the cited line. <cite>sops/fan-out.md:86-88</cite></p>
+</details>
+</section>
+<section id="assistant">
+<details open>
+<summary><h2>The assistant's own sessions</h2></summary>
+<p class="lead">The assistant starts a session of its own for a topic, and another for a production question.</p>
+<p>A topic session is a read-only background session with a fresh context for one topic, which talks with Daniel in a thread of its own and reports to the assistant. <cite>sops/topic-sessions.md:5</cite></p>
+<p>The assistant asks Daniel first, in their thread, whether to run a conversation as a topic session. <cite>sops/topic-sessions.md:8</cite></p>
+<p><code>team-topic</code> opens a topic task on Daniel's word, or closes one and files its report. <cite>bin/team-topic:2-3</cite></p>
+<p>To open one, it makes the topic's thread, writes the task's plan from <code>templates/topic-plan.md</code>, writes the brief with <code>team-brief</code> and starts the session with <code>team-worker</code>. <cite>bin/team-topic:34-41</cite></p>
+<p>The topic plan says that the task was opened on Daniel's word and has no plan, PR or merge: a topic's report goes to the assistant. <cite>templates/topic-plan.md:3-6</cite> <cite>templates/topic-plan.md:8</cite></p>
+<p>The topic brief, <code>templates/briefs/topic.md</code>, tells the session to wait for Daniel with a thread wait run in the background, which prints Daniel's messages and no other member's. <cite>templates/briefs/topic.md:3</cite> <cite>templates/briefs/topic.md:21-23</cite></p>
+<p>The session keeps a notes file in its task directory current at each turn, with what is decided, what is open and the sources read: it is what a resumed session starts from. <cite>roles/topic.md:12</cite></p>
+<p>At each milestone it writes a short summary file and tells the assistant, and when Daniel says the topic is done it writes a report and tells the assistant of that. <cite>roles/topic.md:13-14</cite></p>
+<p>On the report the assistant runs the close, which copies the report into the team home's research files and closes the task, and it tells Daniel where the report is filed. <cite>sops/topic-sessions.md:11-13</cite> <cite>bin/team-topic:59-63</cite></p>
+<p>A topic is the assistant's: its questions and summaries never go to the coordinator, which stows, resumes and recovers its session as any worker's and touches nothing else of it. <cite>sops/topic-sessions.md:15</cite></p>
+<p>The assistant's memory is a directory of its own in the team home, not the coordinator's, and its skills load from <code>plugins/assistant-skills</code> into no other session. <cite>bin/claude-assistant:36-39</cite></p>
+<p><code>sops/assistant-browser.md</code> holds the commands the assistant drives its browser with, for a page it reads or walks with Daniel. The browser starts headless and signed in nowhere. <cite>sops/assistant-browser.md:3-4</cite> <cite>sops/assistant-browser.md:8</cite></p>
+<p><code>sops/assistant-production.md</code> holds the assistant's steps for a question of Daniel's about production, which a read session of its own answers. <cite>sops/assistant-production.md:3-4</cite></p>
+<p>The assistant takes the toolkits the question needs, and once Daniel is told of the approvals to come, it starts the read session with the link to their message. <cite>sops/assistant-production.md:8</cite> <cite>sops/assistant-production.md:10</cite></p>
+</details>
+</section>
+<section id="coordinator">
+<details open>
+<summary><h2>The coordinator's own skills</h2></summary>
+<p class="lead">The coordinator's manual and skills load into its session and into no worker's.</p>
+<p>The coordinator's manual is appended to its system prompt, and its own skills load from <code>plugins/coordinator-skills</code>; no worker loads either. <cite>bin/claude-coordinator:15-18</cite> <cite>bin/claude-coordinator:196-198</cite></p>
+<p>One of them, <code>recover-worker</code>, is the recovery ladder for a stuck worker: one that is silent, idle without reporting, waiting for input it should not need, or reporting the same failure twice. <cite>plugins/coordinator-skills/skills/recover-worker/SKILL.md:3</cite></p>
+<p>Another, <code>stow</code>, moves every decision and lesson still held only in the conversation to its home on disk, before a compaction, a restart or a handoff. <cite>plugins/coordinator-skills/skills/stow/SKILL.md:3</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>

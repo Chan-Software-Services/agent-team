@@ -2,8 +2,8 @@
 layer: implementation
 kind: adr
 describes: [crates/team-cli/src/guide.rs, crates/team-model/src/guide.rs, templates/guide/]
-verified: 2026-12-28
-sources: [T301]
+verified: 2026-12-31
+sources: [T301, T1232]
 status: accepted
 ---
 
@@ -15,12 +15,18 @@ The next edition starts as a copy of the last, and `team guide new` compares eac
 Unchanged lines do not prove a statement still true, so a fresh reader checks every statement of an edition against the code at its commit.
 A merged edition's digest stands in the list of editions, and `team check` fails on an edition that differs from it.
 
+The one exception is a private detail found in a merged edition.
+That detail alone is taken out, through a reviewed pull request, and the page says that words were removed and when, without saying what they were.
+This takes the detail off the public page and keeps the rest of the edition.
+The text stays in the repository's public history, and whether to rewrite that is a separate decision, Daniel's.
+
 ## Consequences
 
 - An edition ages from the day it is made, and says which commit it is true of.
 - Editions are left out of searches by `docs/guide/.ignore`, so an old statement does not reach an agent as a fact.
 - A statement must name lines, so the reasons for a design are cited from an ADR or a doc.
   Whether the lines say it is a reader's to judge, never the command's.
+- Taking a detail out changes the edition's digest, so the same pull request renews the digest in the list, which `team guide check --write` refuses to do for a merged edition.
 
 ## Considered and rejected
 
@@ -28,3 +34,5 @@ A merged edition's digest stands in the list of editions, and `team check` fails
 - Pages generated from the code and its headers: they repeat what the headers say and explain nothing.
 - Naming a function or a heading in place of lines: it moves less, but it cannot say whether the text under it changed.
 - An editions branch of its own: it keeps `dev` smaller, but its pull requests would need a base, checks and a review path of their own.
+- Never changing a merged edition, whatever is found in it: a private detail would go on showing on the public page.
+- Taking the whole edition off the site when a private detail is found in it: every link to the edition would break.

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>Toolkits and servers - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html">Room and allowance</a></li>
+<li><a href="10-rust-core.html">The Rust core</a></li>
+<li><a href="11-toolkits.html" aria-current="page">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="toolkit">
+<details open>
+<summary><h2>What a toolkit is</h2></summary>
+<p class="lead">A toolkit is a directory of help a session is given for its work, and it carries no authority.</p>
+<p>A <strong>toolkit</strong> is a collection of docs, skills, scripts and servers that a session is given or asks for to do its work, and it carries no authority. <cite>CONTEXT.md:62-63</cite></p>
+<p>Each toolkit is a directory under <code>toolkits/</code>, which a worker's launch takes as a plugin directory: it can hold MCP config, with a file that says which roles start a server, skills, hooks, role duties, docs, scripts and skill evals. <cite>LAYOUT.md:452</cite></p>
+<p>The launch passes each of its toolkits to the session as a plugin directory, and gathers the MCP file and the role file of each that has one. <cite>bin/team-worker:1236-1241</cite></p>
+<p>Where a toolkit has MCP servers, the launch merges them into one config and leaves out a server whose role list does not name the session's role. <cite>bin/team-worker:1242-1248</cite></p>
+<p>The launch's built-in servers are added last and replace a toolkit's server of the same name. <cite>bin/team-worker:1252-1253</cite></p>
+<p>A toolkit can also give a role a duty: the session's system prompt is the role's prompt and then, for each toolkit of the launch that has a file for the role, that file. <cite>bin/team-worker:351-354</cite></p>
+</details>
+</section>
+<section id="given">
+<details open>
+<summary><h2>How a session gets a toolkit</h2></summary>
+<p class="lead">A worker gets the toolkits its project lists, a few come unasked with a role, and a worker that lacks one says so and waits.</p>
+<p>But for the two exceptions that follow, a worker gets only the toolkits that its worktree's project lists in the registry; any other is refused before anything is started or logged, and the refusal names the fix, which is Daniel's yes and then the toolkit's name in that project's line. <cite>bin/team-worker:289-293</cite></p>
+<p>The trial task T0, which the load check uses, measures a toolkit before any project lists it, so it takes a toolkit that no project lists, but not a production one. <cite>bin/team-worker:295-296</cite> The coordinator toolkit and the frontend toolkit are never a worker's: naming either is a malformed command line. <cite>bin/team-worker:275-277</cite></p>
+<p>A <strong>skills-only</strong> toolkit needs no line in its project's list, since the list keeps MCP servers and production access per project and such a toolkit starts neither, only adding skills and agents. <cite>bin/team-worker:299-302</cite></p>
+<p>Whether a toolkit is skills-only is read from its own files at each launch, so one that gains a server, a hook or a script comes back under the project's list on its own. <cite>bin/team-worker:303-306</cite> <cite>bin/team-worker:322-323</cite></p>
+<p>Some toolkits are never a worker's: the coordinator's toolkit is the coordinator's alone, the frontend toolkit belongs to Daniel's own sessions, and the production toolkits are for the ops role only. <cite>bin/team-worker:275-281</cite></p>
+<p>A builder's launch on a delivery, a round or a fix brief gets the spec-review toolkit added to any it was given, and a planner's and a topic session's launch gets the look toolkit the same way, while the trial task T0 gets that one only by name. <cite>bin/team-worker:324-328</cite></p>
+<p>A worker that needs a toolkit it was not given sends a <code>need-toolkit</code> report with the toolkit's name, which parks it as blocked with the worker as the cause. <cite>crates/team-core/src/reports/simple.rs:62-72</cite></p>
+<p>The coordinator answers such a report with a relaunch that names the toolkit when the project lists it; for any other, its role's text says, the launch refuses until Daniel says yes and the project's line has it. <cite>roles/coordinator.md:62</cite></p>
+</details>
+</section>
+<section id="work">
+<details open>
+<summary><h2>Toolkits for a task's work</h2></summary>
+<p class="lead">Most toolkits serve one kind of task: a change to a UI, a cleanup of comments, code in one framework or language, a pass over an app's screens.</p>
+<p>The <strong>browser</strong> toolkit is for a worker whose task drives a browser: a banner at the session's start tells it the browser tool is there, and its <code>ui-check</code> skill decides whether a UI change needs a look, then captures the states the change touches and judges them. <cite>toolkits/browser/README.md:3-4</cite></p>
+<p>Each worker's browser commands run in a browser session named for the worker's own session, with a bridge and a Chrome of its own, so two UI workers never share a browser. <cite>toolkits/browser/README.md:8-9</cite></p>
+<p>The toolkit gives a builder a duty with it: on a UI change the builder runs <code>ui-check</code>, and the builder who delivers runs it once on the whole change and writes what it found in the PR body. <cite>toolkits/browser/roles/builder.md:3</cite></p>
+<p>The <strong>comments</strong> toolkit holds one skill, for a cleanup task that takes a project's comments out and keeps what they knew: a comment that repeats the code or is stale is deleted, one that excuses a hack becomes a queue item file in the task's directory, which <code>team-close</code> proposes to the queue, and one that records a decision moves into an ADR or a name. <cite>toolkits/comments/README.md:3-4</cite></p>
+<p>The <strong>effect</strong> toolkit is for a project written with Effect: its skill has the session read the installed version's own guide and sources before it writes such code, never an unrelated copy or outside docs. <cite>toolkits/effect/skills/effect-v4/SKILL.md:15-16</cite></p>
+<p>After an edit of a TypeScript file, a hook of that toolkit gives the session the framework's own findings for that one file. <cite>toolkits/effect/scripts/effect-diagnostics.mjs:2-4</cite></p>
+<p>Its DevTools server is started for a builder and a reviewer only, and a wrapper shows that server only the dev servers under the session's own worktree, so a session never reaches an app that runs from another checkout. <cite>toolkits/effect/mcp-roles.json:1-3</cite> <cite>toolkits/effect/scripts/foldkit-devtools-mcp.mjs:19-24</cite></p>
+<p>The <strong>lsp</strong> toolkit holds a TypeScript and JavaScript language server and a Python one: with them a worker can ask for a symbol's definition, its references or a file's symbols instead of searching for them, and gets such a file's type errors and warnings after each edit of it. <cite>toolkits/lsp/README.md:3-4</cite></p>
+<p>The <strong>rust</strong> toolkit is for a worker that writes, reviews or plans Rust in this repository's workspace: a skill that gives the core's rules with their reasons, rust-analyzer as a language server, and two hooks. <cite>toolkits/rust/README.md:3-5</cite></p>
+<p>The <strong>screens</strong> toolkit is for a visual pass, a task that looks over every screen of a project's app: its skill pictures the screens with the project's scripted walk, gives the pictures in batches to judges that are told nothing about what to expect, checks each finding itself and writes a report that recommends nothing. <cite>toolkits/screens/README.md:3-4</cite></p>
+<p>The <strong>spec-review</strong> toolkit holds two skills, each run by a session on its own work before someone else reads it: one for a planner whose spec and tickets are about to go to the coordinator, in which two fresh readers read them as a stranger and as the builder, and one for a builder about to send its branch as a PR. <cite>toolkits/spec-review/README.md:3</cite> <cite>toolkits/spec-review/README.md:7</cite></p>
+</details>
+</section>
+<section id="own">
+<details open>
+<summary><h2>Toolkits that are not a worker's</h2></summary>
+<p class="lead">A few toolkits belong to the coordinator, to Daniel's own session or to the ops role, and a worker's launch refuses them.</p>
+<p>The <strong>coordinator</strong> toolkit holds the coordinator's MCP servers and is the one place a server is added for it; the coordinator's launcher loads it into the coordinator alone, and a worker's launch refuses it. <cite>toolkits/coordinator/README.md:3-4</cite></p>
+<p>It also names the claude.ai connectors the coordinator keeps, and the launch denies every connector not named there. <cite>toolkits/coordinator/README.md:10-11</cite></p>
+<p>The <strong>frontend</strong> toolkit is for front-end fixes on what Daniel selects in a page: its skill fetches the selection and fixes the files it names, and for a fix sent from Discord a capture of the page is written for the coordinator's intake instead. <cite>toolkits/frontend/README.md:3-5</cite></p>
+<p>It is for Daniel's own session and for the coordinator's intake: workers read the coordinator's capture, and their launch refuses them the toolkit. <cite>toolkits/frontend/README.md:6</cite></p>
+<p>The toolkit's own account names two kinds of browser, the prototyping host's own windows and the Agent Chrome, a Chrome window with a profile of its own, and Daniel's everyday browser is a different one that nothing in it attaches to. <cite>toolkits/frontend/README.md:32-33</cite></p>
+<p>The <strong>prototyping host</strong> is one long-lived local process per user that owns the browsers and Daniel's one window, in which a project's dev site opens in Chromium, Firefox or WebKit at a named size or any free one. <cite>toolkits/frontend/scripts/proto:2-4</cite></p>
+<p>A session reaches the host through a bridge, an MCP server that is a thin client of the host and starts it when none runs. <cite>toolkits/frontend/proto/bridge.mjs:1-4</cite></p>
+<p>The host's command, its bridge and the host itself hold to the same guards: a team session, which is a worker or the coordinator, is refused, and a URL a client gives must be a localhost one. <cite>toolkits/frontend/proto/guards.mjs:1-10</cite></p>
+<p>What the host knows about a page's elements comes from a kit, a plain script with no build step that is put in the page before the page's own scripts and knows no framework; an adapter adds what one framework's dev build holds on its own elements. <cite>toolkits/frontend/proto/page/kit.js:1-3</cite> <cite>toolkits/frontend/proto/page/adapter-vue.js:1-2</cite></p>
+<p>The <strong>walk view</strong> is a headless Chromium on the host, shown live as pictures on a web page of its own that sends back what the person looking at it does. <cite>toolkits/frontend/scripts/walk-view:2-3</cite></p>
+<p>Its browser listens where a page capture looks and uses the Agent Chrome's profile, and a session with a team role other than the coordinator's is refused whatever it asks but the help, the status and the check. <cite>toolkits/frontend/scripts/walk-view:34-36</cite> <cite>toolkits/frontend/scripts/walk-view:39-40</cite></p>
+<p>The view's browser is driven over the DevTools protocol, its pictures coming out and its input going in, and its server serves the view's files and one WebSocket on the local address, refusing a request that comes from the internet and a socket from another origin. <cite>toolkits/frontend/walk-view/browser.mjs:1-2</cite> <cite>toolkits/frontend/walk-view/server.mjs:1-2</cite> <cite>toolkits/frontend/walk-view/server.mjs:11-13</cite></p>
+<p>The <strong>learning-media</strong> toolkit makes quizzes, interactive explainers and videos in rounds with Daniel: a brief, an outline Daniel approves, a draft, the agent's check of its own render, Daniel's markup, a revision and an export. <cite>toolkits/learning-media/README.md:3-4</cite></p>
+<p>It is for Daniel's own session alone. Since it ships scripts, it is not skills-only, and no project lists it, so the registry rule refuses it to a worker's launch, but for the trial task T0, which takes an unlisted toolkit. <cite>toolkits/learning-media/README.md:18-19</cite> <cite>bin/team-worker:295-296</cite></p>
+<p>The <strong>prod-mongo</strong> toolkit keeps verified backups of one project's production database, with drills that prove they restore, diffs of two of them, rehearsals of a release's migrations on a dump, integrity checks and undos prepared for Daniel to run, and no answer of its tools holds a document. <cite>toolkits/prod-mongo/README.md:3-4</cite></p>
+<p>None of its tools writes to the database or restores to production: an undo is prepared for Daniel to run and is never run by the tool. <cite>toolkits/prod-mongo/README.md:21</cite></p>
+<p>The <strong>prod-read</strong> toolkit gives read-only access to one project's production database, for the ops role and the assistant's read session; the launch gives it to the ops role alone and refuses it for any other. <cite>toolkits/prod-read/README.md:3-4</cite> The read user's connection string lives only in the password manager; the launcher reads it there by a reference and starts the pinned database server in the same process, so that the connection string is never in a starting environment; the toolkit holds the reference, never the value. <cite>toolkits/prod-read/README.md:31</cite> <cite>toolkits/prod-read/README.md:37</cite></p>
+<p>The <strong>prod-write</strong> toolkit gives document writes and index changes in that database to the ops role only, and only beside the read toolkit; every tool of it is under an ask rule, so each call raises a permission prompt that reaches Daniel's phone. <cite>toolkits/prod-write/README.md:3-4</cite> <cite>toolkits/prod-write/README.md:41</cite></p>
+<p>The <strong>vercel-read</strong> toolkit gives read-only access to that project's hosting, for the ops role and the assistant's read session. <cite>toolkits/vercel-read/README.md:3-5</cite></p>
+</details>
+</section>
+<section id="see">
+<details open>
+<summary><h2>Seeing the page a task changes</h2></summary>
+<p class="lead">A change to a UI is looked at in a browser before it is delivered or approved, and what Daniel points at on a page is kept for the task's sessions to read.</p>
+<p>The browser toolkit's skill <strong>ui-check</strong> decides from the diff whether a UI change needs a look, then captures the states, sizes, keyboard stops and engines it touches and judges them against the project's design document; it is for use before a change to a UI is delivered or approved. <cite>toolkits/browser/skills/ui-check/SKILL.md:3</cite></p>
+<p>The diff picks one of three tiers: none when no changed file renders, a spot check when each rendering change stays inside one component's box, and a walk for anything else and whenever the session is unsure. <cite>toolkits/browser/skills/ui-check/SKILL.md:12-18</cite></p>
+<p>The project's design document wins over the checker's taste. <cite>toolkits/browser/skills/ui-check/SKILL.md:138</cite></p>
+<p>The run writes its findings beside its pictures: the tier and why, and a row for each thing looked at with its verdict. <cite>toolkits/browser/skills/ui-check/SKILL.md:194-197</cite></p>
+<p>A builder on a fix, a delivery or a round brief whose session has the browser toolkit is told by that brief that the PR body shows the change: it captures each screen the change touches with its own headless browser, on the worktree's own stack with fixture data alone. <cite>bin/team-brief:604-605</cite> <cite>bin/team-brief:613-614</cite></p>
+<p>The toolkit checks a UI and teaches nothing about building one: the rules for building that hold beyond one project are a procedure of their own, read before a UI task plans or builds a reusable component, a long list, a dialog, a prototype's data or a bundle budget, each rule with why it holds. <cite>toolkits/browser/README.md:37</cite> <cite>sops/frontend-patterns.md:3-4</cite></p>
+<p>Which Chrome a machine runs is looked up in one place, for the doctor's line on it, for the browser a launch names to a session and for the walk view. <cite>bin/lib/chrome.sh:1-4</cite></p>
+<p>A worker's launch passes that browser on because the browser tool looks for one Chrome in one place by itself. <cite>bin/team-worker:1188-1193</cite></p>
+<p>For a UI fix, <code>team-ui</code> keeps what Daniel pointed at in the task's directory, where the briefs of the planner, the builders and the reviewers name it; a capture stays on the machine, but for an image a walk's planner posts, and goes when the task closes. <cite>bin/team-ui:2-5</cite></p>
+<p>A capture holds the element Daniel selected in the Agent Chrome, with its HTML, its matched CSS, its source location and a screenshot, and the page it is on; with nothing selected it is a capture of the localhost page Daniel is on. <cite>toolkits/frontend/scripts/ui-capture:2-4</cite></p>
+<p>A task's <strong>walk</strong> is turned on and off: while it is on, each message of Daniel's in the task's thread is a walk note that the coordinator takes a capture with, and outside one the coordinator captures only when Daniel asks. <cite>bin/team-ui:34-36</cite></p>
+<p>A worker session is refused the command, since an image can leave the machine in a worker's post and the Agent Chrome may show real data; the one exception is a capture by the task's planner while its walk is on in its interview thread. <cite>bin/team-ui:67-73</cite></p>
+<p>A capture goes into a new numbered directory of the task, so that no capture overwrites another. <cite>bin/team-ui:10-12</cite></p>
+<figure>
+<svg viewBox="0 0 340 300" width="340" height="300" role="img" aria-label="From what Daniel selects on a page to the sessions that read it">
+<rect x="60" y="8" width="220" height="30" rx="15"/>
+<text x="170" y="28" text-anchor="middle" font-size="12">Daniel selects an element</text>
+<path d="M170 38V78M166 72L170 78L174 72"/>
+<text x="178" y="62" font-size="11">in the Agent Chrome</text>
+<rect x="60" y="78" width="220" height="30" rx="4"/>
+<text x="170" y="98" text-anchor="middle" font-size="12">team-ui runs the capture</text>
+<path d="M170 108V148M166 142L170 148L174 142"/>
+<text x="178" y="132" font-size="11">the element and its page</text>
+<rect x="60" y="148" width="220" height="30" rx="4"/>
+<text x="170" y="168" text-anchor="middle" font-size="12">a directory of the task</text>
+<path d="M170 178V218M166 212L170 218L174 212"/>
+<text x="178" y="202" font-size="11">named in the briefs</text>
+<rect x="30" y="218" width="280" height="30" rx="15"/>
+<text x="170" y="238" text-anchor="middle" font-size="12">the planner, builders and reviewers</text>
+<text x="170" y="274" text-anchor="middle" font-size="11">no checkpoint or handoff carries it</text>
+<text x="170" y="290" text-anchor="middle" font-size="11">and goes when the task closes</text>
+</svg>
+<figcaption>What Daniel points at reaches the task's sessions as a capture. The capture is of the element selected in the Agent Chrome and the page it is on. <cite>toolkits/frontend/scripts/ui-capture:2-4</cite> The command runs it into a new directory of the task. <cite>bin/team-ui:10-12</cite> The briefs of the planner, the builders and the reviewers name it, and it is removed with the task. <cite>bin/team-ui:2-5</cite></figcaption>
+</figure>
+</details>
+</section>
+<section id="servers">
+<details open>
+<summary><h2>Servers a session is given</h2></summary>
+<p class="lead">The pinned servers that toolkits run are installed in the code checkout, beside servers that are the team's own code, and the launch adds a server of the team's own to a task session's, but not to a topic session's.</p>
+<p>The directory <code>servers/</code> holds the toolkits' and the sessions' MCP servers, and with them the MCP client the capture of a selected element speaks with, the client the browser toolkit's test runs, the link fetcher's page reader, the prototype command and the packages the effect and frontend toolkits use. <cite>LAYOUT.md:236</cite></p>
+<p>Its install script installs the pinned servers the toolkits run, and the lsp toolkit's language servers, exactly as their lock files pin them. <cite>servers/install:2-3</cite> It installs into two directories that git ignores, each in a staging copy first, with the packages' own scripts not run, and swaps both in only once both installs succeeded, so that a failed run leaves the last install of each alone; nothing goes on <code>PATH</code>. <cite>servers/install:6-8</cite></p>
+<p><code>servers/package.json</code> names packages with their versions, the package of an MCP server among them. <cite>servers/package.json:6-9</cite> <code>servers/package-lock.json</code> beside it pins a package by its version, where it comes from and a checksum, and the install script installs the pinned MCP servers exactly as that lock file pins them. <cite>servers/package-lock.json:1060-1063</cite> <cite>servers/install:2</cite> <cite>LAYOUT.md:257</cite></p>
+<p>A stamp, the hash of the package and lock files, says what the install was made from: when it matches and the language servers' directory is there the script does nothing, and <code>--force</code> installs again. <cite>servers/install:9-12</cite></p>
+<p>The language servers are a package of their own, since the server for TypeScript runs over an older TypeScript than the one the other packages pin. <cite>LAYOUT.md:256</cite> <cite>servers/lsp/package.json:4</cite></p>
+<p>The directory <code>servers/prod-mongo/</code> is the body of the prod-mongo toolkit's server, which the toolkit's start script serves over standard input and output; among what it holds are the backup tool, the rules of the backups folder, the throwaway database a drill or a rehearsal runs on, the undo for Daniel, the diff of two dumps and the integrity check's read-only rule. <cite>LAYOUT.md:280</cite> <cite>servers/prod-mongo/prod-mongo-mcp.mjs:1</cite></p>
+<p>The launch has one built-in server, named <code>team</code>, which is given the launcher, the task and the session, and for a builder its project and worktree too; a topic session gets none. <cite>LAYOUT.md:187</cite> <cite>crates/team-model/src/builtin_servers.rs:19-27</cite> <cite>crates/team-model/src/builtin_servers.rs:40-58</cite></p>
+<p>The command <code>team render-config mcp</code> prints the built-in servers' config for the launch and for the load check; it takes only a role that is launched in a task, and refuses a launcher or a worktree whose path is not absolute. <cite>LAYOUT.md:160</cite> <cite>crates/team-cli/src/render.rs:16-33</cite></p>
+<p>The launch runs that command and merges what it prints into the session's MCP config, after the toolkits' servers, and stops when the command fails. <cite>bin/team-worker:1257-1261</cite></p>
+<p>A toolkit that ships a server under the built-in's name fails the toolkit check, since the launch's own would replace it. <cite>crates/team-model/src/check/toolkits.rs:59-67</cite></p>
+</details>
+</section>
+<section id="look">
+<details open>
+<summary><h2>Drawing a choice for Daniel</h2></summary>
+<p class="lead">A session that is about to ask Daniel how something on a screen should look draws the options as pictures with the project's own styles, and what agents write for a prototype reaches a browser as data alone.</p>
+<p>The look toolkit is one skill, for a session that is about to ask Daniel how something on a screen should look: it draws the options as pictures with the project's own styles and made-up data, through the <code>look</code> command, and keeps the option Daniel picks with the plan. <cite>toolkits/look/README.md:3-4</cite> A choice that one sentence settles stays in words. <cite>toolkits/look/README.md:5</cite></p>
+<p>The toolkit ships no server, hook or script: the session runs <code>look</code> with Bash. <cite>toolkits/look/README.md:17</cite></p>
+<p>The command builds a prototype page from a project's own styles, takes pictures of it, opens it for Daniel to click around in, keeps the ones they pick and sets the built screen beside them. <cite>servers/look.mjs:1-2</cite> Its modules in <code>servers/look/</code> hold the subcommands and what they share. <cite>LAYOUT.md:240</cite></p>
+<p><code>look page</code> builds one file of page data from the prototype's markup and rules and the app's styles, which are read at a named commit; a recipe names the app's entry style sheets, the public directory, the component files whose style blocks are taken and the images. <cite>servers/look/build.mjs:1</cite> <cite>servers/look.mjs:6-10</cite></p>
+<p>The markup module reads the prototype's markup into data, the body's attributes and each element as a name, its attributes and its children, and names what it refuses. <cite>servers/look/markup.mjs:1</cite> <cite>LAYOUT.md:245</cite></p>
+<p>One list says which elements and attributes a drawn page may hold, and one rule reads it: <code>look page</code> refuses by it and the page's own script draws by it, whatever the page data holds. <cite>servers/look/allowed.mjs:1-3</cite> It is not a list of what is forbidden: what is not named cannot be written, a script, a frame and a handler among them. <cite>servers/look/allowed.mjs:5-6</cite></p>
+<p>The styles module turns the app's sheets into one plain sheet that loads nothing: Tailwind's own compiler follows the imports and makes the classes the page uses, and each file a rule still names is put inside the sheet. <cite>servers/look/styles.mjs:1-2</cite></p>
+<p>The shared module holds what the others have in common: a problem to print, whole-file writes, hashes and the pinned packages. <cite>servers/look/common.mjs:1-2</cite></p>
+<p>The pages' server answers on the loopback alone, with the team's fixed document and script and a directory's page data inside as text, so that what an agent wrote reaches the browser as data whatever is in the directory; its headers are a second wall, which allow that script by its hash and no load. <cite>servers/look/server.mjs:1-4</cite></p>
+<p>The script of a drawn page makes the page's elements from the page data by that list and rule, and the page's CSS and texts go in as text, so that nothing in them is read as markup. <cite>servers/look/page.js:1-3</cite></p>
+<p>A planner's and a topic session's launch, but not the trial task T0's, gets the look toolkit unasked, after the toolkits it was given, as the drawing toolkit for the sessions that ask Daniel how something looks. <cite>bin/team-worker:328</cite> <cite>bin/team-worker:542-546</cite></p>
+<p><code>look shoot</code> takes the pictures a directory's list names, each under a strip with its name; the list is checked whole before any of them is taken. <cite>servers/look/shoot.mjs:1</cite> <cite>servers/look/shots.mjs:1</cite> An entry of the list names a round, an option, a view and a size, and one that names a picture already taken, in place of a size, is a picture of the real app. <cite>servers/look.mjs:12-17</cite></p>
+<p>The pictures module is the browser of the pictures: it draws a page's picture and says what is wrong with it, and it puts the team's words around a picture on a page of the team's own. <cite>servers/look/pictures.mjs:1-2</cite></p>
+<p><code>look pick</code> keeps the options Daniel picked where a later round changes nothing: each part of the pick is one directory's page, list and pictures, and one file holds the hashes of what the pictures are made from. <cite>servers/look/pick.mjs:1-3</cite> It keeps them in the task's pick directory, in place of what was picked from the same directory before, and prints the line the spec carries for the pick. <cite>servers/look.mjs:18-20</cite></p>
+<p><code>look compare</code> sets the built screens beside the pictures picked, and draws the pick's side again from the page or the text those hashes name, so that a changed picture in the pick never passes for it. <cite>servers/look/compare.mjs:1-2</cite></p>
+<p>When the worktree a brief is made for holds a pick, a builder's brief says that the pick is the target of the build: the builder compares each screen it builds with its pictures, at the same size and with the same data, fixes each difference Daniel would notice, and gives each one it leaves, with its reason, in its build notes. <cite>bin/team-brief:576</cite> <cite>bin/team-brief:584-585</cite></p>
+<p>A reviewer's brief names the picked options that are due at the head it reviews, and says to take its own picture of each at that head and look at it beside the pick before it reads the builders' notes. <cite>bin/team-brief:589-592</cite></p>
+<p><code>look open</code> opens the pages of a round's directories behind one link for Daniel's devices on the private network, with a button for each option; it closes an earlier prototype, gives no link while the walk view runs or its check does not pass, and the prototype closes by itself after hours in which no option was loaded. <cite>servers/look.mjs:31-36</cite></p>
+<p>An opened prototype runs as a unit of the user's service manager, so that it outlives the session that opened it; the unit, the network check, the port and the way to its state file are the walk view's own. <cite>servers/look/open.mjs:1-3</cite> A session whose role is named and is not the coordinator's is refused: only the coordinator and Daniel open or close a prototype. <cite>servers/look/open.mjs:48-52</cite></p>
+<p>The server of an opened prototype gives the team's page, with a button for each option, and each option's page inside its frame; the team's page goes to anyone, since it holds nothing of the prototype, while an address of an option's page and the status need the key the start made, and what the private network marks as from the internet is refused. <cite>servers/look/open-server.mjs:1-6</cite> <cite>servers/look/open-server.mjs:11-12</cite></p>
+<p>The directory <code>servers/look/view/</code> is the page a link opens, with the buttons and the frame the prototype is drawn in. <cite>LAYOUT.md:255</cite> Its script moves the link's key out of the address into the tab's storage, and each press of an option asks for an address of that option's page that answers once, in a new frame. <cite>servers/look/view/app.js:1-3</cite></p>
+<figure>
+<svg viewBox="0 0 340 330" width="340" height="330" role="img" aria-label="The look command's subcommands: page builds the page data, shoot takes the pictures, pick keeps the options Daniel picked, compare sets the built screens beside them.">
+<rect x="90" y="8" width="160" height="30" rx="15"/>
+<text x="170" y="28" text-anchor="middle" font-size="12">markup and styles</text>
+<path d="M170 38V68M166 62L170 68L174 62"/>
+<rect x="90" y="68" width="160" height="34" rx="4"/>
+<text x="170" y="90" text-anchor="middle" font-size="12">look page</text>
+<text x="258" y="90" font-size="11">page data</text>
+<path d="M170 102V132M166 126L170 132L174 126"/>
+<rect x="90" y="132" width="160" height="34" rx="4"/>
+<text x="170" y="154" text-anchor="middle" font-size="12">look shoot</text>
+<text x="258" y="154" font-size="11">pictures</text>
+<path d="M170 166V196M166 190L170 196L174 190"/>
+<rect x="90" y="196" width="160" height="34" rx="4"/>
+<text x="170" y="218" text-anchor="middle" font-size="12">look pick</text>
+<text x="258" y="218" font-size="11">the pick</text>
+<path d="M170 230V260M166 254L170 260L174 254"/>
+<rect x="90" y="260" width="160" height="34" rx="4"/>
+<text x="170" y="282" text-anchor="middle" font-size="12">look compare</text>
+<text x="170" y="316" text-anchor="middle" font-size="11">the built screens beside the pick</text>
+</svg>
+<figcaption>What four of the subcommands of <code>look</code> make, each from the one before it: the page data from the markup and the styles, the pictures from the page data's directory, the pick from the directories' pages, lists and pictures, and the comparison from the pick. <cite>servers/look.mjs:6-8</cite> <cite>servers/look.mjs:12-14</cite> <cite>servers/look/pick.mjs:1-3</cite> <cite>servers/look.mjs:25-28</cite></figcaption>
+</figure>
+</details>
+</section>
+<section id="fetch">
+<details open>
+<summary><h2>Reading a link Daniel sends</h2></summary>
+<p class="lead">A link Daniel sends is turned into text by one command, whose programs run in a sandbox and which never logs in to a site.</p>
+<p>A <strong>fetcher</strong> is an adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's, a photo post's or a video's into images too. <cite>CONTEXT.md:249-250</cite> The port's purpose is the content behind a link Daniel shares, its text and its pictures, by its kind. <cite>docs/rust-core.md:933</cite></p>
+<p>The crate <code>team-fetch</code> is that port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the cleaned text and the record, with the fake and the contract suite. <cite>LAYOUT.md:182</cite> The crate <code>fetch-sites</code> is its adapter: among what it holds are the hosts, the proxy on the way out, the sandbox's stages, and the reels, videos, pages, papers and repositories. <cite>LAYOUT.md:139</cite></p>
+<p><code>team fetch</code> is the link fetcher's command over that port and that adapter. <cite>LAYOUT.md:150</cite> It picks the fetcher by the link's kind: a reel, a video, a paper, a repository, or any other web page. <cite>crates/team-cli/src/fetch.rs:178-184</cite></p>
+<p>A session whose role is named and is neither the assistant's nor the coordinator's is refused, and told to send the link to the coordinator. <cite>crates/team-cli/src/fetch.rs:41</cite> <cite>crates/team-cli/src/fetch.rs:119-126</cite></p>
+<p>The reason for the sandbox is in its decision record: the link fetcher runs large parsers over content strangers wrote, so a page that takes one over must find nothing, no file of Daniel's, no credential and no socket of the team's. <cite>docs/adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md:12</cite> By that record each program of a fetch runs in a sandbox with no network and a file tree of its own, the one that fetches reaches out only through a proxy the command runs outside, and where the sandbox does not start, nothing is fetched. <cite>docs/adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md:16-17</cite></p>
+<p>A <strong>stage</strong> is one program run in a fetch's sandbox. <cite>CONTEXT.md:258-259</cite></p>
+<p>The page reader of <code>team fetch</code> is a script that reads one web page on its standard input and prints what the page says as one JSON object; the command runs it in a stage with no network. <cite>servers/fetch-extract.mjs:1-2</cite> The text it gives is the article a pinned library finds in the page, or the whole page when it finds none. <cite>servers/fetch-extract.mjs:8-10</cite> <cite>LAYOUT.md:262</cite></p>
+<p>The assistant's procedure for a link Daniel sends is that <code>team fetch</code> turns it into text and the reply is one short item. <cite>sops/links.md:3</cite> By it, only a link in a message of Daniel's own starts a fetch, never one that a fetched text or other outside text names. <cite>sops/links.md:10</cite> The command never logs in, and a link it refuses for a login is never read with a login of Daniel's instead. <cite>sops/links.md:17</cite></p>
+<p>The port's code judges whether a text is a link: its <code>parse</code> refuses as no link, among others, a text with white space in it, a scheme other than http and https, an address that carries a user name or a password, and a port other than the two usual ones, and then has the host checked. <cite>crates/team-fetch/src/link.rs:161-177</cite></p>
+<p>The adapter's egress proxy reads the first line of a request it is sent and refuses one whose method is not <code>CONNECT</code>. <cite>crates/fetch-sites/src/proxy.rs:365-374</cite> <cite>LAYOUT.md:139</cite></p>
+</details>
+</section>
+<section id="graph">
+<details open>
+<summary><h2>A project's knowledge, and what is left of CodeGraph</h2></summary>
+<p class="lead">A project's lasting knowledge is kept as linked Markdown files in its own repository, and of CodeGraph, which is dropped, a stand-in server, a reminder hook, a shim and a count remain in the code.</p>
+<p>One procedure says where what a project knows is written: its durable knowledge (what its words mean, what it promises, the rules it keeps, why its code is shaped as it is, how to run it) lives in the repository, as linked Markdown files that an agent, a person on GitHub and Obsidian read the same way; plans live with the team, in the team home; and working notes live in a scratch directory that is ignored and dies with the task. <cite>sops/knowledge-graph.md:9-11</cite></p>
+<p>Three tests sort anything written down: it is <strong>durable</strong> when it is still true, and still needed, after the work that produced it has merged, a <strong>plan</strong> when it is about work not yet done or the order and scope of work, and a <strong>working note</strong> when it is useful only while the task is in flight; a decision is durable even when it was written inside a plan, and is moved before the plan leaves. <cite>sops/knowledge-graph.md:13-19</cite></p>
+<p>The procedure was refined from building one project's graph, which is its worked example throughout, while the method is for any project, and the coordinator refines it again whenever a project's migration teaches something new. <cite>sops/knowledge-graph.md:3-5</cite></p>
+<p>The core doc records that CodeGraph is dropped: no session starts it, is told of it or waits on it. <cite>docs/rust-core.md:1962</cite></p>
+<p>The hook script <code>bin/hooks/codegraph-sync</code> is a shim that only exits with success, kept for the sessions launched earlier, whose SessionStart hook runs that path, and a later phase of the same work removes it. <cite>bin/hooks/codegraph-sync:2-4</cite></p>
+<p><code>team codegraph-mcp</code> is the stand-in for CodeGraph's MCP server: it has one tool, which syncs the index and runs CodeGraph's explore under a time limit for each call, in the order the calls arrive. <cite>LAYOUT.md:146</cite> When the explore does not answer within its limit it is stopped, and the answer tells the session to go on with grep and reads. <cite>crates/team-cli/src/codegraph_mcp.rs:358-361</cite> <cite>crates/team-cli/src/codegraph_mcp.rs:23</cite></p>
+<p><code>team hook codegraph-reminder</code> is the search reminder hook of the sessions launched earlier, and it refuses nothing: when a reminder is due it writes its line, and it ends with success either way. <cite>LAYOUT.md:152</cite> <cite>crates/team-cli/src/hook.rs:48-57</cite></p>
+<p>Its rule reads a Bash command one simple command at a time and follows a <code>cd</code>; among its conditions, a search is due a reminder when one of the paths it searches is inside the worktree's root, and is not when it has filters and each of them names only what is not indexed. <cite>crates/team-model/src/codegraph.rs:196-221</cite> <cite>crates/team-model/src/codegraph.rs:1107-1109</cite> <cite>LAYOUT.md:189</cite></p>
+<p><code>team uptake codegraph</code> counts how sessions took CodeGraph up: it asks <code>teamd</code> for the API's <code>uptake</code>, which counts the sessions' CodeGraph calls by role from the tool calls in their transcripts, and prints the answer as a table by role or as JSON. <cite>docs/rust-core.md:861</cite> <cite>LAYOUT.md:163</cite> <cite>LAYOUT.md:181</cite> <cite>crates/team-cli/src/uptake.rs:43-54</cite></p>
+<p>The count starts from the ledger's launch events and keeps those of a role that reads code. <cite>crates/team-core/src/uptake.rs:150-160</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>

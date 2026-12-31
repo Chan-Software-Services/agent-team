@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="guide-base" content="e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e">
+<title>Room and allowance - The agent team</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+<h1>The agent team</h1>
+<p class="edition"><time datetime="2026-12-30">2026-12-30</time> <code>e49f92a8e663bdf8e4913ac9f7d976c0cafa3b7e</code></p>
+<nav aria-label="Pages">
+<ul>
+<li><a href="index.html">Contents</a></li>
+<li><a href="02-roles.html">Roles and sessions</a></li>
+<li><a href="03-planning.html">Planning and building</a></li>
+<li><a href="04-review.html">Review and merging</a></li>
+<li><a href="05-record.html">The record</a></li>
+<li><a href="06-daniel.html">What waits on Daniel</a></li>
+<li><a href="07-guards.html">Guards and secrets</a></li>
+<li><a href="08-machines.html">Several machines</a></li>
+<li><a href="09-room.html" aria-current="page">Room and allowance</a></li>
+<li><a href="10-rust-core.html">The Rust core</a></li>
+<li><a href="11-toolkits.html">Toolkits and servers</a></li>
+<li><a href="12-true.html">Keeping itself true</a></li>
+<li><a href="../index.html">All editions</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<section id="capacity">
+<details open>
+<summary><h2>Capacity</h2></summary>
+<p class="lead">The team measures what its work uses on the machine, and admits a launch, a stack or a heavy run only when it fits the level's budget.</p>
+<p>The header of <code>team-capacity</code> gives it three jobs: to hold the team's work in one systemd user slice, each task's in a slice of its own inside it, so that the kernel can measure and limit it; to read what the team's work uses and costs on this machine; and to admit each launch, stack and heavy run that fits the level's budget, new work only while the machine's cores are not full. <cite>bin/team-capacity:2-6</cite></p>
+<p>A sample takes one <strong>reading</strong> of the machine's load: the memory, the processes with their working directories, the team's processes and the team's stacks. <cite>bin/lib/reading.sh:1-3</cite> The reading is appended to a file of readings, and a sample taken soon after the newest reading appends nothing. <cite>bin/lib/reading.sh:42-48</cite></p>
+<p>A cgroup's memory is measured by its <strong>working set</strong>, its current memory less the page cache that can be reclaimed, so that a finished session's cached reads never count as its use; a caller counts a group's use as its working set and its swap together. <cite>bin/lib/working-set.awk:1-7</cite></p>
+<p>What a kind of work needs is an estimate learned from earlier runs: the header gives a seed for a kind with few samples and, from enough samples, a high percentile of the last ones plus a margin, with an exception that it goes on to give. <cite>bin/team-capacity:333-339</cite></p>
+<figure>
+<svg viewBox="0 0 340 336" width="340" height="336" role="img" aria-label="The order in which an admission judges an item of work: level none, then memory, then the CPU, then the week, and then it is admitted.">
+<rect x="30" y="8" width="140" height="30" rx="15"/>
+<text x="100" y="28" text-anchor="middle" font-size="12">an item of work</text>
+<text x="180" y="21" font-size="11">a session, a stack</text>
+<text x="180" y="35" font-size="11">or a gate</text>
+<path d="M100 38V68M96 62L100 68L104 62"/>
+<rect x="30" y="68" width="140" height="30" rx="4"/>
+<text x="100" y="88" text-anchor="middle" font-size="12">level none</text>
+<path d="M100 98V128M96 122L100 128L104 122"/>
+<rect x="30" y="128" width="140" height="30" rx="4"/>
+<text x="100" y="148" text-anchor="middle" font-size="12">memory</text>
+<text x="180" y="141" font-size="11">the level's budget</text>
+<text x="180" y="155" font-size="11">beside what is reserved</text>
+<path d="M100 158V188M96 182L100 188L104 182"/>
+<rect x="30" y="188" width="140" height="30" rx="4"/>
+<text x="100" y="208" text-anchor="middle" font-size="12">the CPU</text>
+<text x="180" y="201" font-size="11">for new work: the cores</text>
+<text x="180" y="215" font-size="11">are not full</text>
+<path d="M100 218V248M96 242L100 248L104 242"/>
+<rect x="30" y="248" width="140" height="30" rx="4"/>
+<text x="100" y="268" text-anchor="middle" font-size="12">the week</text>
+<text x="180" y="261" font-size="11">for a session: the week</text>
+<text x="180" y="275" font-size="11">is not held</text>
+<path d="M100 278V298M96 292L100 298L104 292"/>
+<rect x="30" y="298" width="140" height="30" rx="15"/>
+<text x="100" y="318" text-anchor="middle" font-size="12">admitted</text>
+</svg>
+<figcaption>What an admission judges, in its order. An item of work is a session, a stack or a gate, and it is admitted when it fits the level's memory budget beside what is reserved, when for new work the machine's cores are not full and when, for a session, the week is not held. <cite>bin/team-capacity:347-351</cite> The admission judges level none, then memory, then the CPU, then, for a session alone, the week. <cite>bin/team-capacity:357-358</cite></figcaption>
+</figure>
+<p>An admitted launch prints the admission's id and keeps the admission in a file, which reserves its room for a time, a session's until the session stops, or until a release ends it; a refused one exits 75 with the reason and what makes room. <cite>bin/team-capacity:397-405</cite></p>
+<p><code>team-heavy</code> runs the machine's measured commands: the heavy ones one at a time, so that they queue instead of overlapping and timing out, and test runs beside each other as free memory and cores allow, each in a process group of its own, so that its cost is measured and the whole of it can be stopped. <cite>bin/team-heavy:2-6</cite></p>
+<p>Once it holds the lock, and with a team home, a run asks for room with <code>team-capacity admit --entry</code>, the one pass over the run table that admits every run; an answer of not now leaves its entry waiting, and it asks again within its wait, then exits 75 with the reason and what makes room. <cite>bin/team-heavy:44-52</cite></p>
+<p>Before the pass walks the table, the machine's memory pressure gates it: under critical pressure nobody is admitted. <cite>bin/team-capacity:437-439</cite> The pass removes dead entries, then walks the waiting ones oldest first, and a waiter fits when its memory and its cores both do. <cite>bin/team-capacity:443-446</cite></p>
+<p>Under critical memory pressure <code>team-capacity relieve</code> names the one live run to stop, for that run's own <code>team-heavy</code> to end: it signals nothing itself. <cite>bin/team-capacity:494-495</cite> It names the admitted entry whose peak is furthest above its estimate or, with none above, the one admitted last. <cite>bin/team-capacity:498-499</cite></p>
+<p><code>team-capacity plan</code> says what brings the team back under the level's memory budget, and what may come back; it takes no reading of its own, so that the sweep and the heartbeat read it fast. <cite>bin/team-capacity:518-520</cite></p>
+<p>An entry of the run table, which a heavy or test run makes, is live while the process that made it holds its lock. <cite>bin/lib/runs.sh:2-3</cite></p>
+<p>The jq definitions that <code>team-capacity</code> reads the machine with and <code>team-level</code> sizes the team with are in one file: among them the reading, the estimates, the budget, the reservations, the admission rule, the slice's limits and the stow and resume plans. <cite>bin/lib/capacity.jq:1-5</cite></p>
+<p>The procedure for resources says why the team's work is held and measured as it is, and what to do when it is not; the two commands' help texts are the exact reference. <cite>sops/resources.md:4</cite> It says that every process in the team's slice has the kernel's highest score for an out-of-memory kill, so that the kernel kills the largest team process first and never a desktop app. <cite>sops/resources.md:642</cite></p>
+</details>
+</section>
+<section id="levels">
+<details open>
+<summary><h2>Levels</h2></summary>
+<p class="lead">The level is Daniel's choice of how much of the machine the team may use, held by limits, and changed by their word or, in automatic mode, by the heartbeat.</p>
+<p>The team runs at one of three levels, each a share of the machine: <strong>full</strong>, <strong>minor</strong> and <strong>none</strong>. <cite>sops/resources.md:8</cite> The coordinator runs outside the share, at every level. <cite>sops/resources.md:9</cite></p>
+<p>The mode is manual, which holds the level until Daniel changes it, or automatic, where the heartbeat picks the level from what Daniel's programs use. <cite>sops/resources.md:10</cite></p>
+<p>The coordinator runs <code>team-level</code> on Daniel's word and posts what it prints, and Daniel may type it in a terminal. <cite>bin/team-level:5-6</cite></p>
+<p>A change by hand is one line appended to the team home's record of levels; the script then applies the limits and prints the acknowledgement that the coordinator posts, which ends with the tasks that <code>team-capacity plan</code> says must stow. <cite>bin/team-level:36-40</cite> <cite>bin/team-level:45-46</cite></p>
+<p>Because each change is in that record, the level holds across restarts and handoffs. <cite>plugins/coordinator-skills/skills/level/SKILL.md:10</cite></p>
+<p>On Linux, applying a level sets a CPU quota and memory limits on the team's slice. <cite>bin/team-level:61-62</cite></p>
+<p>The heartbeat's level step comes after its capacity step and reads the stored readings. <cite>bin/team-level:81-82</cite> In automatic mode it records a drop at once when the newest reading picks a lower level, and a rise only after the readings have picked a higher one for a set time. <cite>bin/team-level:82-85</cite></p>
+<p>When Daniel's change names tasks to stow, the coordinator stows them and stops their running test or gate, since Daniel asked for the room now. <cite>plugins/coordinator-skills/skills/level/SKILL.md:19</cite></p>
+<p>When the budget shrinks below what the team's work reserves, the team first stops what nobody needs, then stows tasks, newest first, until the rest fits; when room comes back, the stowed tasks come back, oldest first. <cite>sops/resources.md:606</cite></p>
+<p>A sweep finding names one stowed task at a time that fits again, the earliest stowed, for the coordinator to relaunch, and it never names a task on hold. <cite>plugins/coordinator-skills/skills/level/SKILL.md:27-28</cite></p>
+</details>
+</section>
+<section id="stacks">
+<details open>
+<summary><h2>Docker stacks</h2></summary>
+<p class="lead">A worktree's Docker stack is started, reached, stopped and removed through one script, which admits it for room and labels what it makes as the team's.</p>
+<p><code>team-stack</code> is the one way the team starts, reaches, stops and removes a Docker stack, and it lists what Docker runs and whose it is. <cite>bin/team-stack:2-3</cite></p>
+<p>The procedure for Docker says how the team runs the stacks of a project's worktrees and how it tells its own Docker objects from everyone else's. <cite>sops/docker.md:3</cite> A project's stacks are the team's to manage only when the registry gives the project a <code>stack</code> block. <cite>sops/docker.md:6</cite></p>
+<p>An agent starts, reaches, stops and removes its stack with <code>team-stack</code>, never with <code>docker compose up</code>, the wrapper's <code>up</code> or <code>docker run</code>. <cite>sops/docker.md:84</cite></p>
+<p>Every Docker object the team makes says whose it is in labels under one prefix. <cite>sops/docker.md:25-27</cite> The definitions that <code>team-stack</code> reads Docker's answers with, the owner classes of that labels contract among them, are in a jq file of their own. <cite>bin/lib/stack.jq:1-2</cite></p>
+<p>A stack that is not running is first admitted, under a lock: there is room when the disk has free space above a floor and <code>team-capacity admit</code> admits the stack to the level's memory budget beside what the team's work reserves. <cite>bin/team-stack:91-98</cite></p>
+<p>The start releases the admission on every exit before the stack is up, and otherwise writes it to the stack's record, where a stop and a takedown release it. <cite>bin/team-stack:102-104</cite></p>
+<p>On Linux the team's account can have a Docker of its own: rootless Docker, a daemon that runs as the account and is set up with no sudo. <cite>bin/lib/rootless-docker:2-3</cite> Its install can be run again, and it checks the checksum of the archive it downloads at a pinned version. <cite>bin/lib/rootless-docker:6-7</cite> Where something must be done first, it says each thing Daniel runs, changes nothing and exits 1. <cite>bin/lib/rootless-docker:16</cite></p>
+</details>
+</section>
+<section id="usage">
+<details open>
+<summary><h2>Usage and the week's allowance</h2></summary>
+<p class="lead">The team records what Claude Code says of the plan's limits, holds new sessions back near the end of the week's allowance, and reports where its usage goes.</p>
+<p><code>team-quota</code> records Claude Code's quota reading from each session's status line and from Claude Code's own usage request, and reads the newest one. <cite>bin/team-quota:2-3</cite></p>
+<p>For the usage request it starts one headless Claude Code with no prompt, so no model call is made, with no transcript, no MCP server and no hook. <cite>bin/team-quota:39-42</cite></p>
+<p><code>team-capacity</code> and the heartbeat read that status through one Bash reader, which stops the read after a time limit, and <code>team-tokens</code>, in Python, keeps the same contract. <cite>bin/lib/quota.sh:1-7</cite></p>
+<p>The week's usage is judged against a reserve in one place, for an admission and the plan alike: the week is held when its use is at or over the reserve, by a reading that is fresh and before its reset, and a week that is not known holds nothing. <cite>bin/lib/capacity.jq:1058-1062</cite></p>
+<p>A held week refuses every session, work in flight too, and no stack, gate or run; sessions already running go on. <cite>bin/team-capacity:391-393</cite></p>
+<p>In the heartbeat's quota step, a window past a threshold is a notice at its highest threshold crossed, and since the quota is a digest source, <code>teamd</code> keeps its notices for the posted digest and they are never posted themselves. <cite>bin/team-timers:365-372</cite></p>
+<p>While the week is fully used and has not reset, the same step logs a pause of cause limit on each open task with unfinished work and no such pause standing, and it logs their resumes once the week is not out. <cite>bin/team-timers:389-395</cite></p>
+<p><code>team-tokens</code> reads every machine's day files of usage in the team home and this machine's newer transcripts, and weighs each reply at list prices: a weight, not a bill. <cite>bin/team-tokens:9-12</cite> The list prices, per model, are kept in a file that names its source and the day they were read. <cite>bin/lib/prices.json:2-4</cite></p>
+</details>
+</section>
+<section id="heartbeat">
+<details open>
+<summary><h2>The heartbeat</h2></summary>
+<p class="lead">The heartbeat is the team's regular run on the machine that holds the lease: a list of steps that watch, measure and clean.</p>
+<p>The heartbeat is one job on the lease holder that runs <code>team-timers run</code> every few minutes. <cite>bin/team-timers:2</cite></p>
+<p><code>teamd</code>'s user service runs it at each mark while a flag exists, one run at a time; enabling and disabling set the flag, and <code>teamd</code> keeps serving either way, since the ledger's appends need it. <cite>bin/team-timers:4-10</cite></p>
+<p>The heartbeat is enabled only on the machine that holds the lease, and only with Daniel's yes. <cite>bin/team-timers:42-43</cite></p>
+<p>On a fenced machine a run disables the heartbeat and does nothing else. <cite>bin/team-timers:129</cite></p>
+<p>A run probes origin's lease branch: a network failure is tried again once, and a second one is offline. <cite>bin/team-timers:130-132</cite> Offline on the machine whose record says it holds the lease writes the offline flag, the hold, and while the flag stays a run only logs and the lease is not touched. <cite>bin/team-timers:139-143</cite></p>
+<p>The coordinator step looks for a session named coordinator and one named assistant, each by its exact name, and logs each run that finds none, the health record keeping since when. <cite>bin/team-timers:216-223</cite></p>
+<p>With the list read, the same step runs one sweep: each finding is kept in the health record with the time of the first look that saw it, and one seen at every look for a set time, with no line of someone attending logged since, is the unattended problem. <cite>bin/team-timers:227-233</cite></p>
+<p>While the account is out of usage every finding is dated anew at each look, since a coordinator waiting for the reset is not one to restart. <cite>bin/team-timers:233-237</cite></p>
+<p>The capacity step takes one reading of the machine's load with the team's use per task and writes the cost samples of what ended, keeps whether the cores are full in the health record, and puts each live team session in its task's slice again. <cite>bin/team-timers:499-505</cite></p>
+<p>The level step, in automatic mode, picks the level from the readings and records each change; in either mode it applies the level's limits again and, once the team is over its budget, stops its finished sessions and idle stacks. <cite>bin/team-timers:506-511</cite></p>
+<p>The stacks step, unless a setting turns it off, removes each leftover stack and each gate stack the stored readings have shown idle for a set time, and stops the team's idle stacks. <cite>bin/team-timers:512-516</cite></p>
+<p>A step among the checkpoint, ledger, quota, tmp, disk, capacity, level, stacks, pack and janitor steps that fails is logged as failed, the steps after it still run, and the run exits with a failure. <cite>bin/team-timers:533-536</cite></p>
+<p>At the same marks on the holder <code>teamd</code> runs each project's production checks itself, so no step of the heartbeat runs them. <cite>bin/team-timers:10-12</cite></p>
+<p><code>team-janitor</code> is the daily Docker janitor: it removes what the team left behind, reports on what Docker holds, and keeps an alert in the day's report when something needs Daniel, which the posted digest lists. <cite>bin/team-janitor:2-4</cite></p>
+</details>
+</section>
+<section id="health">
+<details open>
+<summary><h2>Health and notices</h2></summary>
+<p class="lead">Each run of the heartbeat folds what it found into a health record, and a problem that alerts becomes a notice, posted once or kept for the digest by its source.</p>
+<p>The health module is the one place that says what unhealthy means: the heartbeat's run folds each run's results into the health record and reads the ledger with its scan, and the health view is made from the record, the lease record and the time. <cite>bin/lib/health.jq:1-3</cite></p>
+<p>The thresholds are each defined there once, among them how many runs in a row a failing step takes to alert and how long a sweep finding stands unattended, or the cores stand full, before it does. <cite>bin/lib/health.jq:35-39</cite></p>
+<p>The health record is a file on the machine that the run alone writes, whole: the last run and how it ended, the last good run, and each step failing now, since when and for how many runs in a row, among what it keeps. <cite>bin/team-timers:580-585</cite></p>
+<p>The open alerts are notices of the health source, which <code>teamd</code> keeps. <cite>bin/lib/health.jq:32-33</cite></p>
+<p>Each alerting problem of the health view that has an alert is a notice that <code>teamd</code> judges and that is posted once to the coordinator's channel, mentioning no one; nothing more is posted while it stands, but that an alert posted in an earlier holding of the lease is closed and posted afresh while its problem stands. <cite>bin/team-timers:295-299</cite> <cite>bin/team-timers:306-308</cite></p>
+<p>Once the problem ends the alert is closed, and a later incident posts a new message; an alert whose problem ends before its post went through is closed with no post. <cite>bin/team-timers:301-306</cite></p>
+<p><code>teamd</code>'s judging of a notice refuses a source whose notices <code>teamd</code> judges itself, and it is gated on the lease. <cite>crates/teamd/src/notices.rs:56-64</cite></p>
+<p>The notices of the digest sources, which are the quota, GitHub and the temporary directory, are kept by <code>teamd</code> and never posted: the posted digest lists them under its usage and warnings, after the week's allowance left. <cite>bin/team-digest:56-59</cite></p>
+<p>A notice is one of the kinds of <a href="06-daniel.html">item</a> that wait on someone. <cite>CONTEXT.md:100</cite></p>
+</details>
+</section>
+<section id="disk">
+<details open>
+<summary><h2>Disk and temporary files</h2></summary>
+<p class="lead">Two sweeps on the heartbeat clear what nothing reads again from the home directory and the temporary directories, and a script's own temporary files go when it exits.</p>
+<p>The team clears from its home directory what would fill its disk: a cache in use is fine, and what nothing reads again is not, as a finished session's scratch, the volumes of containers that are gone, and a build cache or build output past a size. <cite>sops/disk.md:3-4</cite></p>
+<p><code>team-janitor disk</code> is the sweep of what nothing reads again in the user's home directory, and it reads nothing of Docker or the temporary directories: a job part, then a Go part, then a Rust part, each run whatever the others did. <cite>bin/team-janitor:161-163</cite></p>
+<ul>
+<li>The job part empties the tmp of each planner, builder or reviewer session that nothing will wake again or that has been quiet for a day, never one with a process, and keeps the directory itself. <cite>bin/lib/disk.sh:12-15</cite></li>
+<li>The Go part holds Go's build cache to a cap: once the cache passes it, a run removes the least recently used entries down to a lower mark, never one used in the last hours, and only in a directory whose README is Go's. <cite>bin/lib/disk.sh:17-20</cite></li>
+<li>The Rust part holds the Rust build output of the worktrees of the projects whose toolkits hold rust to a cap that follows the disk: once the output passes it, a run removes whole cargo profile directories, least recently built first. <cite>bin/lib/disk.sh:21-24</cite></li>
+</ul>
+<p>The shell library <code>disk.sh</code> holds the sweep: its one clearing of a job tmp is called by the run and by the fallback of <code>team-close</code>. <cite>bin/lib/disk.sh:1-2</cite> <cite>bin/lib/disk.sh:9-11</cite></p>
+<p>The heartbeat's <code>disk</code> step runs the sweep on the holder of the lease, after the tmp step, on every run. <cite>bin/team-timers:450-454</cite></p>
+<p>The procedure for the temporary directories says how the team keeps what its test runs and sessions leave in <code>/tmp</code> and <code>/var/tmp</code> from filling them: on Linux <code>/tmp</code> is often a memory file system, and <code>team-janitor tmp</code> is the net, which removes the team's stale leftovers and warns when a memory <code>/tmp</code> passes half full. <cite>sops/tmp.md:3-5</cite></p>
+<p>That sweep, in the shell library <code>tmp.sh</code>, reads nothing of Docker: it removes the team's stale leftovers from the two temporary directories, open tasks' idle cache folders and closed tasks' tool caches, with each root resolved once, a missing one skipped, and nothing outside them touched. <cite>bin/team-janitor:50-53</cite></p>
+<p>It removes an entry only when every rule holds, with the entry's type, owner and age checked again on the entry itself just before the removal, but for an open task's cache folder, which passes by a rule of its own: the type is a real directory or a regular file, never a symbolic link, a socket, a device or a pipe, and the owner is the user running the sweep. <cite>bin/team-janitor:56-61</cite></p>
+<p>Among the names it may remove are the lines of the leftovers list, read from its own checkout, a task's session tmp and scratch once the ledger says the task is not open, and a gate session's tmp past an age. <cite>bin/lib/tmp.sh:10-15</cite></p>
+<p>The <strong>leftovers</strong> list names what the team's test runs and scripts, and a few tools, leave in the temporary directories; the sweep reads it from its own checkout, so the names it may remove change only through a reviewed pull request. <cite>bin/lib/tmp-leftovers:1-3</cite></p>
+<p>Each of its lines is a maker, a space, and a regular expression matched against the whole name of an entry, and a line may only be a name that the team's test runs alone make, or its scripts alone; the only exceptions are the lines for the folders of go, node-gyp and puppeteer, which no setting the team makes always keeps off <code>/tmp</code>. <cite>bin/lib/tmp-leftovers:4-11</cite></p>
+<p>After the sweep, a run reads the file system of the <code>/tmp</code> root and judges the notice of the tmp source, which <code>teamd</code> keeps in the ledger: the notice is wanted while a memory file system is past a share full, is kept for the posted digest with each run's text, is never posted, and is closed once no longer wanted. <cite>bin/lib/tmp.sh:19-22</cite></p>
+<p>The heartbeat's <code>tmp</code> step runs this sweep on the holder of the lease, after the github step, on every run. <cite>bin/team-timers:439-443</cite></p>
+<p>The shell library <code>temp-files.sh</code> gives a script temporary files and directories that go when the script that made them exits normally, on an error, by exit or die, or on a TERM, HUP or INT signal; the team's library sources it, so every script that sources the library has it. <cite>bin/lib/temp-files.sh:1-5</cite></p>
+<p>Its <code>team_mktemp</code> is <code>mktemp</code> itself, with a path that is removed when the script exits. <cite>bin/lib/temp-files.sh:10-13</cite> Its <code>team_exit_trap</code> sets the shell's own exit action, which the library's one EXIT trap runs before it removes the paths. <cite>bin/lib/temp-files.sh:27-31</cite> A script about to end by <code>exec</code>, which runs no EXIT trap, calls <code>team_tmp_clean</code> first. <cite>bin/lib/temp-files.sh:24-26</cite></p>
+<p>The same library names a task's <strong>session tmp</strong>, the temporary directory of the confined sessions, with the user's id in its name, since two set-ups on one machine run the same tasks. <cite>bin/lib/temp-files.sh:36-39</cite></p>
+<p>It also makes a session's tools folder and prints the settings that keep Node's compile cache, Playwright's transform cache and the puppeteer package's browser profiles there, on disk and not in <code>/tmp</code>. <cite>bin/lib/temp-files.sh:48-52</cite></p>
+</details>
+</section>
+<section id="compile">
+<details open>
+<summary><h2>The compile server</h2></summary>
+<p class="lead">The team starts one compile cache server of its own, so that it does not run under one session's limits and end with that session.</p>
+<p>The team's compile server is sccache's server in a user unit of its own, in the team's slice, with enough compile jobs to use the slice's cores. <cite>bin/lib/sccache-server.sh:1-2</cite></p>
+<p>sccache counts its jobs once, at its start, from the processors it may use; a client that finds no server starts one in its own session, under that session's limits, and that server ends with the session, so the team starts the server itself, before the first compile. <cite>bin/lib/sccache-server.sh:2-5</cite></p>
+<p>The library is sourced by the shell library of <code>teamd</code>, which the team's library sources, and by the rust toolkit's hook at a session's start. <cite>bin/lib/sccache-server.sh:6-7</cite></p>
+<p>Its <code>team_sccache_ensure</code> starts the team's unit on the caller's port, unless a server is already there; it does nothing for a caller whose compiler wrapper does not name sccache, for one that reaches its server on a socket, as a planner or a reviewer does, and on a machine with no user manager. <cite>bin/lib/sccache-server.sh:12-16</cite></p>
+<p>Where the unit does not come up, the build goes on as sccache does by itself; the function always returns 0. <cite>bin/lib/sccache-server.sh:16-20</cite></p>
+</details>
+</section>
+</main>
+</body>
+</html>

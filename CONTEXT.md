@@ -365,7 +365,7 @@ One recorded decision under `docs/adr/`, cited by its file name, and by its numb
 The document that explains the whole team, made in editions.
 
 **Edition**:
-One dated version of the guide, true of one commit and never changed once merged.
+One dated version of the guide, true of one commit and never changed once merged, but to take a private detail out of it.
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.
