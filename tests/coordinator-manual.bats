@@ -82,7 +82,7 @@ manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
 # alone; it came down when the merge words went, and rose by the guard review's clause (T1093).
-manual_bytes=29210
+manual_bytes=29164
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1218,11 +1218,29 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -Fq "editing no file: each logs its own events, which the heartbeat's checkpoint commits, or \`team-checkpoint --force\` at once." "$plugin/skills/architecture-review/SKILL.md"
 }
 
-@test "the manual has teamd restarted unasked on a stale heartbeat alone, then the timers checked and a checkpoint forced" {
-  local own
+@test "the manual has a broken setting and a stopped or stale service repaired unasked, and sops/repairs.md holds the rule" {
+  local own line repairs=$REPO_ROOT/sops/repairs.md
   own=$(section coordinator 'What you do, and what you leave alone')
-  assert_contains "$own" "- Installs, settings changes and restarts need Daniel's yes;"
-  grep -qxF -- "- One restart needs no ask, by Daniel's lasting yes: on \`team-timers health\`'s \`heartbeat\` problem, restart \`agent-team-teamd\` (\`~/agent-team/target/release/teamd service restart\`), check \`team-timers status\` shows a fresh run, then \`team-checkpoint --force\`." <<<"$own"
+  assert_contains "$own" "- Installs, settings changes and other restarts need Daniel's yes;"
+  grep -qxF -- "- A repair needs no ask: \`teamd\` puts a broken machine setting back itself, and you a stopped or stale service, on \`team-timers health\`'s \`heartbeat\` problem too, as \`~/agent-team/sops/repairs.md\` says." <<<"$own"
+  grep -qxF -- "- One-off scripts run only by \`team-run-approved\`, on Daniel's approval in Discord of \`team ask --script\`." <<<"$own"
+  # The page's lines on the services: what is started, what is not and what goes first.
+  while IFS= read -r line; do
+    grep -qxF -- "$line" "$repairs" || {
+      echo "sops/repairs.md lacks the line: $line"
+      return 1
+    }
+  done <<'LINES'
+With no flag, Daniel turned the heartbeat off: start nothing.
+With a service not installed, ask Daniel: an install is theirs, and both commands below refuse it.
+Read the team home's `tasks/current.md` as well: a service with a `next` line there was started by you in the last day or two, or waits for Daniel's answer, so when it is stopped again do not start it: ask, if you have not.
+`ensure` starts both services, so do not run it while one with such a line is stopped: for `teamd` alone, run `teamd service restart`.
+- `team-timers health` names the `heartbeat` problem: `~/agent-team/target/release/teamd service restart`, check `team-timers status` shows a fresh run, then `team-checkpoint --force`.
+- `team-timers health` says `services failing since ...` (`team-sweep` wakes you with it): `~/agent-team/target/release/teamd service ensure --no-install`, then `teamd service status`.
+Before you start a service that was stopped, add its line, which needs neither service: `team-current add next - "<service>: ask Daniel before starting it again" --where "ledger <the UTC time>" --review-by <the date in 2 days>`.
+Stop and ask Daniel with `team ask team` when the service has such a line and is stopped again, when your posts there show it was repaired twice in the last 24 hours for any cause, or when `status` is no better; add the line first if it has none.
+The question needs both services: when it fails, write it as your reply in your own session, which Daniel can open in Claude Code, and run `team ask team` again at each sweep finding until it goes through.
+LINES
 }
 
 @test "the retro and stow skills take Daniel's Discord answers through team ask and team answer, team-log answered only for one with no message" {

@@ -185,11 +185,11 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         (
             Reason::from(LedgerReason::NewerSchema {
                     line: 3,
-                    version: 4,
+                    version: 5,
                 }),
             "newer_schema",
             Class::Unavailable,
-            "line 3 is schema version 4, newer than this team-model's 3: build the current teamd",
+            "line 3 is schema version 5, newer than this team-model's 4: build the current teamd",
         ),
         (
             Reason::from(LedgerReason::UnreadableLine {
@@ -590,6 +590,18 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "service_binary_missing",
             Class::Refused,
             "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /home/you/agent-team",
+        ),
+        (
+            Reason::from(TeamdReason::ServiceRoleRefused("ops".to_owned())),
+            "service_role_refused",
+            Class::Refused,
+            "an ops session starts no service of the team's: that is the coordinator's; send it your message",
+        ),
+        (
+            Reason::from(TeamdReason::ServiceNeedsInstall("door-discord".to_owned())),
+            "service_needs_install",
+            Class::Refused,
+            "door-discord is not installed, and an install is Daniel's to allow",
         ),
         (
             Reason::from(PlatformReason::UnitPathUnwritable(PathBuf::from("opt/teamd"))),

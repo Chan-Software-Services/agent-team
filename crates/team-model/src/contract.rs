@@ -1,8 +1,9 @@
 use serde_json::{Map, Value};
 
-use crate::event::{PreferenceState, PreferenceTopic};
+use crate::event::{PreferenceState, PreferenceTopic, SettingSettled, SettingState, SettingWhy};
 use crate::ids::{DoorRef, TEAM_TASK};
 use crate::role::Role;
+use crate::setting::MachineSetting;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldType {
@@ -187,7 +188,7 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (3), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (4), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.";
 
@@ -225,6 +226,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "consult-cited",
     "ledger-accepted",
     "preference",
+    "setting",
 ];
 
 pub const TEAM_KINDS: &[&str] = &[
@@ -238,6 +240,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "queue-reviewed",
     "ledger-accepted",
     "preference",
+    "setting",
 ];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
@@ -272,7 +275,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted, preference and setting are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -1117,7 +1120,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, plainly approves it, as team word approves judges it, or, when that answered names an item, has a part with that number, every such part plainly approving it, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
         ),
         required: &[("id", FieldType::String), ("text", FieldType::String)],
         optional: &[
@@ -2691,6 +2694,37 @@ const KINDS: &[KindSpec] = &[
         ],
         one_of: &[],
     },
+    KindSpec {
+        name: "setting",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a line of what teamd saw of one of a machine's settings, the team's: good is the text in force, now the good copy; broken is a text that is not valid, with why it is not repaired, or without why as its repair starts; repaired is the text the repair wrote; written by teamd alone",
+        ),
+        required: &[
+            ("name", FieldType::OneOf(MachineSetting::CHOICES)),
+            ("machine", FieldType::String),
+            ("state", FieldType::OneOf(SettingState::CHOICES)),
+            ("sha", FieldType::String),
+        ],
+        optional: &[
+            ("was", FieldType::String),
+            ("settled", FieldType::OneOf(SettingSettled::CHOICES)),
+            ("problem", FieldType::String),
+            ("why", FieldType::OneOf(SettingWhy::CHOICES)),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("settled", ON_GOOD),
+            ("problem", ON_BROKEN),
+            ("why", ON_BROKEN),
+        ],
+        one_of: &[],
+    },
 ];
 
+const ON_GOOD: &[(&str, &[&str])] = &[("state", &["good"])];
+const ON_BROKEN: &[(&str, &[&str])] = &[("state", &["broken"])];
 const ON_PROPOSED: &[(&str, &[&str])] = &[("state", &["proposed"])];

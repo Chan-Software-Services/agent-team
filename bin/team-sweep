@@ -299,7 +299,8 @@
 #                  plain text>; next: fix what it names (heartbeat-failures.log has every line),
 #                  then run team-checkpoint --force"
 #   health         after it, with task and session null: the view's alerting problems whose sweep
-#                  kind is health (login-refused, ledger, a step failing 12 runs in a row), joined
+#                  kind is health (login-refused, ledger, a step failing 12 runs in a row, the
+#                  services step failing 2), joined
 #                  by "; " in one finding: "health: <their plain texts>; next: fix what each names;
 #                  team-timers health lists them"; or, when the view cannot be read (team-timers
 #                  fails, times out or prints no team-health/1 view), "health: <its last line on

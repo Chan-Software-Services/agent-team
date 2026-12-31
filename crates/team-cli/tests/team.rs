@@ -2249,3 +2249,116 @@ fn queue_review_done_logs_a_queue_reviewed_line_naming_its_handoff_after_the_com
     assert_eq!(events[1]["event"], "queue-reviewed");
     assert_eq!(events[1]["handoff"], "H3");
 }
+
+fn approves(fixture: &Fixture, words: &[&str], answer: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["word", "approves"])
+        .args(words)
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("team runs");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let _closed_early = stdin.write_all(answer);
+    drop(stdin);
+    child.wait_with_output().expect("team ends")
+}
+
+#[test]
+fn word_approves_exits_0_on_an_approval_and_1_saying_why_on_any_other_answer() {
+    let fixture = fixture();
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["T7"], "approved", ""),
+        (&["T7"], "T7 yes\n", ""),
+        (&["T7", "--item", "5"], "3 no\n5 do it", ""),
+        (
+            &["T7"],
+            "approved, but wait until Monday",
+            "it is neither a yes nor a plain approval",
+        ),
+        (
+            &["T8"],
+            "T7 yes",
+            "it is neither a yes nor a plain approval",
+        ),
+        (&["T7", "--item", "5"], "3 yes", "it has no part numbered 5"),
+        (
+            &["T7", "--item", "5"],
+            "5 no",
+            "its part 5 is neither a yes nor a plain approval",
+        ),
+        (
+            &["T7", "--item", "5"],
+            "Not now, 5 ok",
+            "it holds text outside its numbered parts, so part 5 needs \"5 yes\"",
+        ),
+    ];
+
+    for (words, answer, why) in cases {
+        let output = approves(&fixture, words, answer.as_bytes());
+
+        let (code, said) = if why.is_empty() {
+            (0, String::new())
+        } else {
+            (1, format!("team word approves: {why}\n"))
+        };
+        assert_eq!(
+            (output.status.code(), text(&output.stderr)),
+            (Some(code), said),
+            "{words:?} {answer:?}"
+        );
+        assert_eq!(text(&output.stdout), "", "{words:?} {answer:?}");
+    }
+}
+
+#[test]
+fn word_approves_reads_at_most_64_kib_of_utf_8() {
+    let fixture = fixture();
+    let mut full = "yes\n".to_owned();
+    full.push_str(&" ".repeat(64 * 1024 - full.len()));
+    let over = format!("{full} ");
+    let cases: &[(&[u8], i32, &str)] = &[
+        (full.as_bytes(), 0, ""),
+        (
+            over.as_bytes(),
+            1,
+            "team word approves: the answer is over 64 KiB\n",
+        ),
+        (
+            b"yes\n\xff",
+            1,
+            "team word approves: the answer is not UTF-8\n",
+        ),
+    ];
+
+    for (answer, code, said) in cases {
+        let output = approves(&fixture, &["T7"], answer);
+
+        assert_eq!(
+            (output.status.code(), text(&output.stderr)),
+            (Some(*code), (*said).to_owned()),
+            "{} bytes",
+            answer.len()
+        );
+    }
+}
+
+#[test]
+fn word_approves_exits_2_on_a_malformed_line() {
+    let fixture = fixture();
+
+    for words in [
+        &[][..],
+        &["7"],
+        &["T7", "--item", "0"],
+        &["T7", "--item"],
+        &["T7", "yes"],
+    ] {
+        let output = approves(&fixture, words, b"yes");
+
+        assert_eq!(output.status.code(), Some(2), "{words:?}");
+    }
+}

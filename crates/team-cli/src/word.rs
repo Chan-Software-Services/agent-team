@@ -1,12 +1,57 @@
-use std::io::Write;
+use std::fmt;
+use std::io::{self, Read as _, Write};
 
 use serde_json::Value;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{LogWordRequest, ReadWordRequest};
+use team_core::approval;
 use team_model::error::{TeamdReason, WordReason};
+use team_model::ids::TaskId;
 use team_platform::Platform;
 
 use crate::ask::after;
+
+const ANSWER_BYTES_AT_MOST: u64 = 64 * 1024;
+
+#[derive(Debug)]
+pub enum NotApproved {
+    Unread(io::Error),
+    TooLong,
+    NotUtf8,
+    Refused(approval::Refusal),
+}
+
+impl fmt::Display for NotApproved {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotApproved::Unread(error) => {
+                write!(formatter, "the answer could not be read: {error}")
+            }
+            NotApproved::TooLong => formatter.write_str("the answer is over 64 KiB"),
+            NotApproved::NotUtf8 => formatter.write_str("the answer is not UTF-8"),
+            NotApproved::Refused(refusal) => refusal.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for NotApproved {}
+
+pub fn approves(
+    stdin: &mut dyn io::Read,
+    task: &TaskId,
+    item: Option<u32>,
+) -> Result<(), NotApproved> {
+    let mut answer = Vec::new();
+    stdin
+        .take(ANSWER_BYTES_AT_MOST + 1)
+        .read_to_end(&mut answer)
+        .map_err(NotApproved::Unread)?;
+    if u64::try_from(answer.len()).map_or(true, |read| read > ANSWER_BYTES_AT_MOST) {
+        return Err(NotApproved::TooLong);
+    }
+    let answer = String::from_utf8(answer).map_err(|_| NotApproved::NotUtf8)?;
+    approval::approves(&answer, task, item).map_err(NotApproved::Refused)
+}
 
 pub struct Read {
     pub message: String,

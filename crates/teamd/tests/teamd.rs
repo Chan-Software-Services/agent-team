@@ -1,12 +1,14 @@
 #![cfg(test)]
 
+mod common;
 mod home;
 
 use std::fs;
 use std::io::Write;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use serde_json::{Value, json};
+use team_model::upcast::CURRENT_VERSION;
 
 use home::{DONE, DONE_PROBLEM, Home, RAN, said};
 
@@ -195,9 +197,15 @@ fn fold_prints_one_json_line_per_task() {
 #[test]
 fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":4}\n").expect("written");
-    let words =
-        "line 1 is schema version 4, newer than this team-model's 3: build the current teamd\n";
+    let newer = CURRENT_VERSION + 1;
+    fs::write(
+        home.ledger(),
+        format!("{{\"task\":\"T1\",\"event\":\"x\",\"v\":{newer}}}\n"),
+    )
+    .expect("written");
+    let words = format!(
+        "line 1 is schema version {newer}, newer than this team-model's {CURRENT_VERSION}: build the current teamd\n"
+    );
     for (arguments, stdin) in [
         (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),
@@ -205,7 +213,7 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
     ] {
         assert_eq!(
             said(&home.teamd(arguments, stdin, &[])),
-            (Some(75), String::new(), words.to_owned()),
+            (Some(75), String::new(), words.clone()),
             "{arguments:?}"
         );
     }
@@ -230,22 +238,8 @@ esac
 
 fn stubbed(home: &Home, name: &str, script: &str) -> String {
     home.stub(name, script);
-    let stub = home.bin().join(name);
-    for _ in 0..500 {
-        match Command::new(&stub).arg("probe").status() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            status => {
-                assert!(
-                    status.expect("the stub starts").success(),
-                    "the stub probes"
-                );
-                return format!("{}:/usr/bin:/bin", home.bin().display());
-            }
-        }
-    }
-    panic!("{} stayed open for writing", stub.display());
+    common::wait_until_runnable(&home.bin().join(name));
+    format!("{}:/usr/bin:/bin", home.bin().display())
 }
 
 #[test]

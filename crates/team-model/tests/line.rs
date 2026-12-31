@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 use team_model::event::{NewEvent, compact};
-use team_model::upcast::upcast;
+use team_model::upcast::{CURRENT_VERSION, upcast};
 
 const TS_LAST: &str = "its writer put ts after the fields";
 const MESSAGE_LAST: &str = "its writer put the message, then ts, after the optional fields";
@@ -92,7 +92,12 @@ fn written() -> Vec<String> {
     std::fs::read_to_string(&path)
         .expect("the fixture reads")
         .lines()
-        .map(str::to_owned)
+        .map(|line| {
+            line.replace(
+                r#","v":3,"prev":"#,
+                &format!(r#","v":{CURRENT_VERSION},"prev":"#),
+            )
+        })
         .collect()
 }
 
@@ -163,7 +168,9 @@ fn a_line_read_from_bash_keeps_its_own_order_its_nulls_and_its_unknown_fields() 
     let event = NewEvent::read(&given, "team-queue").expect("the line reads");
     assert_eq!(
         event.line("team-queue", "0").expect("the line writes"),
-        r#"{"reason":"done","event":"proposal-dropped","extra":null,"task":"team","proposal":"a","ts":"2026-10-01T00:00:00Z","writer":"team-queue","v":3,"prev":"0"}"#
+        format!(
+            r#"{{"reason":"done","event":"proposal-dropped","extra":null,"task":"team","proposal":"a","ts":"2026-10-01T00:00:00Z","writer":"team-queue","v":{CURRENT_VERSION},"prev":"0"}}"#
+        )
     );
 }
 

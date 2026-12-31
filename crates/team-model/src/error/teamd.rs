@@ -104,6 +104,16 @@ reasons! {
                 checkout.display()
             )
         };
+        ServiceRoleRefused(String) as (role) => "service_role_refused", Refused, |formatter| {
+            let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+            write!(
+                formatter,
+                "{article} {role} session starts no service of the team's: that is the coordinator's; send it your message"
+            )
+        };
+        ServiceNeedsInstall(String) as (program) => "service_needs_install", Refused, |formatter| {
+            write!(formatter, "{program} is not installed, and an install is Daniel's to allow")
+        };
         UptimeUnread(String) as (why) => "uptime_unread", Refused, |formatter| {
             write!(formatter, "the production checks cannot be read: {why}")
         };

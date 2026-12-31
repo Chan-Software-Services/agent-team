@@ -8,6 +8,7 @@ use team_api::door::{
     PlaceRole, PostJob, PostSection, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
+use team_core::approval;
 use team_core::door::DEADLINE;
 use team_core::items;
 use team_core::items::owes::{TEAM_ASK_KEY, team_ask_key};
@@ -40,6 +41,7 @@ use crate::posts::{
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
+const SCRIPT_RECOMMENDS_RUNNING_IT: &str = "a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own";
 const RECORDS_TEXT: &str = "The consult records this ask cites:";
 
 pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
@@ -115,6 +117,9 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             "nothing to ask: {} is blank",
             file.display()
         )));
+    }
+    if request.script.is_some() && !approval::recommends_running(&question) {
+        return Err(ask_refused(SCRIPT_RECOMMENDS_RUNNING_IT));
     }
     let consulted = ask_consults::check(&shared, Some(&task), &id, &question, &events).await?;
     question = consulted.text.clone();
