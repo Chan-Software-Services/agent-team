@@ -6,11 +6,12 @@
 #
 #   source "$TEAM_LIB/code-follow.sh"
 #
-# Each holds CODE_FOLLOW_LOCK (~/.local/state/agent-team/merge/code-follow.lock) exclusive while
-# it follows, and team-merge holds it shared while it copies the checkout's bin/ to run from
-# (code_snapshot) and while it checks, merges and logs, so no follow moves the code it copies or
-# restarts teamd under its calls. CODE_FOLLOW_WAIT is the seconds a wait for it lasts (test seam:
-# TEAM_MERGE_CODE_WAIT).
+# Each holds CODE_FOLLOW_LOCK (~/.local/state/agent-team/merge/code-follow.lock) exclusive while it
+# follows, and team-merge holds it shared while it copies the checkout's bin/ to run from
+# (code_snapshot) and while it reads, merges and logs, but not while its checks or its landing run,
+# so no follow moves the code it copies or, unless its wait to take the hold back after those ran
+# out, restarts teamd as it reads or logs. CODE_FOLLOW_WAIT is the seconds a wait for it lasts
+# (test seam: TEAM_MERGE_CODE_WAIT).
 # It provides:
 #   code_snapshot       copies the code checkout's bin/ into the bin/ of a new team_mktemp -d
 #                       directory, with a snapshot-of file there naming the checkout, and prints
