@@ -5889,3 +5889,36 @@ DEFCASES
   run_bin -0 team-capacity status
   assert_contains "$output" "from a limit of 4 (the base, since the allowance is spent) less containers at 1 and the coordinator's side at 0.5"
 }
+
+@test "status: the seconds at the base count only while the base is under what the ceiling would give at the level" {
+  # A minor share of a hundredth of the machine holds the base and the ceiling alike to min_cores.
+  allowance_machine '{"minor_share": 0.01}'
+  level minor
+  allowance_record 0 -600 '{}' '.burst = {on: true, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -c '.allowance.record.burst | [.on, .base_since, .base_seconds]' <<<"$output")" '[false,null,40]'
+  # A spell begun at a higher level ends here.
+  allowance_record 0 -600 '{}' '.burst = {on: false, base_since: (now - 100 | floor | todate), base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record.burst | .base_since == null and .base_seconds >= 140 and .base_seconds < 200' <<<"$output" >/dev/null
+  # And one begins when the level rises again with the allowance still spent.
+  level full
+  allowance_record 0 -600 '{}' '.burst = {on: false, base_since: null, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.base_since == .at and .burst.base_seconds == 40' <<<"$output" >/dev/null
+}
+
+@test "admit --entry: a run is admitted to the cores of the limit the allowance's record holds" {
+  allowance_machine
+  pass_machine
+  cores_cost test:wide 10
+  # A live run of 1 core, so the waiter is not the run that goes alone.
+  run_entry 111111111111 test:other "$$" 0 '.cores = 1'
+  run_waiter aaaaaaaaaaaa test:wide 10
+  allowance_record 0 -600 '{}' '.burst = {on: false}'
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'it needs 10\.0 cores, and 7\.0 of 8\.0 are free'
+  allowance_record 1 -600 '{}' '.burst = {on: true}'
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+}

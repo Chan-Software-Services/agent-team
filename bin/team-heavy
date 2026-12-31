@@ -841,11 +841,11 @@ wait_for_admission() {
   [[ -z $said ]] || say_started "$since"
 }
 
-# The seconds the limit has been the CPU base up to now, by the allowance's record: 0 with no
-# base_cores set or no record, and on macOS, which has no quota.
-base_seconds() {
+# The seconds up to now that a spent allowance has held a limit at the CPU base, by the allowance's
+# record: 0 with no base_cores set or no record, and on macOS, which has no quota.
+base_time() {
   local at=0
-  if [[ -f $SETTINGS && -f $ALLOWANCE && $(uname -s) == Linux ]]; then
+  if [[ -f $SETTINGS && -f $ALLOWANCE && ${TEAM_KERNEL:-$(uname -s)} == Linux ]]; then
     at=$(jq -n -L "$TEAM_LIB" --slurpfile settings "$SETTINGS" --rawfile record "$ALLOWANCE" 'include "capacity"; include "stack";
       if $settings[0].base_cores == null then 0 else $record | stored_burst | base_time(now) end' 2>/dev/null) || at=0
   fi
@@ -878,7 +878,7 @@ execute() {
   fi
   # A background group reading a terminal would stop.
   if [[ -t 0 ]]; then exec </dev/null; fi
-  [[ -z $kind ]] || base0=$(base_seconds)
+  [[ -z $kind ]] || base0=$(base_time)
   start=$EPOCHSECONDS
   times >"$tmp/cpu0"
   # Job control gives the command a process group of its own, its pid.
@@ -954,7 +954,7 @@ execute() {
   fi
   # How long of the run the limit was the base.
   seconds=$((EPOCHSECONDS - start))
-  slowed=$(($(base_seconds) - base0))
+  slowed=$(($(base_time) - base0))
   slowed=$((slowed < 0 ? 0 : slowed > seconds ? seconds : slowed))
   if ((termed)) && [[ -s $tmp/relieved ]]; then
     say_relieved "$tmp/relieved"

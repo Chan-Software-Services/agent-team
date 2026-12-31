@@ -464,7 +464,8 @@ tick() {
   # The stops' lines on stderr come before the limits', so a failed stop's own reason is the first
   # line the heartbeat logs.
   apply_limits 1 0 "$record" 2>"$work/apply.err" || failed=1
-  # Kept once the quota is set, so no run is admitted by a limit the slice does not yet have.
+  # Kept after the quota is set, so no run is admitted by the new limit before the slice has it; a
+  # quota that cannot be set does not hold the record back.
   keep_allowance "$work/allowance.json"
   if ((planned)); then stop_finished || failed=1; fi
   cat "$work/apply.err" >&2

@@ -243,7 +243,7 @@
 #          process of the coordinator's and assistant's process trees that none of those groups or
 #          the team's slice holds, and on macOS of teamd's tree and of each team or gate process
 #          outside runs}), in_runs ({name: CPU seconds, of each process inside a run, on macOS}),
-#          workers (the names in procs of the team or gate processes, which are no part of the
+#          worker_procs (the names in procs of the team or gate processes, which are no part of the
 #          coordinator's side), cores (the containers' cores busy on macOS, else 0; Docker not
 #          answering keeps the last)}, and counted.tsv, the cgroups' cpu.stat files.
 # load     The 5-minute load average over the machine's cores, and whether the cores are full: at
@@ -633,7 +633,7 @@
 # jobs     How many processes a test suite runs at once (tests/run, and team-checks' commands
 #          through TEAM_JOBS): the floor of the level's CPU budget, at least 1, as team-level
 #          status --stored reads it, from the stored readings only (it takes none) and the
-#          recorded level; with base_cores set, the floor of the workers' figure (below, at
+#          recorded level; with base_cores set, the floor of the workers' figure (above, at
 #          status) instead, by the allowance's record as stored; nproc (or TEAM_READING_CPUS)
 #          with no team home, no reading, or a capacity.json or level.jsonl line that is
 #          malformed. Prints the number alone and exits 0; with --verbose it says on stderr where
@@ -653,7 +653,7 @@
 #                    CPU limit while there is allowance; the allowance's floor is from it too
 #                    (status's)
 #   allowance_core_hours  above 0, default 2: the CPU time over the base a machine may spend
-#                    (status's allowance); nothing waits for it yet
+#                    (status's allowance)
 #   memory_gib       above 0, no default: the memory budget; with none it is full_share's and
 #                    reserve_gib's
 #   session_share    above 0 and at most 1, default 0.7; checked, and not yet read
@@ -2173,14 +2173,15 @@ plan() {
 
 # How many processes run at once, as the header's jobs says. Named so as not to hide bash's jobs.
 jobs_count() {
-  local cpus=${TEAM_READING_CPUS:-$(nproc)} out='' why=''
+  local cpus=${TEAM_READING_CPUS:-$(nproc)} out='' why='' allowance=$ALLOWANCE
+  [[ -f $allowance && -r $allowance ]] || allowance=/dev/null
   if [[ -n $TEAM_HOME_PROBLEM || -z $TEAM_HOME || ! -d $TEAM_HOME ]]; then
     why="no team home"
   elif ! GIVEN=$( (read_settings && printf '%s' "$GIVEN") 2>"$work/err") || ! (read_level) 2>>"$work/err"; then
     why=$(sed 's/^team-capacity: //' "$work/err" | grep -m1 . || echo "the settings or the level record cannot be read")
   elif ! out=$({ cat "$READINGS" 2>/dev/null || true; } | jq -Rnr -L "$TEAM_LIB" --argjson given "$GIVEN" \
     --slurpfile level "$work/level.json" --argjson cpus "$cpus" \
-    --rawfile allowance "$([[ -f $ALLOWANCE && -r $ALLOWANCE ]] && echo "$ALLOWANCE" || echo /dev/null)" '
+    --rawfile allowance "$allowance" '
     include "capacity"; include "stack";
     [inputs] | stored_readings | .readings
     | select(. != [])

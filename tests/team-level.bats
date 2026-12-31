@@ -954,6 +954,22 @@ hour_old_record() {
   assert_contains "$output" "$quota is 50%, not the level's "
 }
 
+@test "tick sets the quota before the allowance's record says the limit is the ceiling again" {
+  burst_machine
+  # A spent allowance that the hour since fills back in.
+  hour_old_record 0 '.burst = {on: false, base_since: .at, base_seconds: 0}'
+  # The record as it stands when the quota is set.
+  mv "$STUB_FIXTURES/systemctl.sh" "$STUB_FIXTURES/systemctl.real.sh"
+  stub_script systemctl <<'SH'
+[[ ${2:-} != set-property ]] || cp "$HOME/.local/state/agent-team/level/allowance.json" "$HOME/record-at-set.json"
+source "$STUB_FIXTURES/systemctl.real.sh"
+SH
+  run_bin -0 --separate-stderr team-level tick
+  assert_quota 900
+  assert_equal "$(jq '.burst.on' "$HOME/record-at-set.json")" false
+  assert_equal "$(jq '.burst.on' "$HOME/.local/state/agent-team/level/allowance.json")" true
+}
+
 @test "tick says a quota it cannot set and still writes the allowance's record" {
   burst_machine
   hour_old_record 1
