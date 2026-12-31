@@ -232,6 +232,8 @@ It binds the runs alone, and reserves no CPU for a session or a launch.
 So the sessions and the runs together reserve the sessions' use plus `max(S, A, R)`: the room for runs is the largest of what the sessions' averages pay for, one largest test run, and what the live runs hold.
 With no live session nothing is kept for runs, and the live runs are still reserved.
 With `memory_gib` set, the largest heavy run's part of the room is kept by admission alone: `team-capacity plan` judges over budget, and what a stop or stow frees, with `A` at one largest test run, so no task is stowed to make room for a heavy run.
+So a heavy run's room is kept when a session is let in, but the first session is let in with no room kept, and no task is stowed to make that room later: a heavy run that does not fit waits, and is refused (exit 75) when its wait runs out.
+At a `memory_gib` of 7, a heavy run of a learned size over about 4.7 GiB cannot run beside even one session.
 Its `reserved` still counts the room as admission does, so a plan within budget can show more reserved than the budget, and then says so.
 Without `memory_gib`, `A` counts test kinds alone: a heavy kind in it would keep 5 GiB free on a machine whose whole budget is 6, and a heavy run with no room waits for the team's work to shrink either way.
 

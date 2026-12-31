@@ -1085,7 +1085,10 @@ def largest_test($costs; $s):
 # The bytes of the one largest run the room kept for runs holds at least: one largest test run
 # (largest_test's), and with memory_gib set the larger of that and the machine's largest heavy run,
 # the largest estimate among the heavy kinds of the last 20 heavy cost lines (recent_heavy),
-# heavy_gib with none, so that one heavy run always fits beside the sessions.
+# heavy_gib with none. A heavy run's room is kept when a session is let in, but the first session is
+# let in with no room kept, and no task is stowed to make that room later: a heavy run that does not
+# fit waits, and is refused (exit 75) when its wait runs out. At a memory_gib of 7, a heavy run of a
+# learned size over about 4.7 GiB cannot run beside even one session.
 def largest_run($costs; $s):
   largest_test($costs; $s) as $test
   | if $s.memory_gib == null then $test
