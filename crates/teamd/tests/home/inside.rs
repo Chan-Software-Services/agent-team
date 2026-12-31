@@ -318,7 +318,11 @@ impl Engine {
             .expect("the writer reads");
     }
 
-    pub fn stop(mut self) {
+    pub fn stop(self) {
+        self.stop_within(END_WAIT);
+    }
+
+    pub fn stop_within(mut self, wait: Duration) {
         let server = self.server.take().expect("a running engine");
         let _ended = self
             .orders
@@ -326,8 +330,8 @@ impl Engine {
             .expect("a running engine")
             .send(Order::Drain);
         assert!(
-            seen(END_WAIT, || server.server.is_finished()),
-            "teamd did not stop within {END_WAIT:?}:\n{}",
+            seen(wait, || server.server.is_finished()),
+            "teamd did not stop within {wait:?}:\n{}",
             self.log()
         );
         server

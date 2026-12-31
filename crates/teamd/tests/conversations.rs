@@ -386,6 +386,8 @@ fn an_opening_whose_caller_goes_while_it_waits_for_its_turn_is_never_made() {
     engine.stop();
 }
 
+const UNSETTLED_STOP_WAIT: Duration = Duration::from_secs(3);
+
 #[test]
 fn a_stop_fails_with_teamds_log_while_an_effect_it_began_is_not_settled() {
     let home = held(&[OPENED]);
@@ -397,8 +399,10 @@ fn a_stop_fails_with_teamds_log_while_an_effect_it_began_is_not_settled() {
     );
     job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     let stopping = Instant::now();
-    let failure = panic::catch_unwind(AssertUnwindSafe(|| engine.stop()))
-        .expect_err("the stop passed with the opening unanswered");
+    let failure = panic::catch_unwind(AssertUnwindSafe(|| {
+        engine.stop_within(UNSETTLED_STOP_WAIT);
+    }))
+    .expect_err("the stop passed with the opening unanswered");
     let waited = stopping.elapsed();
     let said = failure
         .downcast_ref::<String>()
@@ -407,7 +411,7 @@ fn a_stop_fails_with_teamds_log_while_an_effect_it_began_is_not_settled() {
         said.contains("stops once the 1 begun are settled"),
         "{said}"
     );
-    assert!(waited < END_WAIT * 2, "{waited:?}");
+    assert!(waited < END_WAIT, "{waited:?}");
 }
 
 #[test]
