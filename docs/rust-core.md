@@ -274,7 +274,6 @@ Each word has its own validity rule:
 
 | Word | Validity rule |
 | - | - |
-| The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits and merges of the base alone reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, each head's latest review passed, the new head's after the word, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds, and the default merge word is not withdrawn |
 | The approved plan a PR merges on | The plan's digest, with each path of the PR inside its scope or confirmed by the review that stands for the head |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
@@ -284,19 +283,19 @@ Each word has its own validity rule:
 | An answer to a request | Bound to that request |
 | A hold's lift | Bound to that hold |
 | A default merge word's restore | Bound to its scope |
-| Daniel's merge delegation | Bound to the team's own project while the reviewer App is on, until it is withdrawn |
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
-The rows of the merge word for a head and of Daniel's merge delegation are retired: neither word is logged any more, and no merge reads one.
+The merge word for a head and Daniel's merge delegation are retired and have no rule here: no verb reads or logs one, no merge reads one, and no re-check counts one as in force.
+The contract and the replay keep their kinds, so a ledger that holds old ones replays and checks as it did.
 
 A merge also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge that the review that stands for that head listed (T955 Q2), always with a cleaned environment and a fresh home.
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that the merge gates and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
-The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only a merge word, Daniel's plan approval and a script's yes count as in force.
-The re-check takes each word's state from the replay's words with the ledger's lines the replay has not folded yet folded on, a word the replay does not hold is read again as logged, and a line the word's state refuses, as a second void, is logged by none and named in `teamd`'s log; the plan's fold steps its approval's word through the same machine, `team_model::word::Words`; a line that should be a word but does not read, as a merge word whose url ends in no number, and a conversation line whose reference does not read, of a task with a word in force, are named in `teamd`'s log, with their task and why, at each start's and take's re-check, which runs at the next beat when the lease could not be read then, and at no other beat.
+The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only Daniel's plan approval and a script's yes count as in force.
+The re-check takes each word's state from the replay's words with the ledger's lines the replay has not folded yet folded on, a word the replay does not hold is read again as logged, and a line the word's state refuses, as a second void, is logged by none and named in `teamd`'s log; the plan's fold steps its approval's word through the same machine, `team_model::word::Words`; a line that should be a word but does not read, as an answer that names no ask, and a conversation line whose reference does not read, of a task with a word in force, are named in `teamd`'s log, with their task and why, at each start's and take's re-check, which runs at the next beat when the lease could not be read then, and at no other beat.
 An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and a door that cannot be reached at a re-check of a logged word defers it with a `word-deferred` line, never voided and never passed unchecked, until a later re-check confirms or voids it (H259 r3); a word whose door cannot be reached at its first read is refused, not logged.
-The deferral's notice opens once the running `teamd` has had time to read the word again, or at once when its time is ahead of the clock, so one with a sound time that the next beat's read clears is not posted.
+The deferral's notice opens once the running `teamd` has had time to read the word again, or at once when its time is ahead of the clock, so one with a sound time that the next beat's read clears is not posted; a deferred word of a retired kind, which nothing reads again, has no notice, and one that stands for it closes.
 A withdrawal and a hold only narrow, so they are no words: they are logged at once, read back by no door, and a door that is down never delays stopping work.
 
 Action tiers are to be one table in `team-model`, of three tiers: free, approve each time, and banned even when approved; `Tier` holds the three names today and no table.
@@ -723,7 +722,6 @@ The assistant is a conversation session; it starts researchers, never planners o
 On Daniel's word it starts a topic session for a long design or research conversation (H175).
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
-`teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it, on the machine that holds the lease (T938 Q1).
 The day list's roll-over is `teamd`'s rule at each heartbeat mark on the machine that holds the lease, at midnight in Daniel's zone, and each `team day` verb that `teamd` serves runs it first.
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
@@ -958,7 +956,6 @@ The first half is built, a service of its own beside `teamd` ([The engine and it
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
 The built verbs include `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `owe_list`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list`, `consult_check`, `preference_propose`, `preference_settle`, `preference_list`, the four `findings_*` verbs (`findings_record`, `findings_triage`, `findings_list` and `findings_numbers`), and the six day-list verbs `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
-No merge reads a merge word, though `read_word` and `log_word` still know its kinds until they are taken out.
 The design's other names have a step: `approve_plan` and `withdraw_approval` at step 5b are the typed forms that replace `log_word`, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5b's read model views, and of the verbs step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), `stack`, `process_stop` and `ops_record` are step 5c's and `github_get`, `push`, `pr_open`, `pr_edit` and `review_post` are step 5d's.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
@@ -974,7 +971,7 @@ A read of a word's source whose place is the named channel `assistant` covers th
 One whose place is another named channel, or a conversation's id, covers that place alone, so a word given in another task's thread is not found for this one.
 The time a word is bound by is the door's too: a read of a word's source names the message that bounds it, `since`, and the door's `found` answer gives that message's time beside the read one's, both taken from the message ids to the second.
 `teamd` judges the bound only after the read, two messages of one second told apart by their ids, and keeps no Discord epoch.
-A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.
+A bound by a time (`team word read --since <time>`, an ask whose question names no message, or a plan's ask) sends no `since`, and neither does a read with no bound.
 A `found` answer with no `since` for a read that named one is a bug, "the door gave no time for message <id>", which a door from before the field gives until it is restarted.
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 An `ask` and a `team_ask` check the question's `Consult:` lines before anything is posted (`teamd`'s `ask_consults`, over `team_model::consult::check`): the writer hands the check its replayed `consulted` and `consult-cited` lines (`consults::Change::Evidence`), `teamd` reads the record files raw and, for a plan ask, the modification times of the plan's files, and any problem refuses the ask with all of them and appends nothing.
@@ -2073,7 +2070,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | superseded |
-| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | superseded |
 | T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
 | T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | superseded |

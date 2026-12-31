@@ -11,7 +11,6 @@ pub enum Background {
     CoordinatorNotices,
     LeaseWatch,
     Inbox,
-    MergeList,
     Queue,
     StagedMemories,
     PreferencesRecord,
@@ -45,24 +44,20 @@ impl Background {
                 turn: 2,
                 named: "the inbox's keeping",
             },
-            Background::MergeList => Stop::Awaited {
-                turn: 3,
-                named: "the merge list's keeping",
-            },
             Background::Queue => Stop::Awaited {
-                turn: 4,
+                turn: 3,
                 named: "the queue's keeping",
             },
             Background::StagedMemories => Stop::Awaited {
-                turn: 5,
+                turn: 4,
                 named: "the filing of staged memories",
             },
             Background::PreferencesRecord => Stop::Awaited {
-                turn: 6,
+                turn: 5,
                 named: "the writing of the preferences record",
             },
             Background::CoordinatorNotices => Stop::Awaited {
-                turn: 7,
+                turn: 6,
                 named: "the notices to the coordinator",
             },
             Background::OwnNotices => Stop::CutAtOnce,
@@ -199,11 +194,10 @@ mod tests {
     const SHORT: Duration = Duration::from_millis(50);
     const HANG: Duration = Duration::from_secs(20);
 
-    const EVERY: [Background; 16] = [
+    const EVERY: [Background; 15] = [
         Background::CoordinatorNotices,
         Background::LeaseWatch,
         Background::Inbox,
-        Background::MergeList,
         Background::Queue,
         Background::StagedMemories,
         Background::PreferencesRecord,
@@ -293,7 +287,7 @@ mod tests {
 
     #[test]
     fn each_way_of_asking_holds_the_jobs_it_says() {
-        let two = || BTreeSet::from([Background::Inbox, Background::MergeList]);
+        let two = || BTreeSet::from([Background::Inbox, Background::Queue]);
         for job in EVERY {
             let named = two().contains(&job);
             assert!(Asked::AllBut(BTreeSet::new()).holds(job), "{job:?}");
@@ -383,7 +377,6 @@ mod tests {
             [
                 "the re-check of Daniel's words",
                 "the inbox's keeping",
-                "the merge list's keeping",
                 "the queue's keeping",
                 "the filing of staged memories",
                 "the writing of the preferences record",
