@@ -2049,6 +2049,7 @@
             "launch_directory_missing",
             "launch_from_stdin_unreadable",
             "launch_unanswered",
+            "launch_without_session_id",
             "lease_epoch_unwritten",
             "lease_fenced",
             "lease_held",

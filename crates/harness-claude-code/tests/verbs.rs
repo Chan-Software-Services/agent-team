@@ -494,6 +494,20 @@ fn a_launch_reads_its_promptless_and_untrusted_answers() {
             untrusted: true
         }
     );
+    for (printed, said) in [
+        ("Starting\nSomething went wrong\n\n", "Something went wrong"),
+        ("", "err --bg"),
+    ] {
+        stub.answer(printed, 0);
+        let unread = stub
+            .launch(LaunchSpec::default())
+            .expect_err("a launch that names no session");
+        assert_eq!(unread.class, Class::Unavailable);
+        assert_eq!(
+            unread.reason,
+            Reason::from(HarnessReason::LaunchWithoutSessionId(said.to_owned()))
+        );
+    }
     stub.exit(2);
     let failure = stub
         .launch(LaunchSpec::default())

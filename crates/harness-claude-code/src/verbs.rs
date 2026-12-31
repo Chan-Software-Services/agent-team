@@ -69,19 +69,18 @@ impl Ran {
             (None, Some(signal)) => format!("signal {signal}"),
             (None, None) => "an unknown end".to_owned(),
         };
-        let said = self
-            .stderr
-            .lines()
-            .map(str::trim)
-            .rfind(|line| !line.is_empty());
         command_failed(
             &self.command,
-            match said {
+            match last_line(&self.stderr) {
                 Some(line) => format!("{ended}: {line}"),
                 None => ended,
             },
         )
     }
+}
+
+fn last_line(output: &str) -> Option<&str> {
+    output.lines().map(str::trim).rfind(|line| !line.is_empty())
 }
 
 fn command_failed(command: &str, cause: String) -> Error {
@@ -228,11 +227,18 @@ impl Harness for ClaudeCode {
             limit,
         )?;
         let launched = Launched::read(&format!("{}{}", ran.stdout, ran.stderr));
-        if ran.status.success() || launched.untrusted {
-            Ok(launched)
-        } else {
-            Err(ran.failure())
+        if !ran.status.success() && !launched.untrusted {
+            return Err(ran.failure());
         }
+        if launched == Launched::default() {
+            let said = last_line(&ran.stdout)
+                .or_else(|| last_line(&ran.stderr))
+                .unwrap_or("an empty answer");
+            return Err(Error::from(HarnessReason::LaunchWithoutSessionId(
+                said.to_owned(),
+            )));
+        }
+        Ok(launched)
     }
 
     fn list(&self, all: bool, limit: Duration) -> Result<Vec<SessionListing>, Error> {

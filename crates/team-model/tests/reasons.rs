@@ -1722,6 +1722,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "the launch on stdin cannot be read: expected value",
         ),
         (
+            Reason::from(HarnessReason::LaunchWithoutSessionId("Something went wrong".to_owned())),
+            "launch_without_session_id",
+            Class::Unavailable,
+            "could not read the session id from: Something went wrong",
+        ),
+        (
             Reason::from(HarnessReason::LaunchUnanswered {
  name: Some("T7-builder".to_owned()),
  limit: Duration::from_secs(600),

@@ -77,6 +77,11 @@ reasons! {
             => "launch_from_stdin_unreadable", Refused, |formatter| {
             write!(formatter, "the launch on stdin cannot be read: {cause}")
         };
+        LaunchWithoutSessionId(String)
+            as (said)
+            => "launch_without_session_id", Unavailable, |formatter| {
+            write!(formatter, "could not read the session id from: {said}")
+        };
         LaunchUnanswered { name: Option<String>, limit: Duration }
             as { name, limit }
             => "launch_unanswered", Unavailable, |formatter| {
