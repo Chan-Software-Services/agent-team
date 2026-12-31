@@ -22,10 +22,12 @@ setup() {
     {"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-edit.mjs\""}]}]}}'
   put bin/lib/gate-claude-settings.json '{"hooks": {"SessionStart": [{"hooks": [
     {"type": "command", "command": "cat \"$HOME/agent-team/bin/lib/gate-rules.md\""}]}]}}'
+  put toolkits/lead/settings.json '{"hooks": {"SubagentStop": [{"hooks": [
+    {"type": "command", "command": "@TEAM_CODE@/bin/lead-guard", "args": ["guard", "lead"]}]}]}}'
   put .claude/settings.json '{"hooks": {"Stop": [{"hooks": [
     {"type": "command", "command": "\"$CLAUDE_PROJECT_DIR/bin/tidy\""}]}]}}'
   local script
-  for script in bin/hooks/lease-fence bin/hooks/axi-banner bin/team bin/quota bin/tidy bin/other; do
+  for script in bin/hooks/lease-fence bin/hooks/axi-banner bin/team bin/quota bin/tidy bin/other bin/lead-guard; do
     put_script "$script"
   done
   put toolkits/rust/hooks/post-edit.mjs 'process.exit(0)'
@@ -222,7 +224,7 @@ exec false'
 }
 
 @test "every settings file's hooks hold their files: a toolkit's, the gate's and the checkout's own" {
-  git rm -q bin/hooks/axi-banner toolkits/rust/hooks/post-edit.mjs bin/lib/gate-rules.md bin/tidy
+  git rm -q bin/hooks/axi-banner toolkits/rust/hooks/post-edit.mjs bin/lib/gate-rules.md bin/tidy bin/lead-guard
   git rm -q -r toolkits/browser
   commit
   removed -1
@@ -230,6 +232,7 @@ exec false'
     "bin/tidy would be gone, though hooks in .claude/settings.json run it: $shim" \
     "bin/lib/gate-rules.md would be gone, though hooks in bin/lib/gate-claude-settings.json run it: $shim" \
     "bin/hooks/axi-banner would be gone, though hooks in toolkits/browser/hooks/hooks.json run it: $shim" \
+    "bin/lead-guard would be gone, though hooks in toolkits/lead/settings.json run it: $shim" \
     "toolkits/rust/hooks/post-edit.mjs would be gone, though hooks in toolkits/rust/hooks/hooks.json run it: $shim")"
 }
 

@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted and preference are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.",
+    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed, ledger-accepted, preference and setting are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.",
     "Every line appended by teamd ledger append carries writer, the name of the script or of the engine's program that logged it, v, its schema version (team-model's CURRENT_VERSION), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, a line below version 3 records no writer, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2's names, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -22,7 +22,7 @@
   "kinds": {
     "opened": {
       "writer": "team-open",
-      "about": "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic or optimize alone, are door's references to Daniel's message asking for the task and the channel it is in (#assistant or a thread under it, or #coordinator for an optimize task), which team-open read from Discord, a topic's held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
+      "about": "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; builder_setup is the setup the task draws in the trial of builder setups (sonnet, opus or lead), its builder_model then sonnet for sonnet and opus for the two others, so that every relaunch follows it, absent on a task opened outside a trial; caused_by is what caused the bug the task fixes: the drawn task whose merged work did, T<n>, with :base when it broke the base branch or :production when it broke production, or none, for every cause that is no drawn task, or unknown, for one nobody has found yet, which a trial event of act cause on the trial's task corrects; message and channel, on a task of the path topic or optimize alone, are door's references to Daniel's message asking for the task and the channel it is in (#assistant or a thread under it, or #coordinator for an optimize task), which team-open read from Discord, a topic's held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
       "required": {
         "project": "string",
         "path": "string",
@@ -36,6 +36,12 @@
       "optional": {
         "story": "string",
         "builder_model": "string",
+        "builder_setup": [
+          "sonnet",
+          "opus",
+          "lead"
+        ],
+        "caused_by": "string",
         "message": "id",
         "channel": "id"
       },
@@ -84,7 +90,7 @@
     },
     "launch": {
       "writer": "team-worker",
-      "about": "request is the link to Daniel's message, on an ops launch, and message a door's reference to it, a message no other ops launch ran on (team-worker refuses one that did), which only an ops launch carries; category is the session's category in the team home's models.toml (sops/models.md): its role's, a template's (reviewer.rereview) or a resumed brief's, absent on a launch from before 2026-11-24; model is the model the session was launched on, and model_from where it came from: task (a builder's, its task's builder model, which the latest of the opened event and the task's builder launches decides: its builder_model unless default, a launch's model from launch or task, none after any other launch or one from before 2026-11-17 with no model), launch (team-worker --model; a builder's becomes its task's builder model), config (the line of models.toml for its category, the most specific that names a model), registry (the project's models in the registry, on a launch from before 2026-11-24), each passed as claude --model, settings (no --model passed, when nothing above names one: an ANTHROPIC_MODEL in its settings' env, else their model key, logged as written, an alias such as opus as much as a model id; the launching process's environment and managed settings are not read) or default (none of them: Claude Code's own default, model default); the models a session's replies ran on are in its transcript, which team-tokens reads as reply_models; effort is the effort the session was launched on, and effort_from where it came from: config (its models.toml line's, passed as claude --effort), settings (none passed: a CLAUDE_CODE_EFFORT_LEVEL in its settings' env, else their modelSettings' effortLevel for the model, else their effortLevel) or default (none of them), both absent on a launch from before 2026-11-24; subagent_model and subagent_effort are its line's choice for its subagents, given in its settings' env as CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT, absent when no line names them; model_from absent on a launch from before 2026-11-17, and model too on one of those that named none, whose model was the settings' or the default; brief is the file name without .md of the first brief*.md the prompt names directly under the task's tasks/T<n>/, absent when it names none there; template is the template team-brief rendered that brief from, as its record brief-<name>.json beside it names it (verify for a verify, whose brief is named rereview-<k>), absent with no brief, with no record or one naming none, and on a launch from before 2026-11-12; autocompact is the auto-compaction window the builder launched with (team-worker passes it as claude --autocompact), the builders' window of bin/lib/context-mark.sh, where an earlier launch logged the context mark or, in the builders' autocompaction trial, its arm's window, absent on a launch from before T615's merge and on every other role; autocompact_arm is the arm of that trial the builder ran in, which only a launch made during the trial carries; admission is the id of the capacity admission the launch was made on (team-capacity admit's first line), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past (team-worker --past-ask), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in (team-open --ticket's), its session named T<n>-builder-NN and its branch the ticket branch, absent in a task worktree",
+      "about": "request is the link to Daniel's message, on an ops launch, and message a door's reference to it, a message no other ops launch ran on (team-worker refuses one that did), which only an ops launch carries; category is the session's category in the team home's models.toml (sops/models.md): its role's, a template's (reviewer.rereview) or a resumed brief's, absent on a launch from before 2026-11-24; model is the model the session was launched on, and model_from where it came from: task (a builder's, its task's builder model, which the latest of the opened event and the task's builder launches decides: its builder_model unless default, a launch's model from launch or task, none after any other launch or one from before 2026-11-17 with no model), launch (team-worker --model; a builder's becomes its task's builder model), config (the line of models.toml for its category, the most specific that names a model), registry (the project's models in the registry, on a launch from before 2026-11-24), each passed as claude --model, settings (no --model passed, when nothing above names one: an ANTHROPIC_MODEL in its settings' env, else their model key, logged as written, an alias such as opus as much as a model id; the launching process's environment and managed settings are not read) or default (none of them: Claude Code's own default, model default); the models a session's replies ran on are in its transcript, which team-tokens reads as reply_models; effort is the effort the session was launched on, and effort_from where it came from: config (its models.toml line's, passed as claude --effort), settings (none passed: a CLAUDE_CODE_EFFORT_LEVEL in its settings' env, else their modelSettings' effortLevel for the model, else their effortLevel) or default (none of them), both absent on a launch from before 2026-11-24; subagent_model and subagent_effort are its line's choice for its subagents, given in its settings' env as CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT, absent when no line names them; model_from absent on a launch from before 2026-11-17, and model too on one of those that named none, whose model was the settings' or the default; brief is the file name without .md of the first brief*.md the prompt names directly under the task's tasks/T<n>/, absent when it names none there; template is the template team-brief rendered that brief from, as its record brief-<name>.json beside it names it (verify for a verify, whose brief is named rereview-<k>), absent with no brief, with no record or one naming none, and on a launch from before 2026-11-12; autocompact is the auto-compaction window the builder launched with (team-worker passes it as claude --autocompact), the builders' window of bin/lib/context-mark.sh, where an earlier launch logged the context mark or, in the builders' autocompaction trial, its arm's window, absent on a launch from before T615's merge and on every other role; autocompact_arm is the arm of that trial the builder ran in, which only a launch made during the trial carries; admission is the id of the capacity admission the launch was made on (team-capacity admit's first line), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past (team-worker --past-ask), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in (team-open --ticket's), its session named T<n>-builder-NN and its branch the ticket branch, absent in a task worktree; rescue is true on the fresh builder that takes over a task after two failed fix rounds, absent on any other launch; tickets is the number of ticket files the task's plan had when the builder launched, 0 for none, absent on a launch from before the trial of builder setups",
       "required": {
         "role": [
           "coordinator",
@@ -130,7 +136,9 @@
         "past_ask": "array",
         "ticket": "string",
         "autocompact": "string",
-        "autocompact_arm": "string"
+        "autocompact_arm": "string",
+        "rescue": "boolean",
+        "tickets": "number"
       },
       "field_when": {
         "message": {
@@ -149,6 +157,16 @@
           ]
         },
         "autocompact_arm": {
+          "role": [
+            "builder"
+          ]
+        },
+        "rescue": {
+          "role": [
+            "builder"
+          ]
+        },
+        "tickets": {
           "role": [
             "builder"
           ]
@@ -260,6 +278,47 @@
         "url": "string",
         "head": "string",
         "trial": "string"
+      }
+    },
+    "trial": {
+      "writer": "team-log",
+      "about": "one event of the trial of builder setups, all of them on one research task: act started opens it, for 7 days of draws; dropped takes setup out of the draw; extended gives 7 days more from its own ts; ended closes it on setup, the one kept; each of these four is Daniel's word, message their message's id; cause sets or corrects the cause of one bug, bug its task, T<n>, and cause what an opened's caused_by takes, the latest one of a bug counting",
+      "required": {
+        "act": [
+          "started",
+          "dropped",
+          "extended",
+          "ended",
+          "cause"
+        ]
+      },
+      "optional": {
+        "message": "id",
+        "setup": [
+          "sonnet",
+          "opus",
+          "lead"
+        ],
+        "bug": "string",
+        "cause": "string"
+      },
+      "field_when": {
+        "setup": {
+          "act": [
+            "dropped",
+            "ended"
+          ]
+        },
+        "bug": {
+          "act": [
+            "cause"
+          ]
+        },
+        "cause": {
+          "act": [
+            "cause"
+          ]
+        }
       }
     },
     "history-rewritten": {
@@ -458,7 +517,7 @@
         "teamd"
       ],
       "inbox": true,
-      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, plainly approves it, as team word approves judges it, or, when that answered names an item, has a part with that number, every such part plainly approving it, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
       "required": {
         "id": "string",
         "text": "string"
@@ -1749,13 +1808,19 @@
         ]
       },
       "optional": {
-        "proposal": "string"
+        "proposal": "string",
+        "pattern": "string"
       },
       "field_when": {
         "proposal": {
           "fate": [
             "patch",
             "design"
+          ]
+        },
+        "pattern": {
+          "fate": [
+            "patch"
           ]
         }
       }
@@ -1940,6 +2005,58 @@
             "set",
             "dropped",
             "retired"
+          ]
+        }
+      }
+    },
+    "setting": {
+      "writer": "teamd",
+      "about": "a line of what teamd saw of one of a machine's settings, the team's: good is the text in force, now the good copy; broken is a text that is not valid, with why it is not repaired, or without why as its repair starts; repaired is the text the repair wrote; written by teamd alone",
+      "required": {
+        "name": [
+          "capacity",
+          "stack"
+        ],
+        "machine": "string",
+        "state": [
+          "good",
+          "broken",
+          "repaired"
+        ],
+        "sha": "string"
+      },
+      "optional": {
+        "was": "string",
+        "settled": [
+          "first",
+          "answer",
+          "back"
+        ],
+        "problem": "string",
+        "why": [
+          "no-good",
+          "refused",
+          "twice",
+          "failed",
+          "copy-lost",
+          "unread",
+          "still"
+        ]
+      },
+      "field_when": {
+        "settled": {
+          "state": [
+            "good"
+          ]
+        },
+        "problem": {
+          "state": [
+            "broken"
+          ]
+        },
+        "why": {
+          "state": [
+            "broken"
           ]
         }
       }

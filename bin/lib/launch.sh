@@ -37,6 +37,9 @@
 #                                appends the launch's line to the team home's sessions.jsonl:
 #                                {ts, machine, name}, LAUNCH_CHOICE's fields and the id the
 #                                output names; a failed write is a warning.
+#   launch_place <name> <launch output>
+#                                places the session the output names (team-capacity place); a
+#                                failed placement is a warning.
 #
 # The lock only serialises launches: `claude --bg` returns at once, so the session list, not the
 # lock, says whether a session is alive. Each function after launch_lock runs what it calls with
@@ -282,16 +285,22 @@ launch_models() {
       + $sub')
 }
 
+# launch_id <launch output>: prints the session id claude --bg's output names, its first
+# 8-character hex word; fails when it names none.
+launch_id() {
+  grep -oE '\b[0-9a-f]{8}\b' <<<"$1" | head -n 1
+}
+
 # launch_log <name> <launch output>: appends one line to the team home's sessions.jsonl, after
 # claude --bg returned: {ts, machine, name, category, model, model_from, effort, effort_from},
-# from LAUNCH_CHOICE (launch_models), with id, the output's first 8-character hex word, when it
-# names one, and subagent_model and subagent_effort when LAUNCH_CHOICE has them. The session is
-# already running, so a line it cannot write (no team name for this machine, a team home it
-# cannot write) is a warning on stderr, "<script>: could not record the launch in <file>: <why>;
-# the session runs on", and returns 0. team-checkpoint commits the file with the ledger.
+# from LAUNCH_CHOICE (launch_models), with id (launch_id), when the output names one, and
+# subagent_model and subagent_effort when LAUNCH_CHOICE has them. The session is already running,
+# so a line it cannot write (no team name for this machine, a team home it cannot write) is a
+# warning on stderr, "<script>: could not record the launch in <file>: <why>; the session runs
+# on", and returns 0. team-checkpoint commits the file with the ledger.
 launch_log() {
   local name=$1 out=$2 file=$TEAM_HOME/sessions.jsonl id machine line why
-  id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || id=''
+  id=$(launch_id "$out") || id=''
   if ! machine=$(machine_name 2>&1); then
     echo "${0##*/}: could not record the launch in $file: ${machine#"${0##*/}: "}; the session runs on" >&2
     return 0
@@ -303,6 +312,22 @@ launch_log() {
     + ($choice | with_entries(select(.key == "subagent_model" or .key == "subagent_effort")))')
   if ! why=$({ printf '%s\n' "$line" >>"$file"; } 2>&1); then
     echo "${0##*/}: could not record the launch in $file: ${why##*: }; the session runs on" >&2
+  fi
+  return 0
+}
+
+# launch_place <name> <launch output>: runs `team-capacity place` with the id of the session just
+# launched, which on Linux, where team-capacity install wrote the lead slice, moves it there at
+# once, since Linux moves no memory already allocated; the heartbeat places it too. The session is
+# already running, so a failure is a warning on stderr, "<script>: warning: <why>; the launch
+# stands", and it returns 0. With no id in the output it places nothing, since place with no id
+# places every session.
+launch_place() {
+  local name=$1 id why
+  id=$(launch_id "$2") || return 0
+  if ! why=$(TEAM_HOME=$TEAM_HOME launch_unlocked "$TEAM_CODE/bin/team-capacity" place "$id" 2>&1 >/dev/null); then
+    why=$(grep -m1 . <<<"$why" | sed 's/^team-capacity: //') || why="team-capacity place failed for $name $id"
+    echo "${0##*/}: warning: $why; the launch stands" >&2 || true
   fi
   return 0
 }

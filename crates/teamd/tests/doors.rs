@@ -205,6 +205,7 @@ fn with_no_door_connected_a_run_ends_at_its_wait_alone_not_after_the_answer_grac
             mentions: Default::default(),
             mention_owner: false,
             flags: 0,
+            followed_by: Vec::new(),
         }
         .into(),
         wait: Duration::from_millis(200),

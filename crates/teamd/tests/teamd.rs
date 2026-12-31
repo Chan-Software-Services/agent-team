@@ -1,56 +1,26 @@
 #![cfg(test)]
 
 mod common;
+mod home;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use serde_json::{Value, json};
 use team_model::upcast::CURRENT_VERSION;
-use tempfile::TempDir;
+
+use home::{DONE, DONE_PROBLEM, Home, RAN, said};
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
-const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
-const DONE: &str =
-    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
-
-struct Home {
-    root: TempDir,
-}
 
 impl Home {
-    fn new() -> Home {
-        let root = common::home();
-        fs::create_dir_all(root.path().join("records")).expect("the team home");
-        Home { root }
-    }
-
-    fn records(&self) -> PathBuf {
-        self.root.path().join("records")
-    }
-
-    fn ledger(&self) -> PathBuf {
-        self.records().join("ledger.jsonl")
-    }
-
     fn teamd(&self, arguments: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+        let mut command = self.program().command(arguments);
         command
-            .args(arguments)
-            .env_clear()
-            .env("HOME", self.root.path())
-            .env("TEAM_HOME", self.records())
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (name, value) in environment {
-            command.env(name, value);
-        }
+            .envs(environment.iter().copied());
         let mut child = command.spawn().expect("teamd runs");
         child
             .stdin
@@ -60,14 +30,6 @@ impl Home {
             .expect("the input is written");
         child.wait_with_output().expect("teamd ends")
     }
-}
-
-fn said(output: &Output) -> (Option<i32>, String, String) {
-    (
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
 }
 
 #[test]
@@ -86,11 +48,10 @@ fn generate_prints_the_committed_files_exactly() {
 #[test]
 fn no_team_home_refuses_with_team_shs_words() {
     let home = Home::new();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
-    let output = command
-        .args(["ledger", "check-contract"])
-        .env_clear()
-        .env("HOME", home.root.path())
+    let output = home
+        .program()
+        .command(&["ledger", "check-contract"])
+        .env_remove("TEAM_HOME")
         .output()
         .expect("teamd runs");
     assert_eq!(
@@ -161,7 +122,7 @@ fn the_reports_are_one_json_line_of_the_team_homes_ledger_or_the_file_given() {
             String::new()
         )
     );
-    let other = home.root.path().join("other.jsonl");
+    let other = home.root().join("other.jsonl");
     fs::write(&other, "").expect("written");
     let output = home.teamd(
         &["ledger", "check-contract", other.to_str().expect("UTF-8")],
@@ -236,14 +197,14 @@ fn fold_prints_one_json_line_per_task() {
 #[test]
 fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let home = Home::new();
+    let newer = CURRENT_VERSION + 1;
     fs::write(
         home.ledger(),
-        "{\"task\":\"T1\",\"event\":\"x\",\"v\":999}\n",
+        format!("{{\"task\":\"T1\",\"event\":\"x\",\"v\":{newer}}}\n"),
     )
     .expect("written");
     let words = format!(
-        "line 1 is schema version 999, newer than this team-model's {CURRENT_VERSION}: build the \
-         current teamd\n"
+        "line 1 is schema version {newer}, newer than this team-model's {CURRENT_VERSION}: build the current teamd\n"
     );
     for (arguments, stdin) in [
         (&["ledger", "check-contract"][..], ""),
@@ -252,7 +213,7 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
     ] {
         assert_eq!(
             said(&home.teamd(arguments, stdin, &[])),
-            (Some(75), String::new(), words.to_owned()),
+            (Some(75), String::new(), words.clone()),
             "{arguments:?}"
         );
     }
@@ -276,26 +237,9 @@ esac
 "#;
 
 fn stubbed(home: &Home, name: &str, script: &str) -> String {
-    let stubs = home.root.path().join("stubs");
-    fs::create_dir_all(&stubs).expect("the stubs directory");
-    let stub = stubs.join(name);
-    fs::write(&stub, script).expect("the stub is written");
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
-    for _ in 0..500 {
-        match Command::new(&stub).arg("probe").status() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            status => {
-                assert!(
-                    status.expect("the stub starts").success(),
-                    "the stub probes"
-                );
-                return format!("{}:/usr/bin:/bin", stubs.display());
-            }
-        }
-    }
-    panic!("{} stayed open for writing", stub.display());
+    home.stub(name, script);
+    common::wait_until_runnable(&home.bin().join(name));
+    format!("{}:/usr/bin:/bin", home.bin().display())
 }
 
 #[test]
@@ -338,7 +282,7 @@ fn vcs_pr_prints_what_gh_answers_as_one_json_line_or_exits_by_its_class() {
 #[test]
 fn session_list_and_logs_print_the_adapter_s_answers() {
     let home = Home::new();
-    let calls = home.root.path().join("calls");
+    let calls = home.root().join("calls");
     let stub = format!(
         r#"#!/bin/bash
 [ "$1" = probe ] && exit 0

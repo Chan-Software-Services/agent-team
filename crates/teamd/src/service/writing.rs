@@ -148,6 +148,13 @@ pub fn write(
                     tracing::info!("a read of the to-dos answered no one");
                 }
             }
+            Job::Settings(reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|replay| replay.settings.clone());
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the machine settings answered no one");
+                }
+            }
             Job::Inbox(planning, reply) => {
                 let answer = refreshed(platform, &mut writer, published)
                     .map(|_| ())

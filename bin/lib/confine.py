@@ -19,7 +19,8 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
 On Linux (macOS is below, under "Seatbelt") it enters a Landlock domain and then runs the command
 in its place, so the command, and every process it starts, removes or renames a directory entry
 only under a root: the kernel refuses the unlink, rmdir or rename itself, with EACCES or EXDEV,
-whatever program asks and however the command was spelled. On Linux nothing here reads the command.
+whatever program asks and however the command was spelled. On Linux nothing here reads the command,
+but for the mark that names a call's own write set ("Calls", below), whose command a keeper starts.
 This is the remove-only domain, which every session file but one naming a write set (the write
 domain, below) and every --root alone gets.
 The handled rights are REMOVE_DIR, REMOVE_FILE and REFER only, so reads, writes, creates and
@@ -40,7 +41,8 @@ variable of the environment names a root, a home directory or the team home, and
 asked of the worktree's own files. The file is one
 JSON object, version 1, with the keys task, home, kept, worktree, git_dir, session_tmp, shell
 and, once the session has an id, job_tmp; a write domain's file adds writes and env, and role,
-which this wrapper never reads. Each root is resolved through its links:
+which this wrapper never reads, and a lead's calls ("Calls", below). Each root is resolved through
+its links:
   - worktree, the session's worktree, never the working directory, so a cd into another
     repository roots nothing there;
   - git_dir, that worktree's common git directory, without which git could not remove its own
@@ -64,13 +66,13 @@ The session file is refused, exit 3, and nothing runs:
   directory".
 
 The write domain. A session file that names a writes list (bin/lib/confine-session writes one
-for a topic, planner or reviewer session, from bin/lib/confine-writes) gets another domain: the
-handled rights are the whole write family of ABI 3 (WRITE_FILE, TRUNCATE, REMOVE_DIR, REMOVE_FILE,
-MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM and REFER), never
-EXECUTE, READ_FILE, READ_DIR or IOCTL_DEV, so reads, runs and devices behave as before, and the
-command, and every process it starts, writes, creates, truncates, links, removes or renames only
-inside the entries of its write set: the kernel refuses every other with EACCES ("Permission
-denied") or EXDEV, whatever program asks. Each entry is one object, {kind, path}:
+for a topic, planner, reviewer or lead session, from bin/lib/confine-writes) gets another domain:
+the handled rights are the whole write family of ABI 3 (WRITE_FILE, TRUNCATE, REMOVE_DIR,
+REMOVE_FILE, MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM and
+REFER), never EXECUTE, READ_FILE, READ_DIR or IOCTL_DEV, so reads, runs and devices behave as
+before, and the command, and every process it starts, writes, creates, truncates, links, removes or
+renames only inside the entries of its write set: the kernel refuses every other with EACCES
+("Permission denied") or EXDEV, whatever program asks. Each entry is one object, {kind, path}:
   - dir, a directory of this user's and never a link, which gets every handled right beneath it;
   - file, a regular file or character device and never a link, which gets WRITE_FILE and
     TRUNCATE on itself alone, so it can be written but its directory gains nothing;
@@ -95,10 +97,11 @@ AGENT_TEAM_CONFINE_WRITES=1, AGENT_TEAM_LEDGER_RELAY=<session tmp>/ledger-relay.
 library's ledger_append spools to, and each name and value of the file's env object, an empty
 value the empty string, beside TMPDIR; the wrapper's own variables win over an env name of theirs.
 Each is set before the domain and is only informational to the command, never a root.
-The write domain's claim: a topic, planner or reviewer session changes nothing outside the
-write set its launcher wrote, though a later program that runs outside the domain may act on what
-it changed inside it (below); its session file and its program bash, under ~/.config/agent-team,
-are in no set, since no entry may be under a directory of kept.
+The write domain's claim: a topic, planner, reviewer or lead session changes nothing outside the
+write set its launcher wrote, or for a lead's call the one in its call file, though a later program
+that runs outside the domain may act on what it changed inside it (below); its session file and its
+program bash, under ~/.config/agent-team, are in no set, since no entry may be under a directory of
+kept.
 Not held: a broker outside the domain, which writes the host for the session wherever it is asked
 (systemd-run, the Docker daemon's bind mounts and docker cp, ssh), since connecting to a Unix
 socket by path is no Landlock right, and which the command-guard rows refuse instead; signals;
@@ -114,6 +117,45 @@ The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes ent
 remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
 2) cannot hold writes, so this command's writes are held by the text guard alone", once per
 session tmp (the marker file .confine-no-writes in it).
+
+Calls. A session file whose calls is true (bin/lib/confine-session writes one for a lead, on Linux
+alone) lets one call have a write set of its own, in <the session file's
+directory>/calls/<id>.json. The call is named by its mark, "# team-agent <id>", which the guard
+that wrote the file adds to the command: it is looked for in every word after --, as that very
+text, which Claude Code's quoting leaves as it is, and the last one counts. A call reaches this
+wrapper twice, as the prefix's line and inside it as the shell's, and each finds the same mark, so
+both enter the same write set and the second does not narrow the first. The mark is trusted: that
+no command holds the text "# team-agent" of its own is for the guard to see to. With no mark, a
+mark that names no file, or an <id> that is not letters, digits, _ and - alone (a slash or a dot,
+say), the command gets the session file's own write set. With calls false or missing, no mark is
+looked for.
+A call file is a whole session file, with writes and without calls: everything this command gets,
+its env too, comes from it and nothing from the session's own, and a refusal names it as the
+session file.
+A call runs under a keeper, so that whoever wrote the call file can see when all of its processes
+have ended. This process takes a shared flock on calls/<id>.lock, which must be there, before it
+enters the domain, and starts the keeper, which starts the command. The keeper holds the lock and
+adopts every process the command leaves behind (Linux's child subreaper: &, nohup, setsid, a double
+fork and a session of its own included), and it ends, letting the lock go, once the last has ended.
+So the lock is free for an exclusive flock, asked for without waiting, only when nothing of the call
+runs. The keeper holds none of the call's descriptors, so the call's output ends without it. This
+process ends as the command ends, by its exit code or its signal, whatever is left running. It
+passes TERM, INT, HUP and QUIT on to the command until that has ended. One sent to the call's whole
+process group reaches the shell itself too, so a trap of its own that does not end it may run more
+than once. When this process is killed, the keeper kills the command. The keeper is in a process
+group of its own, so a KILL of the call's group leaves it, and it holds the lock until what outlived
+that has ended.
+Refused, exit 3, and nothing runs: "the session file <file> names a calls that is neither true nor
+false"; "the session file <file> gives a call a write set of its own, which needs Linux"; a call
+file that a session file's own refusals, above, would refuse; "the call file <file> names no
+writes"; "the call's lock <file> is a link, no regular file, another user's, or writable by group
+or others", "cannot read the call's lock <file>: <error>", also for one removed while the call
+waited for it, and "cannot take the call's lock <file>: <error>"; "cannot start the call's keeper:
+<error>" and "cannot keep what the call leaves behind: <error>". "the call's keeper ended before its
+shell" is exit 3 too, but there the command may have run.
+Not held: a keeper killed by its pid, which frees the lock while its call's processes run on,
+though still in their domain; and what a broker outside the domain runs for the call, which no
+keeper adopts.
 
 Seatbelt. macOS has no Landlock, and there a --session command runs unconfined until the switch is
 on: the file <home>/.config/agent-team/confine/seatbelt-on, home being the session file's, whose
@@ -177,10 +219,10 @@ tmp.
 Any other failure to set up the domain (a rule that cannot be added, no_new_privs, entering the
 domain) exits 3 with "confine: <what failed>: <the error>" and never runs the command.
 
-Exit status: the command's own; 2 for a malformed command line; 3 when the domain or a root
-could not be set up; 127 when the command is not found and 126 when it cannot be run; and, where
-the command runs through sandbox-exec, sandbox-exec's own when it cannot enter the profile or
-run the command.
+Exit status: the command's own, or for a call with a file of its own the signal that ended it; 2
+for a malformed command line; 3 when the domain or a root could not be set up, or a call's keeper
+failed; 127 when the command is not found and 126 when it cannot be run; and, where the command
+runs through sandbox-exec, sandbox-exec's own when it cannot enter the profile or run the command.
 
 It has no test seam: nothing in its environment changes the system or the ABI it reads or how it
 enters the domain. The tests run it through tests/helpers/confine-seams.py, which loads this file
@@ -188,9 +230,13 @@ and replaces those reads.
 """
 import ctypes
 import errno
+import fcntl
 import json
 import os
 import re
+import resource
+import select
+import signal
 import stat
 import sys
 
@@ -208,6 +254,7 @@ REMOVE = REMOVE_DIR | REMOVE_FILE | REFER
 WRITES = (WRITE_FILE | TRUNCATE | REMOVE_DIR | REMOVE_FILE | MAKE_CHAR | MAKE_DIR | MAKE_REG | MAKE_SOCK
           | MAKE_FIFO | MAKE_BLOCK | MAKE_SYM | REFER)
 FILE_WRITES = WRITE_FILE | TRUNCATE
+PR_SET_CHILD_SUBREAPER = 36
 PR_SET_NO_NEW_PRIVS = 38
 NEEDED_ABI = 2  # REFER's
 WRITES_ABI = 3  # TRUNCATE's
@@ -222,6 +269,10 @@ SEATBELT_SWITCH = ".config/agent-team/confine/seatbelt-on"
 MACOS_ENV = {"PLAYWRIGHT_BROWSERS_PATH": "Library/Caches/ms-playwright"}
 CHROME_ARGS = "CHROME_DEVTOOLS_AXI_CHROME_ARGS"  # split on whitespace by axi's bridge
 CHROME_NO_SANDBOX = "--no-sandbox"
+# The guard's mark, its id up to a blank or the quote Claude Code closes the command with.
+CALL_MARK = re.compile(r"""# team-agent ([^\s'"]*)""")
+CALL_ID = re.compile(r"[A-Za-z0-9_-]+")
+PASSED_ON = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT)
 ENTRIES = {"shell": "AGENT_TEAM_CONFINE_SHELL", "prefix": "AGENT_TEAM_CONFINE_PREFIX"}
 
 
@@ -306,22 +357,28 @@ def _listed_roots(home, kept):
     return roots
 
 
-def read_session(path):
-    """The session file's object, as bin/lib/confine-session wrote it; Refused on any other."""
+def _open_own(path, named):
+    """A descriptor of the regular file at path, which only this user can write; Refused on any other."""
+    untrusted = f"the {named} {path} is a link, no regular file, another user's, or writable by group or others"
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError as error:
         if error.errno == errno.ELOOP:
-            raise Refused(f"the session file {path} is a link, no regular file, another user's, "
-                          "or writable by group or others") from error
-        raise Refused(f"cannot read the session file {path}: {error.strerror}") from error
+            raise Refused(untrusted) from error
+        raise Refused(f"cannot read the {named} {path}: {error.strerror}") from error
+    found = os.fstat(fd)
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.geteuid() or found.st_mode & 0o022:
+        os.close(fd)
+        raise Refused(untrusted)
+    return fd
+
+
+def read_session(path):
+    """The session file's object, as bin/lib/confine-session wrote it; Refused on any other."""
+    fd = _open_own(path, "session file")
     try:
-        found = os.fstat(fd)
-        if not stat.S_ISREG(found.st_mode) or found.st_uid != os.geteuid() or found.st_mode & 0o022:
-            raise Refused(f"the session file {path} is a link, no regular file, another user's, "
-                          "or writable by group or others")
         try:
-            session = json.loads(os.read(fd, found.st_size + 1).decode("utf-8"))
+            session = json.loads(os.read(fd, os.fstat(fd).st_size + 1).decode("utf-8"))
         except (OSError, ValueError) as error:
             raise Refused(f"cannot read the session file {path}: {error}") from error
     finally:
@@ -345,6 +402,31 @@ def read_session(path):
     if not (os.path.isabs(shell) and os.path.isfile(shell) and os.access(shell, os.X_OK)):
         raise Refused(f"the session file {path} names the shell {shell}, which is no program")
     return session
+
+
+def call_file(path, command):
+    """The file of the call the last mark in the command's words names, beside the session file;
+    None with no mark, or one that names no file."""
+    marks = [mark for word in command for mark in CALL_MARK.findall(word)]
+    if not marks or not CALL_ID.fullmatch(marks[-1]):
+        return None
+    found = os.path.join(os.path.dirname(path), "calls", f"{marks[-1]}.json")
+    return found if os.path.lexists(found) else None
+
+
+def call_lock(call):
+    """The lock beside the call file, taken shared: held until the last copy of the descriptor closes."""
+    path = call[:-len("json")] + "lock"
+    fd = _open_own(path, "call's lock")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+    except OSError as error:
+        raise Refused(f"cannot take the call's lock {path}: {error.strerror}") from error
+    # The guard removes a call that has ended under the lock this waited for, and what the call held
+    # may be another's by now.
+    if os.fstat(fd).st_nlink == 0:
+        raise Refused(f"cannot read the call's lock {path}: {os.strerror(errno.ENOENT)}")
+    return fd
 
 
 def _git_common(path, named, kept):
@@ -591,6 +673,153 @@ def _seatbelt_command(command, roots, rules):
     return [SANDBOX_EXEC, "-p", seatbelt_profile(roots, rules)] + command
 
 
+def _run(command, wrapped=False):
+    """Runs the command in this process's place; returns an exit status only when it cannot."""
+    try:
+        os.execvp(command[0], command)
+    except OSError as error:
+        if wrapped:
+            print(f"confine: cannot enter the Seatbelt profile: cannot run {SANDBOX_EXEC}: {error.strerror}",
+                  file=sys.stderr)
+            return 3
+        print(f"confine: cannot run {command[0]}: {error.strerror}", file=sys.stderr)
+        return 127 if error.errno == errno.ENOENT else 126
+
+
+def _above_stdio(fd):
+    """The descriptor, or a copy of it above 0, 1 and 2, any of which the caller may have closed."""
+    if fd > 2:
+        return fd
+    copy = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 3)
+    os.close(fd)
+    return copy
+
+
+def _pipe():
+    return [_above_stdio(end) for end in os.pipe()]
+
+
+def _run_kept(command, lock):
+    """Runs the command as a grandchild under a keeper, which holds the lock until every process the
+    command left has ended; returns, or dies by, what the command ended with."""
+    lock, group = _above_stdio(lock), os.getpgrp()
+    signals, status = _pipe(), _pipe()
+    # Blocked until each process has its own answer to them, so none is lost on the way.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, PASSED_ON)
+    if os.fork() == 0:
+        try:
+            os.close(signals[1])
+            os.close(status[0])
+            _keep(command, lock, signals[0], status[1], group, mask)
+        finally:
+            os._exit(3)
+    for fd in (lock, signals[0], status[1]):
+        os.close(fd)
+    os.set_blocking(signals[1], False)
+    # The interpreter itself writes each signal's number to the keeper, whatever this process does.
+    signal.set_wakeup_fd(signals[1], warn_on_full_buffer=False)
+    for number in PASSED_ON:
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda *_: None)
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    ended = os.read(status[0], 16)
+    # The command has ended: a signal that comes while the interpreter ends must not replace its
+    # code.
+    signal.pthread_sigmask(signal.SIG_BLOCK, PASSED_ON)
+    if not ended:
+        print("confine: the call's keeper ended before its shell", file=sys.stderr)
+        return 3
+    ended = int(ended)
+    if not os.WIFSIGNALED(ended):
+        return os.WEXITSTATUS(ended)
+    _die_by(os.WTERMSIG(ended))
+    return 128 + os.WTERMSIG(ended)
+
+
+def _die_by(number):
+    """Ends this process as the signal ended the command, with no core of its own."""
+    signal.set_wakeup_fd(-1)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if number != signal.SIGKILL:
+        signal.signal(number, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [number])
+    os.kill(os.getpid(), number)
+
+
+def _keep(command, lock, signals, status, group, mask):
+    """The keeper: out of the call's group, the parent of all the command leaves behind."""
+    os.setpgid(0, 0)
+    if _libc().prctl(ctypes.c_int(PR_SET_CHILD_SUBREAPER), ctypes.c_ulong(1), ctypes.c_ulong(0),
+                     ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:
+        print(f"confine: cannot keep what the call leaves behind: {_error()}", file=sys.stderr)
+        os.write(status, b"%d" % (3 << 8))
+        return
+    child_ended = _pipe()
+    os.set_blocking(child_ended[1], False)
+    signal.set_wakeup_fd(child_ended[1], warn_on_full_buffer=False)
+    on_child = signal.signal(signal.SIGCHLD, lambda *_: None)
+    shell = os.fork()
+    if shell == 0:
+        try:
+            os.setpgid(0, group)
+            signal.signal(signal.SIGCHLD, on_child)
+            if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+                signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            os._exit(_run(command))
+        finally:
+            os._exit(3)
+    _drop_all_but(lock, signals, status, *child_ended)
+    os.chdir("/")
+    waited = select.poll()
+    waited.register(signals, select.POLLIN)
+    waited.register(child_ended[0], select.POLLIN)
+    while (left := _reap(shell)) is None:
+        for fd, _ in waited.poll():
+            numbers = os.read(fd, 512)
+            if fd == signals:
+                for number in numbers or [signal.SIGKILL]:
+                    os.kill(shell, number)
+                if not numbers:  # the call's first process is gone, so nobody waits for the shell
+                    waited.unregister(signals)
+    try:
+        os.write(status, b"%d" % left)
+    except BrokenPipeError:
+        pass
+    os.close(status)
+    try:
+        while True:
+            os.wait()
+    except ChildProcessError:
+        os._exit(0)
+
+
+def _reap(shell):
+    """Reaps every child that has ended; the shell's wait status when it is among them, else None."""
+    left = None
+    while True:
+        try:
+            pid, status = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return left
+        if pid == 0:
+            return left
+        if pid == shell:
+            left = status
+
+
+def _drop_all_but(*kept):
+    """Closes every other descriptor, so no reader of the call's output waits for the keeper."""
+    null = os.open(os.devnull, os.O_RDONLY)
+    for fd in range(3):
+        os.dup2(null, fd)
+    low = 3
+    for fd in sorted(kept):
+        os.closerange(low, fd)
+        low = fd + 1
+    os.closerange(low, os.sysconf("SC_OPEN_MAX"))
+
+
 def _usage():
     print(__doc__.split("\n\n")[1], file=sys.stderr)
     return 2
@@ -624,9 +853,20 @@ def main(argv):
             if not os.path.isdir(root):
                 raise Refused(f"--root names no directory: {root}")
         roots = [os.path.realpath(root) for root in roots]
-        tmp, rules, env, seatbelt, wrapped = None, None, {}, False, False
+        tmp, rules, env, seatbelt, wrapped, lock = None, None, {}, False, False, None
         if session_file is not None:
             session = read_session(session_file)
+            calls = session.get("calls", False)
+            if calls is not True and calls is not False:
+                raise Refused(f"the session file {session_file} names a calls that is neither true nor false")
+            if calls and sys.platform != "linux":
+                raise Refused(f"the session file {session_file} gives a call a write set of its own, which needs Linux")
+            call = call_file(session_file, command) if calls else None
+            if call is not None:
+                session_file, session = call, read_session(call)
+                if session.get("writes") is None:
+                    raise Refused(f"the call file {call} names no writes")
+                lock = call_lock(call)
             seatbelt = _seatbelt_on(session)
             entries = _write_entries(session_file, session)
             if entries is not None and roots:
@@ -676,15 +916,13 @@ def main(argv):
     except Refused as refused:
         print(f"confine: {refused}", file=sys.stderr)
         return 3
+    if lock is None:
+        return _run(command, wrapped)
     try:
-        os.execvp(command[0], command)
+        return _run_kept(command, lock)
     except OSError as error:
-        if wrapped:
-            print(f"confine: cannot enter the Seatbelt profile: cannot run {SANDBOX_EXEC}: {error.strerror}",
-                  file=sys.stderr)
-            return 3
-        print(f"confine: cannot run {command[0]}: {error.strerror}", file=sys.stderr)
-        return 127 if error.errno == errno.ENOENT else 126
+        print(f"confine: cannot start the call's keeper: {error.strerror}", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

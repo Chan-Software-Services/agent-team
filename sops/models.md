@@ -17,7 +17,7 @@ This SOP says what the file holds, how a launch reads it, what each launch logs,
   ```
   The last three lines are examples; the file ships as `tests/fixtures/models.toml`, its header comment and the one `default` line, Opus at `high`, today's choice for every session.
 - A key is a category, then optionally ` project=<registry name>` and then ` path=<path>`, in that order, with single spaces between.
-  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `memory-review`, `queue-audit`, `topic` or `optimize`.
+  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture`, `memory-review`, `queue-audit`, `notes-look`, `topic` or `optimize`.
   A project is a name `team project --list` gives.
 - The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team models --check` refuses as "quote the key".
 - A value's fields are each optional, and a line names at least one:
@@ -41,12 +41,13 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `planner.retro` | the template `retro` |
 | `planner.architecture` | the template `architecture` |
 | `planner.queue-audit` | the template `queue-audit` |
+| `planner.notes-look` | the template `notes-look` |
 | `planner.load-check` | a planner of T0, the load check |
 | `builder` | the template `guide`, and a builder whose brief has no template |
 | `builder.ticket`, `builder.deliver`, `builder.fix`, `builder.round`, `builder.merge-base` | the templates `builder-ticket`, `builder-deliver`, `builder-fix`, `builder-round`, `builder-merge-base` |
 | `builder.load-check` | a builder of T0 |
 | `reviewer` | a reviewer whose brief has no template |
-| `reviewer.review` | the template `reviewer` |
+| `reviewer.review` | the templates `reviewer` and `guard-review` |
 | `reviewer.rereview` | the template `rereview` |
 | `reviewer.verify` | the template `verify`, a body-only round's re-review |
 | `reviewer.load-check` | a reviewer of T0 |

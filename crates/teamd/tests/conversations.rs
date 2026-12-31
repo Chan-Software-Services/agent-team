@@ -1,12 +1,12 @@
 #![cfg(test)]
 
-mod common;
-mod served;
+mod home;
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::panic::{self, AssertUnwindSafe};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events, Next};
@@ -16,11 +16,11 @@ use team_api::wire::{
     PostTo,
 };
 use team_model::error::Class;
+use teamd::background::Background;
 use teamd::posts::OPENINGS_WAIT;
 
-use served::{END_WAIT, Home, Service, answer, door_job, posted, until};
+use home::{END_WAIT, Home, OPENED, Service, answer, door_job, posted, seen};
 
-const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:02Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
 const INTERVIEW: &str = r#"{"ts":"2026-12-07T10:00:03Z","task":"T1","event":"interview-conversation","conversation":{"door":"discord","id":"800"}}"#;
 const IMAGE: &str = r#"{"ts":"2026-12-07T10:00:04Z","task":"T1","event":"attachment-posted","conversation_kind":"interview","conversation":{"door":"discord","id":"800"},"message":{"door":"discord","id":"901"},"file":"a.png"}"#;
@@ -34,8 +34,13 @@ const SETTLED_WAIT: Duration = Duration::from_secs(10);
 const QUIET: Duration = Duration::from_millis(500);
 
 fn held(lines: &[&str]) -> Home {
-    let home = Home::with(lines);
-    home.hold_lease();
+    let home = Home::new();
+    home.registry(&[("proj", "")]);
+    home.accept_every_scan();
+    home.mark_no_real_data();
+    for line in lines {
+        home.append_outside(line);
+    }
     home
 }
 
@@ -49,38 +54,35 @@ fn opening(kind: ConversationKind, task: Option<&str>) -> ConversationOpenReques
 }
 
 fn open(
-    home: &Home,
+    client: Client,
     request: ConversationOpenRequest,
 ) -> thread::JoinHandle<Result<ConversationOpenAnswer, ClientError>> {
-    let (runtime, records) = (home.agent_runtime(), home.records());
-    thread::spawn(move || Client::connect(&runtime, &records)?.conversation_open(&request))
+    thread::spawn(move || client.conversation_open(&request))
 }
 
-fn gone_caller(home: &Home, request: &ConversationOpenRequest) {
+fn gone_caller(client: Client, request: &ConversationOpenRequest) {
     let body = serde_json::to_string(request).expect("the opening");
     let request = format!(
         "POST /v1/conversations/open HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
-    let mut caller = UnixStream::connect(home.client().socket()).expect("the socket");
+    let mut caller = UnixStream::connect(client.socket()).expect("the socket");
     caller.write_all(request.as_bytes()).expect("the request");
     thread::sleep(QUIET);
     drop(caller);
 }
 
 fn archive(
-    home: &Home,
+    client: Client,
     id: &str,
 ) -> thread::JoinHandle<Result<ConversationArchiveAnswer, ClientError>> {
-    let (runtime, records) = (home.agent_runtime(), home.records());
     let request = ConversationArchiveRequest {
         conversation: id.to_owned(),
     };
-    thread::spawn(move || Client::connect(&runtime, &records)?.conversation_archive(&request))
+    thread::spawn(move || client.conversation_archive(&request))
 }
 
-fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
-    let (runtime, records) = (home.agent_runtime(), home.records());
+fn retract(client: Client, message: &str) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
     let request = PostRequest {
         to: PostTo::Interview,
         task: Some("T1".to_owned()),
@@ -91,24 +93,12 @@ fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, 
         thread: None,
         release: false,
     };
-    thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
+    thread::spawn(move || client.post(&request))
 }
 
-fn post(home: &Home) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
-    let (runtime, records) = (home.agent_runtime(), home.records());
-    let file = home.root.join("post.txt");
-    std::fs::write(&file, "the text").expect("the post's text");
-    let request = PostRequest {
-        to: PostTo::Task,
-        task: Some("T1".to_owned()),
-        file: Some(file),
-        attach: Vec::new(),
-        retract: None,
-        call: None,
-        thread: None,
-        release: false,
-    };
-    thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
+fn post(home: &Home, client: Client) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
+    let request = home.post_to_t1();
+    thread::spawn(move || client.post(&request))
 }
 
 fn opened_as(id: &str) -> team_api::wire::DoorJobResult {
@@ -139,7 +129,9 @@ fn no_job_within(door: &Client, events: &mut Events, wait: Duration) {
 }
 
 fn killed_with(home: &Home, service: &mut Service) {
-    service.kill();
+    let child = service.child();
+    child.kill().expect("teamd is killed");
+    child.wait().expect("teamd is reaped");
     assert_eq!(home.effects().len(), 1, "{}", home.text());
 }
 
@@ -165,9 +157,12 @@ fn notices(home: &Home) -> Vec<Value> {
 fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notice_that_closes_once_it_is_opened()
  {
     let home = held(&[OPENED]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let caller = open(&home, opening(ConversationKind::Task, Some("T1")));
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
+    let caller = open(
+        home.program().client(),
+        opening(ConversationKind::Task, Some("T1")),
+    );
     job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     killed_with(&home, &mut service);
     let _cut = caller.join().expect("the caller ends");
@@ -189,8 +184,8 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
         )
     );
 
-    let mut again = home.serve();
-    let (door, mut jobs) = home.door();
+    let again = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     let notice = job_of(&door, &mut jobs, DoorJobKind::Post);
     let settles = settled(&home, "conversation-open");
     assert_eq!(settles.len(), 1, "{}", home.text());
@@ -226,15 +221,18 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
             .is_some_and(|posted| posted.contains("may have opened a thread no line names")),
         "{notice:?}"
     );
-    door.door_result(&notice.id, &posted("601"))
+    door.door_result(&notice.id, &answer(&posted("601")))
         .expect("the notice's post is taken");
     assert!(
-        until(SETTLED_WAIT, || !home.events("item-surfaced").is_empty()),
+        seen(SETTLED_WAIT, || !home.events("item-surfaced").is_empty()),
         "{}",
         home.text()
     );
 
-    let caller = open(&home, opening(ConversationKind::Task, Some("T1")));
+    let caller = open(
+        home.program().client(),
+        opening(ConversationKind::Task, Some("T1")),
+    );
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     door.door_result(&job.id, &opened_as("700"))
         .expect("the opening's answer is taken");
@@ -265,10 +263,10 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
     );
     assert_eq!(again.stop().code(), Some(0));
 
-    let mut third = home.serve();
-    let (_door, _jobs) = home.door();
+    let third = home.program().serve();
+    let (_door, _jobs) = home.program().door();
     assert!(
-        until(SETTLED_WAIT, || !home.events("item-closed").is_empty()),
+        seen(SETTLED_WAIT, || !home.events("item-closed").is_empty()),
         "{}",
         home.text()
     );
@@ -280,11 +278,17 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
 fn two_openings_of_one_tasks_conversation_at_once_make_one_door_job_and_the_second_answers_the_firsts_id()
  {
     let home = held(&[OPENED]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let first = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let first = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
-    let second = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    let second = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
     no_job_within(&door, &mut jobs, QUIET);
     door.door_result(&job.id, &opened_as("700"))
         .expect("the opening's answer is taken");
@@ -302,18 +306,21 @@ fn two_openings_of_one_tasks_conversation_at_once_make_one_door_job_and_the_seco
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(home.events("interview-conversation").len(), 1);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 2);
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_and_never_made_later() {
     let home = held(&[OPENED]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let first = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let first = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     let asked = std::time::Instant::now();
-    let second = open(&home, opening(ConversationKind::Assistant, None));
+    let second = open(engine.client(), opening(ConversationKind::Assistant, None));
     let refused = second
         .join()
         .expect("the caller ends")
@@ -341,19 +348,22 @@ fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_and_ne
     assert_eq!((answer.conversation.as_str(), answer.opened), ("700", true));
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 2);
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn an_opening_whose_caller_goes_while_it_waits_for_its_turn_is_never_made() {
     let home = held(&[OPENED]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let first = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let first = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
-    gone_caller(&home, &opening(ConversationKind::Assistant, None));
+    gone_caller(engine.client(), &opening(ConversationKind::Assistant, None));
     let third = open(
-        &home,
+        engine.client(),
         ConversationOpenRequest {
             name: "the next one".to_owned(),
             ..opening(ConversationKind::Assistant, None)
@@ -373,15 +383,59 @@ fn an_opening_whose_caller_goes_while_it_waits_for_its_turn_is_never_made() {
     third.join().expect("the caller ends").expect("opened");
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 4);
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
+}
+
+const UNSETTLED_STOP_WAIT: Duration = Duration::from_secs(3);
+
+#[test]
+fn a_stop_fails_with_teamds_log_while_an_effect_it_began_is_not_settled() {
+    let home = held(&[OPENED]);
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let _caller = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
+    job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let stopping = Instant::now();
+    let failure = panic::catch_unwind(AssertUnwindSafe(|| {
+        engine.stop_within(UNSETTLED_STOP_WAIT);
+    }))
+    .expect_err("the stop passed with the opening unanswered");
+    let waited = stopping.elapsed();
+    let said = failure
+        .downcast_ref::<String>()
+        .expect("the failure's words");
+    assert!(
+        said.contains("stops once the 1 begun are settled"),
+        "{said}"
+    );
+    assert!(waited < END_WAIT, "{waited:?}");
+}
+
+#[test]
+fn an_engine_dropped_with_an_effect_it_began_still_open_does_not_wait_for_it() {
+    let home = held(&[OPENED]);
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let _caller = open(
+        engine.client(),
+        opening(ConversationKind::Interview, Some("T1")),
+    );
+    job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let dropping = Instant::now();
+    drop(engine);
+    let waited = dropping.elapsed();
+    assert!(waited < END_WAIT, "{waited:?}");
 }
 
 #[test]
 fn an_opening_the_door_refuses_is_settled_failed_with_its_reason_and_the_next_one_may_try_again() {
     let home = held(&[OPENED]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let caller = open(&home, opening(ConversationKind::Task, Some("T1")));
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
+    let caller = open(engine.client(), opening(ConversationKind::Task, Some("T1")));
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     door.door_result(&job.id, &failed("refused", "Missing Permissions"))
         .expect("the refusal is taken");
@@ -396,7 +450,7 @@ fn an_opening_the_door_refuses_is_settled_failed_with_its_reason_and_the_next_on
         (&json!("failed"), &json!("Missing Permissions"))
     );
 
-    let caller = open(&home, opening(ConversationKind::Task, Some("T1")));
+    let caller = open(engine.client(), opening(ConversationKind::Task, Some("T1")));
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
     door.door_result(&job.id, &opened_as("700"))
         .expect("the opening's answer is taken");
@@ -411,17 +465,17 @@ fn an_opening_the_door_refuses_is_settled_failed_with_its_reason_and_the_next_on
         .collect();
     assert_eq!(outcomes, [json!("failed"), json!("done")]);
     assert_eq!(home.events("conversation").len(), 1);
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn a_conversation_archived_opened_again_in_discord_and_archived_again_is_claimed_and_settled_twice()
 {
     let home = held(&[OPENED, CONVERSATION]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
     for _ in 0..2 {
-        let caller = archive(&home, "500");
+        let caller = archive(engine.client(), "500");
         let job = job_of(&door, &mut jobs, DoorJobKind::ConversationArchive);
         door.door_result(&job.id, &answer(&json!({"already": false})))
             .expect("the archive's answer is taken");
@@ -464,16 +518,16 @@ fn a_conversation_archived_opened_again_in_discord_and_archived_again_is_claimed
             "{line}"
         );
     }
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn an_archiving_is_claimed_before_its_door_job_so_one_cut_off_after_it_is_settled_as_interrupted_with_no_notice()
  {
     let home = held(&[OPENED, CONVERSATION]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let caller = archive(&home, "500");
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
+    let caller = archive(home.program().client(), "500");
     job_of(&door, &mut jobs, DoorJobKind::ConversationArchive);
     killed_with(&home, &mut service);
     let _cut = caller.join().expect("the caller ends");
@@ -499,9 +553,9 @@ fn an_archiving_is_claimed_before_its_door_job_so_one_cut_off_after_it_is_settle
         "{claimed}"
     );
 
-    let mut again = home.serve();
+    let again = home.program().serve();
     assert!(
-        until(SETTLED_WAIT, || !settled(&home, "conversation-archive")
+        seen(SETTLED_WAIT, || !settled(&home, "conversation-archive")
             .is_empty()),
         "{}",
         home.text()
@@ -526,17 +580,17 @@ fn an_archiving_is_claimed_before_its_door_job_so_one_cut_off_after_it_is_settle
 #[test]
 fn a_retract_cut_off_after_its_act_is_logged_as_retracted_by_its_retry() {
     let home = held(&[OPENED, INTERVIEW, IMAGE]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let caller = retract(&home, "901");
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
+    let caller = retract(home.program().client(), "901");
     job_of(&door, &mut jobs, DoorJobKind::Retract);
     killed_with(&home, &mut service);
     let _cut = caller.join().expect("the caller ends");
 
-    let mut again = home.serve();
-    let (door, mut jobs) = home.door();
+    let again = home.program().serve();
+    let (door, mut jobs) = home.program().door();
     assert!(
-        until(SETTLED_WAIT, || !settled(&home, "attachment-retract")
+        seen(SETTLED_WAIT, || !settled(&home, "attachment-retract")
             .is_empty()),
         "{}",
         home.text()
@@ -545,7 +599,7 @@ fn a_retract_cut_off_after_its_act_is_logged_as_retracted_by_its_retry() {
         settled(&home, "attachment-retract")[0]["detail"],
         json!(RETRACT_INTERRUPTED)
     );
-    let caller = retract(&home, "901");
+    let caller = retract(home.program().client(), "901");
     let job = job_of(&door, &mut jobs, DoorJobKind::Retract);
     door.door_result(
         &job.id,
@@ -592,8 +646,8 @@ fn of_an_interrupted_opening_archiving_and_retract_only_the_opening_opens_a_noti
             .to_string(),
         );
     }
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let engine = home.serve(&[Background::OwnNotices]);
+    let (door, mut jobs) = engine.door();
     let notice = job_of(&door, &mut jobs, DoorJobKind::Post);
     let details: Vec<(Value, Value)> = home
         .events("effect-settled")
@@ -618,27 +672,28 @@ fn of_an_interrupted_opening_archiving_and_retract_only_the_opening_opens_a_noti
         "{}",
         opened[0]
     );
-    door.door_result(&notice.id, &posted("601"))
+    door.door_result(&notice.id, &answer(&posted("601")))
         .expect("the notice's post is taken");
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }
 
 #[test]
 fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() {
     let home = held(&[OPENED, CONVERSATION]);
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
-    let caller = post(&home);
+    let mut service = home.program().serve();
+    let (door, mut jobs) = home.program().door();
+    let caller = post(&home, home.program().client());
     let job = job_of(&door, &mut jobs, DoorJobKind::Post);
     service.signal("TERM");
     assert!(
-        until(SETTLED_WAIT, || home.log().contains("SIGTERM")),
+        seen(SETTLED_WAIT, || home.program().log().contains("SIGTERM")),
         "{}",
-        home.log()
+        home.program().log()
     );
 
     let before = home.text();
     let refused = home
+        .program()
         .client()
         .conversation_open(&opening(ConversationKind::Assistant, None))
         .expect_err("an opening during a drain is refused");
@@ -653,7 +708,7 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
     );
     assert_eq!(home.text(), before);
 
-    door.door_result(&job.id, &posted("601"))
+    door.door_result(&job.id, &answer(&posted("601")))
         .expect("the post's result is taken");
     caller.join().expect("the caller ends").expect("the post");
     assert_eq!(service.wait(END_WAIT).code(), Some(0));
@@ -663,8 +718,8 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
 fn a_fenced_machine_opens_no_conversation_of_any_kind_and_makes_no_door_job() {
     let home = held(&[OPENED]);
     home.fence("2026-12-07T09:00:00Z");
-    let mut service = home.serve();
-    let (door, mut jobs) = home.door();
+    let engine = home.serve(&[]);
+    let (door, mut jobs) = engine.door();
     let before = home.text();
     for (kind, task, says) in [
         (
@@ -683,7 +738,7 @@ fn a_fenced_machine_opens_no_conversation_of_any_kind_and_makes_no_door_job() {
             "opens no interview thread; the coordinator on the holder does.",
         ),
     ] {
-        let refused = open(&home, opening(kind, task))
+        let refused = open(engine.client(), opening(kind, task))
             .join()
             .expect("the caller ends")
             .expect_err("a fenced machine opens nothing");
@@ -692,5 +747,5 @@ fn a_fenced_machine_opens_no_conversation_of_any_kind_and_makes_no_door_job() {
         no_job_within(&door, &mut jobs, QUIET);
     }
     assert_eq!(home.text(), before);
-    assert_eq!(service.stop().code(), Some(0));
+    engine.stop();
 }

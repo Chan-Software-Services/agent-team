@@ -57,7 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn a_line_with_no_v_is_version_0_and_a_held_v_is_a_whole_number() {
+fn the_current_version_is_6_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 6);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -190,7 +191,7 @@ fn a_historical_kind_reads_on_a_version_0_line_alone_and_any_other_unknown_kind_
             )
         );
     }
-    for version in [0, 1, 2, 3] {
+    for version in 0..=CURRENT_VERSION {
         let line = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "plan-reddy",
             "v": version, "writer": "w", "prev": "00"});
         assert_eq!(
@@ -296,7 +297,7 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
     for version in [0, 1] {
         assert_eq!(read(&line(version, "w")).kind(), "conversation");
     }
-    for version in [2, 3] {
+    for version in 2..=CURRENT_VERSION {
         assert_eq!(
             refusal(1, &line(version, "w")).1,
             "line 1 does not read as an event: unknown event kind 'thread'"

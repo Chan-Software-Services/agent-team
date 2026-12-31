@@ -52,7 +52,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # The base as ci.yml's rust job names it, whose comment says which.
+      # The pull request's base branch or the commit the queue built on; a run by hand names none.
       - name: Ask whether the change reaches a Rust path
         id: paths
         env:

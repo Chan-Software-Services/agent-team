@@ -13,13 +13,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_core::held::{Held, Text};
 use team_core::ledger::{
-    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
-    cut_torn, fold, last_event, lifecycle_from, task_events, written,
+    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, contracted,
+    cut_torn, fold, last_event, lifecycle_from, task_events,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
 use team_model::contract::CONTRACT;
 use team_model::error::{Class, LedgerReason, Reason};
+use team_model::event::compact;
 use team_model::lease::Anchor;
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
@@ -95,7 +96,7 @@ impl Home {
                 &self.platform,
                 &Request {
                     writer: name.to_owned(),
-                    event: input.to_owned(),
+                    event: ledger::read(input, name)?,
                     wait: None,
                     key: None,
                 },
@@ -115,7 +116,10 @@ impl Home {
     ) -> Result<Vec<Appended>, team_model::error::Error> {
         let batch = Batch {
             writer: writer.to_owned(),
-            events: events.iter().map(|&event| event.to_owned()).collect(),
+            events: events
+                .iter()
+                .map(|event| ledger::read(event, writer))
+                .collect::<Result<_, _>>()?,
             wait: None,
             key: None,
         };
@@ -249,19 +253,6 @@ fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_ref
     assert_eq!(
         refused.to_string(),
         "refusing a ledger event: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
-    );
-}
-
-#[test]
-fn the_compact_form_is_jqs() {
-    let past_u64 = format!("1{}1", "0".repeat(19));
-    let value: Value = serde_json::from_str(&format!(
-        r#"{{"a": "x\u007fy\n\u0001", "b": 1.0, "c": {past_u64}, "d": [1, {{"e": null}}]}}"#
-    ))
-    .expect("JSON");
-    assert_eq!(
-        compact(&value),
-        format!(r#"{{"a":"x\u007fy\n\u0001","b":1.0,"c":{past_u64},"d":[1,{{"e":null}}]}}"#)
     );
 }
 
@@ -742,7 +733,8 @@ fn the_gate_takes_every_real_line_the_contract_takes() {
             continue;
         };
         taken += 1;
-        if written(event, writer).is_err() {
+        let gate = ledger::read_value(event, writer).and_then(|event| contracted(&event, writer));
+        if gate.is_err() {
             refused += 1;
         }
     }
@@ -763,7 +755,7 @@ fn a_lock_held_past_the_wait_is_a_conflict() {
         &home.platform,
         &Request {
             writer: "team-merge".to_owned(),
-            event: QUEUED.to_owned(),
+            event: ledger::read(QUEUED, "team-merge").expect("the event reads"),
             wait: Some(Duration::from_secs(1)),
             key: None,
         },
@@ -1078,21 +1070,27 @@ fn a_lease_anchored_on_the_torn_bytes_is_extended_by_the_cut_ledger() {
     assert_eq!(Anchor::of(&home.bytes()), anchored);
 }
 
+const NEWER: u64 = CURRENT_VERSION + 1;
+
+fn newer_line() -> String {
+    format!("{{\"task\":\"T1\",\"event\":\"x\",\"v\":{NEWER}}}\n")
+}
+
+fn newer_words(line: u64) -> String {
+    format!(
+        "line {line} is schema version {NEWER}, newer than this team-model's {CURRENT_VERSION}: build the current teamd"
+    )
+}
+
 #[test]
 fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
     let home = Home::new();
-    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":999,\"prev\":\"x\"}\n";
+    let text = format!("{{\"task\":\"T1\"}}\n{{\"task\":\"T1\",\"v\":{NEWER},\"prev\":\"x\"}}\n");
     let mut writer = home.open(TABLE.lifecycle_from);
-    home.write(text);
+    home.write(&text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-merge", QUEUED)),
-        (
-            Class::Unavailable,
-            format!(
-                "line 2 is schema version 999, newer than this team-model's {CURRENT_VERSION}: \
-                 build the current teamd"
-            )
-        )
+        (Class::Unavailable, newer_words(2))
     );
     assert_eq!(home.text(), text);
 }
@@ -1100,15 +1098,14 @@ fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
 #[test]
 fn a_newer_version_line_above_the_last_one_refuses_the_append() {
     let home = Home::new();
-    let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":999}\n{\"task\":\"T2\"}\n";
+    let text = format!(
+        "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":{NEWER}}}\n{{\"task\":\"T2\"}}\n"
+    );
     let mut writer = home.open(TABLE.lifecycle_from);
-    home.write(text);
+    home.write(&text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-log", DONE)).1,
-        format!(
-            "line 1 is schema version 999, newer than this team-model's {CURRENT_VERSION}: build \
-             the current teamd"
-        )
+        newer_words(1)
     );
     assert_eq!(home.text(), text);
 }
@@ -1326,7 +1323,7 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
         task_events(&home.held(), "T3").expect("no lines"),
         Vec::<Value>::new()
     );
-    home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":999}\n");
+    home.write(&newer_line());
     assert_eq!(
         task_events(&home.held(), "T1")
             .expect_err("a newer line")
@@ -1353,11 +1350,8 @@ fn task_events_and_tasks_of_read_a_moved_repos_url_as_its_new_owners() {
 #[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
-    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":999}\n");
-    let words = format!(
-        "line 2 is schema version 999, newer than this team-model's {CURRENT_VERSION}: build the \
-         current teamd"
-    );
+    home.write(&format!("{{\"task\":\"T1\"}}\n{}", newer_line()));
+    let words = newer_words(2);
     let errors = [
         check_contract(&home.platform, &home.ledger()).map(|_| ()),
         check_lifecycle(&home.platform, &home.ledger(), None).map(|_| ()),
@@ -1373,7 +1367,7 @@ fn every_reader_refuses_a_newer_version_line() {
             error.reason,
             Reason::Ledger(LedgerReason::NewerSchema {
                 line: 2,
-                version: 999
+                version: NEWER
             })
         ));
     }
@@ -1426,9 +1420,7 @@ fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_wi
         last_event(&home.held(), answered("T3")).expect("none"),
         None
     );
-    home.write(&format!(
-        "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":999}}\n"
-    ));
+    home.write(&format!("{first}\n{}", newer_line()));
     assert_eq!(
         last_event(&home.held(), answered("T2"))
             .expect_err("a newer line")

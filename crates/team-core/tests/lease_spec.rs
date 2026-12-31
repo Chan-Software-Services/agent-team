@@ -12,6 +12,7 @@ use quint_connect::{Driver, State, Step};
 use serde::Deserialize;
 use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
+use team_core::ledger;
 use team_core::writer::{Answer, Request, Writer};
 use team_harness::fake::FakeHarness;
 use team_model::error::{Error, LeaseReason, Reason};
@@ -422,6 +423,7 @@ impl Lease2Spec {
             r#"{{"ts":"{START}","task":"T1","event":"conversation","conversation":{{"door":"discord","id":"{}"}}}}"#,
             self.next_line
         );
+        let event = ledger::read(&event, "teamd")?;
         let Machine {
             platform, writer, ..
         } = self.machine_mut(name)?;

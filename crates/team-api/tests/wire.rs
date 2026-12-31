@@ -13,8 +13,9 @@ use team_api::door::{
     PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
 };
 use team_api::wire::{
-    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FrameFault,
-    InboxAnswer, LeaseStatus, MemoryDueQuery, StreamFrame, UnreadJob, http_status, socket_path,
+    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FindingsLookQuery,
+    FindingsLookQueryError, FrameFault, InboxAnswer, LeaseStatus, MemoryDueQuery, StreamFrame,
+    UnreadJob, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
@@ -490,28 +491,6 @@ fn sessions_carries_the_specs_shape() {
     );
 }
 
-#[test]
-fn an_uptake_query_names_its_tool_and_takes_optional_bounds() {
-    let read: team_api::wire::UptakeQuery =
-        serde_json::from_value(serde_json::json!({"tool": "codegraph"})).expect("parses");
-    assert_eq!(
-        read,
-        team_api::wire::UptakeQuery {
-            tool: team_api::wire::UptakeTool::Codegraph,
-            project: None,
-            since: None,
-            until: None,
-            split: None,
-        }
-    );
-    assert!(
-        serde_json::from_value::<team_api::wire::UptakeQuery>(
-            serde_json::json!({"tool": "serena"})
-        )
-        .is_err()
-    );
-}
-
 fn reference(id: &str) -> DoorRef {
     DoorRef::discord(id).expect("a Discord id")
 }
@@ -541,6 +520,7 @@ fn each_kind_of_job() -> Vec<DoorJob> {
             mentions: DoorMentions::None,
             mention_owner: true,
             flags: 4096,
+            followed_by: Vec::new(),
         })),
         job(DoorWork::Edit(EditJob {
             message: reference("1001"),
@@ -624,6 +604,7 @@ fn each_type_of_answer_is_the_json_the_door_gave_before_the_answers_were_typed()
             name: "a.png".to_owned(),
         }],
         failure: Some(DoorFailure::new(DoorFailureClass::Unavailable, "cut")),
+        sectioned: false,
     };
     let given = [
         answer(&found),
@@ -770,59 +751,6 @@ fn a_door_jobs_kind_and_answer_are_named_by_its_type_alone() {
 }
 
 #[test]
-fn an_uptake_answer_carries_the_specs_keys() {
-    let answer = team_api::wire::UptakeAnswer {
-        groups: vec![team_api::wire::UptakeGroup {
-            role: "builder".to_owned(),
-            period: team_api::wire::UptakePeriod::After,
-            arm: team_api::wire::UptakeArm::Without,
-            sessions: 3,
-            read: 2,
-            missing: 1,
-            using: 1,
-            share: Some("50.0".to_owned()),
-            calls: 4,
-            mcp: 3,
-            cli: 1,
-            calls_per_session: Some("2.00".to_owned()),
-            calls_per_using: Some("4.00".to_owned()),
-            first: Some(team_api::wire::UptakeSpread {
-                median: 2,
-                min: 2,
-                max: 2,
-            }),
-            after_search: 1,
-            searches_per_session: Some("0.50".to_owned()),
-            reads_per_session: None,
-            end_context: Some(1200),
-            subagent_calls: 0,
-        }],
-        stop_rule: team_api::wire::UptakeStopRule {
-            read: 2,
-            using: 1,
-            share: Some("50.0".to_owned()),
-            under_a_third: false,
-        },
-    };
-    let value = serde_json::to_value(&answer).expect("serializes");
-    assert_eq!(value["groups"][0]["period"], "after");
-    assert_eq!(value["groups"][0]["arm"], "-");
-    assert_eq!(value["groups"][0]["first"]["median"], 2);
-    assert_eq!(
-        value["groups"][0]["reads_per_session"],
-        serde_json::Value::Null
-    );
-    assert_eq!(
-        value["stop_rule"],
-        serde_json::json!({"read": 2, "using": 1, "share": "50.0", "under_a_third": false})
-    );
-    assert_eq!(
-        serde_json::from_value::<team_api::wire::UptakeAnswer>(value).expect("reads back"),
-        answer
-    );
-}
-
-#[test]
 fn a_ledger_frame_carries_its_line_number_as_its_id_and_reads_back() {
     let line = serde_json::json!({"v": 2, "task": "T1", "event": "ran", "exit": 0});
     let frame = StreamFrame::Ledger {
@@ -906,6 +834,33 @@ fn a_memory_due_query_of_another_shape_is_refused_naming_it() {
             Err(format!(
                 "memory due takes only project=, list=true and limit= with a plain value, not {pair}"
             ))
+        );
+    }
+}
+
+#[test]
+fn a_findings_look_query_reads_back_as_it_was_sent_and_another_shape_is_refused() {
+    for list in [false, true] {
+        let asked = FindingsLookQuery {
+            project: "a_b.c".to_owned(),
+            list,
+        };
+        let sent = asked.to_query();
+        assert_eq!(FindingsLookQuery::parse(sent.strip_prefix('?')), Ok(asked));
+    }
+    for query in [
+        None,
+        Some("project="),
+        Some("project=a/b"),
+        Some("project=a&list=1"),
+        Some("list=true"),
+        Some("project=a&task=T1"),
+    ] {
+        let refused = FindingsLookQuery::parse(query).expect_err("another shape");
+        assert_eq!(refused, FindingsLookQueryError::NotAProjectAndList);
+        assert_eq!(
+            refused.to_string(),
+            "findings look takes a project= and list=true and no more"
         );
     }
 }

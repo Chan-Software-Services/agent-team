@@ -1,18 +1,22 @@
 #![cfg(test)]
 
 mod common;
+mod logged_values;
 
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use team_core::reports::intake::{self, Caller, Handling, Stamp, caller, event_line};
+use team_core::reports::intake::{self, Caller, Handling, caller};
 use team_core::reports::reviewer::{self, Facts};
 use team_harness::listing::SessionListing;
 use team_model::authority;
-use team_model::ids::TaskId;
+use team_model::error::Error;
+use team_model::event::{Failed, GatePairs, NewEvent, ReportStamp, Reported};
+use team_model::ids::{TaskId, Ts};
 use team_model::report::{Outcome, Report};
 use team_model::role::Role;
 use team_model::session::{SessionLife, TaskSession};
+use team_model::upcast::CURRENT_VERSION;
 
 const WORKTREE: &str = "/work/T7-03";
 const ID: &str = "20261202T213300Z-0a1b2c";
@@ -154,7 +158,7 @@ fn a_report_from_its_launch_appends_its_events() {
         panic!("{handling:?}");
     };
     assert_eq!(
-        events,
+        logged_values::values("T7", &events),
         [json!({"task": "T7", "event": "failed", "reason": "the base is gone"})]
     );
 }
@@ -255,35 +259,74 @@ fn a_kinds_own_refusals_are_the_verdicts_problems() {
     );
 }
 
+fn stamped(reported: Reported, kind: &str) -> Result<NewEvent, Error> {
+    intake::stamped(
+        reported,
+        &Ts::new("2026-12-02T21:33:01Z").unwrap(),
+        &TaskId::new("T7").unwrap(),
+        &ReportStamp::new(ID, kind, FULL_ID),
+        "teamd",
+    )
+}
+
+fn stamped_line(reported: Reported, kind: &str) -> String {
+    stamped(reported, kind).unwrap().line("teamd", "p").unwrap()
+}
+
+fn written(start: &str, kind: &str) -> String {
+    format!(
+        r#"{start},"report_id":"{ID}","report_kind":"{kind}","report_session":"{FULL_ID}","writer":"teamd","v":{CURRENT_VERSION},"prev":"p"}}"#
+    )
+}
+
 #[test]
-fn an_event_line_is_stamped_first_and_carries_the_reports_id_kind_and_session_last() {
-    let stamp = Stamp {
-        id: ID,
-        kind: "failed",
-        session: FULL_ID,
+fn a_reports_event_is_stamped_first_and_carries_the_reports_id_kind_and_session_last() {
+    assert_eq!(
+        stamped_line(Failed::new("gone".to_owned()).into(), "failed"),
+        written(
+            r#"{"ts":"2026-12-02T21:33:01Z","task":"T7","event":"failed","reason":"gone""#,
+            "failed"
+        )
+    );
+}
+
+#[test]
+fn a_gates_pairs_never_forge_the_stamp_of_its_line() {
+    let Value::Object(pairs) = json!({
+        "approved": [], "event": "failed", "head": "abc1234", "outcome": "pushed",
+        "report_id": "y", "report_kind": "done", "report_session": "other", "run": "r", "ts": "x"
+    }) else {
+        panic!("pairs are an object");
     };
-    let line = event_line(
-        &json!({"task": "T7", "event": "failed", "reason": "gone"}),
-        &stamp,
-        "2026-12-02T21:33:01Z",
-    );
     assert_eq!(
-        line,
-        format!(
-            r#"{{"ts":"2026-12-02T21:33:01Z","task":"T7","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
+        stamped_line(GatePairs::read(pairs).unwrap().into(), "gate"),
+        written(
+            r#"{"ts":"2026-12-02T21:33:01Z","task":"T7","event":"gate-run","approved":[],"head":"abc1234","outcome":"pushed","run":"r""#,
+            "gate"
         )
     );
-    let forged = event_line(
-        &json!({"ts": "x", "report_session": "other", "event": "failed", "report_kind": "done", "report_id": "y", "reason": "gone"}),
-        &stamp,
-        "2026-12-02T21:33:01Z",
-    );
-    assert_eq!(
-        forged,
-        format!(
-            r#"{{"ts":"2026-12-02T21:33:01Z","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
-        )
-    );
+}
+
+fn gate_nesting(arrays: usize) -> Reported {
+    let extra = (0..arrays).fold(json!(1), |inner, _| json!([inner]));
+    let Value::Object(pairs) = json!({
+        "extra": extra, "head": "abc1234", "outcome": "pushed", "run": "r"
+    }) else {
+        panic!("pairs are an object");
+    };
+    GatePairs::read(pairs).unwrap().into()
+}
+
+#[test]
+fn a_gates_pair_nested_as_deep_as_a_ledger_line_can_be_read_is_stamped() {
+    let line = stamped_line(gate_nesting(126), "gate");
+    assert!(serde_json::from_str::<Value>(&line).is_ok());
+}
+
+#[test]
+fn a_gates_pair_nested_too_deep_for_its_ledger_line_to_be_read_is_refused() {
+    let refused = stamped(gate_nesting(127), "gate").unwrap_err().to_string();
+    assert!(refused.contains("not a JSON object"), "{refused}");
 }
 
 fn fields_of(kind: &str) -> Value {

@@ -579,7 +579,7 @@ TOML
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 history-rewritten "{branch: \"feat/T14-tooling\", old_head: \"1111111\", head: \"${head:0:8}\"}"
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
-  view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'"}'
+  view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'", "changedFiles": 4}'
   checks='[
     {"name": "shellcheck", "bucket": "pass", "state": "SUCCESS"},
     {"name": "lint", "bucket": "fail", "state": "FAILURE"},
@@ -598,7 +598,7 @@ TOML
     state: "open", base: "main", branch: null, head: $head, ledger_head: $head[:8], head_moved: false,
     caught_up: false, checks: {passed: ["agent-review", "docs", "shellcheck"], failing: ["deploy", "lint"], pending: ["build"]},
     required: ["build", "shellcheck", "test"], required_missing: ["test"],
-    agent_review: "success", merge_approved: true, behind_by: 0,
+    agent_review: "success", merge_approved: true, behind_by: 0, changed_files: 4,
     queue: {merge_method: "MERGE", grouping_strategy: "ALLGREEN"},
     review_app: null, review_check: null, review_check_run: null, review_check_by: null, queued: null}')"
   # No plan is approved, and an old merge-approved is none of the gates.
@@ -1148,7 +1148,8 @@ files_read() {
 }
 
 @test "a PR whose gates do not hold names the first reason, how many more, and every one in the JSON" {
-  # A guarded path is no reason of its own: its place in the plan's scope is.
+  # A guarded path the review did not name is team-merge's to find: only its place in the plan's
+  # scope is a reason here.
   awaiting_merge .github/workflows/ci.yml docs/notes.md src/tooling.py
   approved
   run_bin -0 team-state T14 --json
@@ -1162,11 +1163,19 @@ files_read() {
   assert_equal "${output#*agent-review missing}" \
     " | checks waiting | gates do not hold: PR #5 comes from fix/other, not feat/T14-tooling, T14's branch for proj (and 1 more)"
 
-  # The review that stands for the head confirms both, so the gates hold.
+  # The review that stands for the head confirms both, so the guard review its area asks for is all
+  # that is left, and with it the gates hold.
   GH_VIEW=${GH_VIEW/fix\/other/feat\/T14-tooling}
   event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [\"ci\"],
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0},
     confirmed: [{path: \".github/workflows/ci.yml\", reason: \"a\"}, {path: \"docs/notes.md\", reason: \"b\"}]}"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" \
+    "[false,[\"the change is guarded (ci) and no guard review has passed ${head:0:7}: have the head reviewed again\"]]"
+  event T14 launch '{role: "reviewer", project: "proj", session: "guard-1", brief: "brief-guard-review-1"}'
+  event T14 "done" '{role: "reviewer", session: "guard-1", report_id: "report-1"}'
+  event T14 review "{verdict: \"pass\", head: \"$head\", report: \"report-1\", guarded: [],
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr.merge_gates | [.holds, .reasons]' <<<"$output")" '[true,[]]'
 

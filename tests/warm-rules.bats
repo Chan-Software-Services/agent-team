@@ -3,8 +3,8 @@
 # a fresh python3 does, through the unchanged guard: nothing carries from one input to the next, a
 # different answer, or the literal PID of a live process of the user's own judged warm, fails its
 # test, what is not the guard's own call reaches the real Python, each WARM_RULES judges as it says,
-# warm by default and, in CI, both ways for a change of what the answers rest on, and no judge
-# outlives its test.
+# warm by default and, in CI, both ways for a change of what the answers rest on or of the corpus
+# judged, and no judge outlives its test.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
@@ -175,7 +175,8 @@ touched() {
   assert_equal "$(mode_in "$repo")" warm
   for path in bin/hooks/command-guard bin/lib/command_rules.py bin/lib/kill_rules.py \
     tests/helpers/warm-rules.bash tests/helpers/warm-rules/judge.py tests/helpers/warm-rules/python3 \
-    tests/command-guard.bats tests/command-guard-broker.bats tests/command-guard-delete.bats tests/command-guard-kill.bats; do
+    tests/command-guard.bats tests/command-guard-broker.bats tests/command-guard-delete.bats tests/command-guard-kill.bats \
+    tests/fixtures/guard-corpus tests/helpers/guard-corpus.bash; do
     touched "$repo" "$path"
     assert_equal "$path: $(mode_in "$repo")" "$path: both"
     assert_equal "$(CI='' mode_in "$repo")" warm

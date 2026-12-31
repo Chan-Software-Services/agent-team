@@ -13,11 +13,13 @@ const ADDRESS = "https://news.example/2026/05/harbour.html";
 const SENTENCE =
   "The harbour wall was rebuilt over two winters, stone by stone, while the boats moored further along the river and waited for the spring tides. ";
 
+// The time limit is only there to end a hang: the longest page takes seconds of CPU, which a loaded
+// machine can stretch past a minute.
 const run = (page, { address = ADDRESS, charset, cwd = tempDir("page") } = {}) =>
   spawnSync(
     process.execPath,
     [join(repoRoot, "servers", "fetch-extract.mjs"), address, ...(charset ? [charset] : [])],
-    { input: page, cwd, encoding: "utf8", timeout: 60_000, maxBuffer: 2 ** 25 },
+    { input: page, cwd, encoding: "utf8", timeout: 180_000, maxBuffer: 2 ** 25 },
   );
 
 const extracted = (page, options) => {

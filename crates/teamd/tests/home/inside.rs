@@ -21,7 +21,7 @@ use teamd::service::{self, Flow, Outside, Parts, Running};
 use teamd::words::Recheck;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Home, NOW, UID};
+use super::{END_WAIT, Home, NOW, UID, seen};
 
 pub const LISTEN_WAIT: Duration = Duration::from_secs(20);
 
@@ -37,6 +37,18 @@ pub fn unserved(what: &str) -> Error {
 
 pub fn no_lease() -> PortsFactory {
     Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")))
+}
+
+pub struct Served {
+    pub client: Client,
+    pub engine: Engine,
+}
+
+impl Served {
+    pub fn stop(self) {
+        drop(self.client);
+        self.engine.stop();
+    }
 }
 
 #[derive(Clone, Default)]
@@ -96,7 +108,6 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         wait_cap: None,
         notice_poll: team_core::sessions::POLL_EVERY,
         asked: only([]),
-        merge_list: teamd::merge_list::Spacing::default(),
         clock: Arc::new(SystemClock),
     }
 }
@@ -161,8 +172,13 @@ pub fn serve_outside<O: Outside + Send + 'static>(parts: Parts, outside: O) -> S
 type Heard = (Arc<Shared>, Option<mpsc::UnboundedReceiver<Recheck>>);
 type Beaten = std_mpsc::Sender<()>;
 
+enum Order {
+    Beat(Beaten),
+    Drain,
+}
+
 struct Stage {
-    beats: mpsc::UnboundedReceiver<Beaten>,
+    orders: mpsc::UnboundedReceiver<Order>,
     ready: std_mpsc::Sender<Heard>,
 }
 
@@ -184,12 +200,13 @@ impl Outside for Stage {
     }
 
     async fn next(&mut self, running: &Running<'_>) -> Flow {
-        match self.beats.recv().await {
-            Some(beaten) => {
+        match self.orders.recv().await {
+            Some(Order::Beat(beaten)) => {
                 running.beat();
                 let _ignored = beaten.send(());
                 Flow::Go
             }
+            Some(Order::Drain) => Flow::Drain("the test's stop".to_owned()),
             None => Flow::Stop,
         }
     }
@@ -201,7 +218,7 @@ pub struct Engine {
     platform: Arc<FakePlatform>,
     home: PathBuf,
     rechecks: Mutex<Option<mpsc::UnboundedReceiver<Recheck>>>,
-    beats: Option<mpsc::UnboundedSender<Beaten>>,
+    orders: Option<mpsc::UnboundedSender<Order>>,
     server: Option<Serving>,
 }
 
@@ -209,12 +226,12 @@ impl Engine {
     pub fn start(platform: Arc<FakePlatform>, parts: Parts) -> Self {
         let home = parts.home.clone();
         let rechecked = parts.asked.holds(Background::WordRechecks);
-        let (beats, asked) = mpsc::unbounded_channel();
+        let (orders, ordered) = mpsc::unbounded_channel();
         let (ready, listening) = std_mpsc::channel();
         let server = serve_outside(
             parts,
             Stage {
-                beats: asked,
+                orders: ordered,
                 ready,
             },
         );
@@ -230,7 +247,7 @@ impl Engine {
             platform,
             home,
             rechecks: Mutex::new(wanted),
-            beats: Some(beats),
+            orders: Some(orders),
             server: Some(server),
         };
         if !rechecked {
@@ -269,10 +286,10 @@ impl Engine {
 
     pub fn beat(&self) {
         let (beaten, done) = std_mpsc::channel();
-        self.beats
+        self.orders
             .as_ref()
             .expect("a running engine")
-            .send(beaten)
+            .send(Order::Beat(beaten))
             .expect("the engine takes the beat");
         done.recv_timeout(LISTEN_WAIT).expect("the engine beats");
     }
@@ -300,9 +317,22 @@ impl Engine {
             .expect("the writer reads");
     }
 
-    pub fn stop(mut self) {
-        self.beats = None;
+    pub fn stop(self) {
+        self.stop_within(END_WAIT);
+    }
+
+    pub fn stop_within(mut self, wait: Duration) {
         let server = self.server.take().expect("a running engine");
+        let _ended = self
+            .orders
+            .as_ref()
+            .expect("a running engine")
+            .send(Order::Drain);
+        assert!(
+            seen(wait, || server.server.is_finished()),
+            "teamd did not stop within {wait:?}:\n{}",
+            self.log()
+        );
         server
             .join()
             .expect("teamd's thread")
@@ -312,7 +342,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.beats = None;
+        self.orders = None;
         if let Some(server) = self.server.take() {
             let _ended = server.join();
         }
@@ -336,5 +366,13 @@ impl Home {
         let mut parts = self.parts(jobs);
         change(&mut parts);
         Engine::start(Arc::clone(self.platform()), parts)
+    }
+
+    pub fn serve_with_client(&self, jobs: &[Background]) -> Served {
+        let engine = self.serve(jobs);
+        Served {
+            client: engine.client(),
+            engine,
+        }
     }
 }

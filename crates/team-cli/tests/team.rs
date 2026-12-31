@@ -14,9 +14,9 @@ use team_api::fake::{Call, Fake, Reply};
 use team_api::report_tool::tool_schema;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
-    Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
-    ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
-    http_status,
+    Activity, CallLimit, EffectsStatus, ErrorEnvelope, FindingsApplyAnswer, FindingsApplyStep,
+    LedgerStatus, Life, NamedSession, QueueDropRequest, ReplayStatus, ReportShowAnswer, Running,
+    ScheduleStatus, SessionRow, SessionsAnswer, Status, http_status,
 };
 use team_model::authority::Verb;
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
@@ -333,7 +333,6 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["status"],
     &["sessions"],
     &["report", "show", "T1", "20261204T101500Z-0a1b2c"],
-    &["uptake", "codegraph"],
     &["lease", "check"],
     &["lease", "take"],
     &["lease", "renew"],
@@ -370,6 +369,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
         "--since",
         "2026-12-04T10:15:00Z",
     ],
+    &["findings", "look", "proj"],
     &["consult", "list"],
     &["consult", "show", "0123456789ab"],
     &["memory", "list"],
@@ -478,6 +478,19 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         let rows = fixture.user.join("rows.tsv");
         std::fs::write(&rows, "keep\tproj\ta\t0123456789ab\n").expect("a file");
         let rows = rows.display().to_string();
+        let look = fixture.user.join("look");
+        std::fs::create_dir_all(&look).expect("a directory");
+        for (name, text) in [
+            (
+                "list.tsv",
+                "# notes look list 2026-12-04T10:15:00Z\n# project agent-team\n# notes 0, shards 0\n# still open: none\n",
+            ),
+            ("rows.tsv", ""),
+            ("causes.tsv", ""),
+        ] {
+            std::fs::write(look.join(name), text).expect("a file");
+        }
+        let look = look.display().to_string();
         let with_a_file: Vec<Vec<&str>> = vec![
             vec!["ask", "--file", &file, "T1", "q1"],
             vec!["post", "--coordinator", "--file", &file],
@@ -505,6 +518,15 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
                 "consult", "check", "--for", "handoff", "research", "--file", &file,
             ],
             vec!["queue", "set", &file],
+            vec![
+                "findings",
+                "look",
+                "agent-team",
+                "--apply",
+                &look,
+                "--task",
+                "T1",
+            ],
             vec!["memory", "regroup", "--map", &file, "agent-team"],
             vec!["memory", "revise", "T1", "--file", &rows],
             vec![
@@ -541,6 +563,66 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         .filter(|verb| !asked.contains(verb))
         .collect();
     assert_eq!(unasked, VERBS_NO_LISTED_COMMAND_ASKS);
+}
+
+#[test]
+fn findings_apply_stops_at_the_first_refused_write_and_sends_no_later_one() {
+    let fixture = fixture();
+    let drop_of = |proposal: &str| {
+        FindingsApplyStep::Drop(QueueDropRequest {
+            proposal: proposal.to_owned(),
+            reason: "its notes were all left".to_owned(),
+        })
+    };
+    let planned = FindingsApplyAnswer {
+        steps: vec![drop_of("proj-notes-one-t9"), drop_of("proj-notes-two-t9")],
+        ..FindingsApplyAnswer::default()
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&calls);
+    serving(&fixture, move |call| {
+        record.lock().expect("the calls").push(call.path.clone());
+        if call.path == "/v1/findings/apply" {
+            Reply::json(200, json(&planned))
+        } else {
+            let (status, body) = answered_error(Class::Refused, "a_reason", "the write is refused");
+            Reply::json(status, body)
+        }
+    });
+    let look = fixture.user.join("look");
+    std::fs::create_dir_all(&look).expect("a directory");
+    for (name, text) in [
+        (
+            "list.tsv",
+            "# notes look list 2026-12-04T10:15:00Z\n# project agent-team\n# notes 0, shards 0\n# still open: none\n",
+        ),
+        ("rows.tsv", ""),
+        ("causes.tsv", ""),
+    ] {
+        std::fs::write(look.join(name), text).expect("a file");
+    }
+    let look = look.display().to_string();
+
+    let output = team(
+        &fixture,
+        &[
+            "findings",
+            "look",
+            "agent-team",
+            "--apply",
+            &look,
+            "--task",
+            "T9",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(text(&output.stderr), "the write is refused\n");
+    assert_eq!(
+        *calls.lock().expect("the calls"),
+        ["/v1/findings/apply", "/v1/queue/drop", "/v1/findings/apply",]
+    );
 }
 
 const REPORT_ID: &str = "20261204T101500Z-0a1b2c";
@@ -1252,33 +1334,48 @@ fn numbers_answer(percent: Option<usize>, chain: usize, task: Option<&str>) -> V
     serde_json::json!({
         "schema": "team-findings-numbers/1", "project": "proj",
         "since": "2026-12-01T00:00:00Z", "until": "2026-12-12T18:00:00Z",
-        "tasks_opened": 89, "fix_notes": 44, "fix_notes_percent": percent,
-        "fix_notes_per_hundred_notes": percent.map(|_| 11), "fix_notes_after_another": 25,
-        "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 394,
-        "notes_user": 3, "notes_dropped": 4, "notes_expired": 5, "notes_taken": 261,
-        "notes_taken_left": 90, "notes_taken_left_percent": percent.map(|_| 34),
-        "notes_left_by_their_reviews": 102, "tasks_merged": 43, "reviews": 105,
+        "tasks_opened": 40, "fix_notes": 10, "fix_notes_percent": percent,
+        "fix_notes_per_hundred_notes": percent.map(|_| 5), "fix_notes_after_another": 6,
+        "deepest_chain": chain, "deepest_chain_task": task, "notes_recorded": 200,
+        "notes_user": 7, "notes_dropped": 12, "notes_expired": 9, "notes_taken": 80,
+        "notes_taken_left": 16, "notes_taken_left_percent": percent.map(|_| 20),
+        "notes_left_by_their_reviews": 35, "tasks_merged": 8, "reviews": 21, "looks": [],
     })
 }
 
 #[test]
-fn findings_numbers_prints_five_lines_with_a_dash_for_nothing_to_divide_by() {
+fn findings_numbers_prints_its_lines_with_a_dash_for_nothing_to_divide_by() {
+    let mut looked = numbers_answer(Some(25), 4, Some("T31"));
+    looked["looks"] = serde_json::json!([
+        {"task": "T9", "opened": "2026-12-02T00:00:00Z", "causes": 4, "tasks_opened": 3, "notes_left": 2},
+        {"task": "T12", "opened": "2026-12-09T00:00:00Z", "causes": 0, "tasks_opened": 0, "notes_left": 0},
+    ]);
     for (answer, printed) in [
         (
-            numbers_answer(Some(49), 7, Some("T944")),
+            numbers_answer(Some(25), 4, Some("T31")),
             "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
-             tasks opened: 89; fix review notes: 44 (49%, 11 for each 100 notes recorded); of those, fix notes another such task left: 25\n\
-             deepest chain: 7 tasks, ending in T944\n\
-             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (34%); left by their reviews: 102\n\
-             those tasks: 43 merged, 105 reviews\n",
+             tasks opened: 40; fix review notes: 10 (25%, 5 for each 100 notes recorded); of those, fix notes another such task left: 6\n\
+             deepest chain: 4 tasks, ending in T31\n\
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (20%); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n",
+        ),
+        (
+            looked,
+            "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
+             tasks opened: 40; fix review notes: 10 (25%, 5 for each 100 notes recorded); of those, fix notes another such task left: 6\n\
+             deepest chain: 4 tasks, ending in T31\n\
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (20%); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n\
+             look T9, opened 2026-12-02T00:00:00Z: 4 causes, 3 opened as tasks, whose reviews left 2 notes\n\
+             look T12, opened 2026-12-09T00:00:00Z: 0 causes, 0 opened as tasks, whose reviews left 0 notes\n",
         ),
         (
             numbers_answer(None, 0, None),
             "proj, 2026-12-01T00:00:00Z to 2026-12-12T18:00:00Z\n\
-             tasks opened: 89; fix review notes: 44 (-, - for each 100 notes recorded); of those, fix notes another such task left: 25\n\
+             tasks opened: 40; fix review notes: 10 (-, - for each 100 notes recorded); of those, fix notes another such task left: 6\n\
              deepest chain: 0 tasks\n\
-             notes: 394 recorded, 3 marked user, 4 dropped, 5 expired; taken by those tasks: 261, 90 of them left by such tasks (-); left by their reviews: 102\n\
-             those tasks: 43 merged, 105 reviews\n",
+             notes: 200 recorded, 7 marked user, 12 dropped, 9 expired; taken by those tasks: 80, 16 of them left by such tasks (-); left by their reviews: 35\n\
+             those tasks: 8 merged, 21 reviews\n",
         ),
     ] {
         let fixture = fixture();
@@ -1308,7 +1405,7 @@ fn findings_numbers_sends_its_window_and_refuses_a_backwards_one_and_a_name_no_p
     let log = Arc::clone(&seen);
     serving(&fixture, move |call| {
         log.lock().expect("lock").push(call.query.clone());
-        Reply::json(200, numbers_answer(Some(49), 7, Some("T944")).to_string())
+        Reply::json(200, numbers_answer(Some(25), 4, Some("T31")).to_string())
     });
     let asked = |project: &str, since: &str, until: &str| {
         team(
@@ -2150,4 +2247,117 @@ fn queue_review_done_logs_a_queue_reviewed_line_naming_its_handoff_after_the_com
     assert_eq!(events[1]["task"], "team");
     assert_eq!(events[1]["event"], "queue-reviewed");
     assert_eq!(events[1]["handoff"], "H3");
+}
+
+fn approves(fixture: &Fixture, words: &[&str], answer: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["word", "approves"])
+        .args(words)
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("team runs");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let _closed_early = stdin.write_all(answer);
+    drop(stdin);
+    child.wait_with_output().expect("team ends")
+}
+
+#[test]
+fn word_approves_exits_0_on_an_approval_and_1_saying_why_on_any_other_answer() {
+    let fixture = fixture();
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["T7"], "approved", ""),
+        (&["T7"], "T7 yes\n", ""),
+        (&["T7", "--item", "5"], "3 no\n5 do it", ""),
+        (
+            &["T7"],
+            "approved, but wait until Monday",
+            "it is neither a yes nor a plain approval",
+        ),
+        (
+            &["T8"],
+            "T7 yes",
+            "it is neither a yes nor a plain approval",
+        ),
+        (&["T7", "--item", "5"], "3 yes", "it has no part numbered 5"),
+        (
+            &["T7", "--item", "5"],
+            "5 no",
+            "its part 5 is neither a yes nor a plain approval",
+        ),
+        (
+            &["T7", "--item", "5"],
+            "Not now, 5 ok",
+            "it holds text outside its numbered parts, so part 5 needs \"5 yes\"",
+        ),
+    ];
+
+    for (words, answer, why) in cases {
+        let output = approves(&fixture, words, answer.as_bytes());
+
+        let (code, said) = if why.is_empty() {
+            (0, String::new())
+        } else {
+            (1, format!("team word approves: {why}\n"))
+        };
+        assert_eq!(
+            (output.status.code(), text(&output.stderr)),
+            (Some(code), said),
+            "{words:?} {answer:?}"
+        );
+        assert_eq!(text(&output.stdout), "", "{words:?} {answer:?}");
+    }
+}
+
+#[test]
+fn word_approves_reads_at_most_64_kib_of_utf_8() {
+    let fixture = fixture();
+    let mut full = "yes\n".to_owned();
+    full.push_str(&" ".repeat(64 * 1024 - full.len()));
+    let over = format!("{full} ");
+    let cases: &[(&[u8], i32, &str)] = &[
+        (full.as_bytes(), 0, ""),
+        (
+            over.as_bytes(),
+            1,
+            "team word approves: the answer is over 64 KiB\n",
+        ),
+        (
+            b"yes\n\xff",
+            1,
+            "team word approves: the answer is not UTF-8\n",
+        ),
+    ];
+
+    for (answer, code, said) in cases {
+        let output = approves(&fixture, &["T7"], answer);
+
+        assert_eq!(
+            (output.status.code(), text(&output.stderr)),
+            (Some(*code), (*said).to_owned()),
+            "{} bytes",
+            answer.len()
+        );
+    }
+}
+
+#[test]
+fn word_approves_exits_2_on_a_malformed_line() {
+    let fixture = fixture();
+
+    for words in [
+        &[][..],
+        &["7"],
+        &["T7", "--item", "0"],
+        &["T7", "--item"],
+        &["T7", "yes"],
+    ] {
+        let output = approves(&fixture, words, b"yes");
+
+        assert_eq!(output.status.code(), Some(2), "{words:?}");
+    }
 }

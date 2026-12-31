@@ -16,7 +16,7 @@
   "promptCacheTtl": "1h",
   "statusLine": { "type": "command", "command": "@TEAM_CODE@/bin/team-quota line", "padding": 0 },
   "permissions": {
-    "allow": ["mcp__team__report", "mcp__codegraph__codegraph_explore"],
+    "allow": ["mcp__team__report"],
     "deny": [
       "AskUserQuestion",
       "Artifact",
@@ -579,7 +579,6 @@
     "AGENT_TEAM_TASK": "@TASK@",
     "DBUS_SESSION_BUS_ADDRESS": "disabled:",
     "LAVISH_AXI_TELEMETRY": "0",
-    "CODEGRAPH_TELEMETRY": "0",
     "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
     "CHROME_DEVTOOLS_AXI_MCP_PATH": "@TEAM_CODE@/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js",
     "CHROME_DEVTOOLS_AXI_SESSION": "@SESSION@",

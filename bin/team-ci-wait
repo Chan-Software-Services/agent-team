@@ -6,7 +6,8 @@
 #
 # Usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>]
 #        team-ci-wait [--json] [--look] --run <run url> [<sha>]
-#        team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] <pr url>
+#        team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look]
+#                     [--cancel-replaced <state file>] <pr url>
 #   --no-agent-review
 #           leave the agent-review check out of every look, as though GitHub had not reported it:
 #           the checks wait after a pass and the findings round's look (team-next), which run once
@@ -18,6 +19,12 @@
 #   --merge-group <trial sha>
 #           wait on the checks of the merge queue's trial commit for the PR, the full 40-hex sha,
 #           in place of the PR's head (below); team-land runs it
+#   --cancel-replaced <state file>
+#           with --merge-group and without --look: before each look, cancel the trial runs the
+#           queue of the project's base replaced (bin/lib/replaced-runs.sh), its memory between
+#           looks in <state file>, and say on stderr each run cancelled, each cancel refused but
+#           for the rate limit, and a failed read, once while it goes on failing the same way; no
+#           refusal or failed read of it changes how the wait ends
 #   --run <run url>
 #           wait on that one workflow run in place of a PR's checks (below, "With --run"):
 #           https://github.com/<owner>/<name>/actions/runs/<id>, in a registered project's repo;
@@ -79,9 +86,12 @@
 # --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
 # logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's
 # (pulls/<n>/files, every page), or with --run the branch's from the project's base
-# (compare/<base>...<head>). A workflow run of the head that is not completed holds the wait
-# whatever the checks show, since in a re-run's or a push's first seconds the head's checks may list
-# only another workflow's, and an earlier attempt's failure may yet be replaced.
+# (compare/<base>...<head>). At the end of a trial commit the queue gave up (below), it reads the
+# annotations of each cancelled shard of a failed roll-up none of whose shards failed
+# (check-runs/<job id>/annotations?per_page=100).
+# A workflow run of the head that is not completed holds the wait whatever the checks show, since in
+# a re-run's or a push's first seconds the head's checks may list only another workflow's, and an
+# earlier attempt's failure may yet be replaced.
 # A run GitHub does not list yet holds nothing, so a reading of no check, or of every check passed,
 # counts only once it has stood for 2 minutes of looks (SETTLE_SECONDS), with no run open and no new
 # check listed: until then any of these restarts it. The required checks are the project's
@@ -281,15 +291,21 @@
 # onto another trial commit, landed it or dropped it), the wait ends at that look: on a merged or
 # closed PR as on a head, but that a merged PR's closed end lists in failures each check of the
 # trial commit that has failed at that look, with no wait on the rest; when a check of the trial
-# commit failed, as a failure, exit 1, the cancelled and pending checks of that look left out, since
-# the queue cancels the rest of a commit it gives up, and each required check no check of the look
-# lists (a cancelled or pending one counts as listed) named in its class (infrastructure while a
-# workflow run of that look is still open, else the rules'), that reading first held for 2 minutes
-# of looks as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
-# refused with it. With --look it takes one readable look at the trial commit, as for a PR, with no
-# grace, for team-land to say whether a trial commit it cannot mark is green on its other checks: a
-# required check no check of the look lists is named pending, "<name> (not reported)", and an entry
-# no longer on the trial commit ends the look at once, with no settle.
+# commit failed, as a failure, exit 1, left out of that look the cancelled and pending checks, since
+# the rest of a commit the queue gives up are cancelled, and a failed roll-up whose unpassed shards
+# were each cancelled with their run: a failure annotation of the shard's check run names a cancel
+# of the run, by someone or by a newer run of its concurrency group, and each other one is such a
+# name or the line of any cancel, so that a shard cut off at its time limit, or annotations that
+# cannot be read, leave the roll-up a failure, and `test` stays one in a run cancelled before
+# `shard-plan` passed, since the jobs it never expanded carry no annotation; and each required
+# check no check of the whole look lists (a cancelled or pending one counts as listed) named in its
+# class (infrastructure while a workflow run of that look is still open, else the rules'), that
+# reading first held for 2 minutes of looks as above; else exit 1 (other-head), naming where the
+# entry is. A <sha> after the URL is refused with it. With --look it takes one readable look at the
+# trial commit, as for a PR, with no grace, for team-land to say whether a trial commit it cannot
+# mark is green on its other checks: a required check no check of the look lists is named pending,
+# "<name> (not reported)", and an entry no longer on the trial commit ends the look at once, with no
+# settle.
 # With --run, the wait is on the one workflow run, read as a PR's checks are, but for what follows.
 # Each look reads, through the reader as above, the run (repos/<repo>/actions/runs/<id>), its jobs,
 # the latest attempt's (repos/<repo>/actions/runs/<id>/jobs?per_page=100), and the repository's runs
@@ -338,6 +354,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/github-api.sh
 source "$TEAM_LIB/github-api.sh"
+# shellcheck source=bin/lib/replaced-runs.sh
+source "$TEAM_LIB/replaced-runs.sh"
 
 # Seconds between looks, and while only queued things are pending, how long a check must look stuck
 # or queued, how long a reading with nothing left to wait on must stand, how long gh may fail, and
@@ -359,8 +377,8 @@ GRACE_SECONDS=${TEAM_CI_WAIT_GRACE_SECONDS:-120}
 [[ $QUEUED_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_CI_WAIT_QUEUED_SECONDS must be a number of seconds"
 usage="usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>]
        team-ci-wait [--json] [--look] --run <run url> [<sha>]
-       team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] <pr url>"
-without_review=false json=false look=false group='' run_url=''
+       team-ci-wait --merge-group <trial sha> [--no-agent-review] [--json] [--look] [--cancel-replaced <state file>] <pr url>"
+without_review=false json=false look=false group='' run_url='' replaced_state=''
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --no-agent-review) without_review=true ;;
@@ -369,6 +387,11 @@ while [[ ${1:-} == --* ]]; do
     --merge-group)
       [[ ${2:-} =~ ^[0-9a-f]{40}$ ]] || usage_error "--merge-group takes the trial commit's full 40-hex sha; $usage"
       group=$2
+      shift
+      ;;
+    --cancel-replaced)
+      [[ -n ${2:-} ]] || usage_error "$usage"
+      replaced_state=$2
       shift
       ;;
     --run)
@@ -380,6 +403,8 @@ while [[ ${1:-} == --* ]]; do
   esac
   shift
 done
+[[ -z $replaced_state ]] || { [[ -n $group ]] && ! $look; } ||
+  usage_error "--cancel-replaced goes with a wait on a --merge-group trial commit; $usage"
 
 # A workflow run URL's project, repo and run id, one per line, as registered_pr gives a PR URL's:
 # the repo found among the registered projects' and given at the end of its moves.
@@ -629,13 +654,14 @@ tick() {
 # change touches neither .github/ nor a path the step names and its paths could be read in full
 # (change_touches_ci), $advisory the same for the jobs whose step's log shows cargo-deny could not
 # fetch the advisory database (advisory_fetch_failed), $repo, and the mode's $whose and $again.
-# unpassed is each check that did not pass, failed, cancelled, stuck or queued, with its run_id and
-# job_id from its Actions job link (else null) and shards, the names of the checks of its run,
-# failed, cancelled, stuck or queued, that make a failed or cancelled check a roll-up of them: those
-# whose names begin with its name and "-shard" or " shard", and those rollup_needs names, alone or
-# with " (" and a matrix value after, the checks a roll-up needs beside its shards. classed is each
-# of them as {name, class, kind, state, link, run, job, step, rerun, line}, line its text.
-CLASSES='
+# unpassed, which the reading of a given-up trial commit takes too, is each check that did not pass,
+# failed, cancelled, stuck or queued, with its run_id and job_id from its Actions job link (else
+# null) and shards, the names of the checks of its run, failed, cancelled, stuck or queued, that
+# make a failed or cancelled check a roll-up of them: those whose names begin with its name and
+# "-shard" or " shard", and those rollup_needs names, alone or with " (" and a matrix value after,
+# the checks a roll-up needs beside its shards. classed is each of them as {name, class, kind,
+# state, link, run, job, step, rerun, line}, line its text.
+UNPASSED='
   def ids: (.link | capture("/actions/runs/(?<run>[0-9]+)/job/(?<job>[0-9]+)")
     | {run_id: (.run | tonumber), job_id: (.job | tonumber)}) // {run_id: null, job_id: null};
   def rollup_needs: {"test": ["shard-plan", "future-clock"]};
@@ -647,6 +673,8 @@ CLASSES='
           and (.name | startswith($r.name + "-shard") or startswith($r.name + " shard")
             or (. as $n | any(rollup_needs[$r.name][]?; . as $need | $n == $need or ($n | startswith($need + " (")))))) | .name]
       else [] end)};
+'
+CLASSES="$UNPASSED"'
   def setup_step: IN("Set up job", "Set up runner", "Initialize containers", "Complete job")
     or startswith("Run actions/") or startswith("Post Run actions/");
   def classed:
@@ -1039,6 +1067,22 @@ unreported() {
     | [$required[] | select(. != "agent-review" and (IN($listed[]) | not))]' "$dir/look"
 }
 
+# cancelled_with_run <job id>: whether the annotations of the job's check run show that it was
+# cancelled with its run: one of level failure names a cancel of the run, by someone or by a newer
+# run of its concurrency group, and every one of that level is such a name or the line of any
+# cancel. A job cut off at its time limit concludes cancelled too, so annotations that cannot be
+# read, or that say anything else, show nothing.
+cancelled_with_run() {
+  gh_read "$dir" "annotations-$1" "repos/$repo/check-runs/$1/annotations?per_page=100" || return 1
+  jq -e '
+    def of_the_run: startswith("The run was canceled by @")
+      or startswith("Canceling since a higher priority waiting request for ");
+    type == "array" and length < 100
+    and ([.[] | select(.annotation_level == "failure") | .message]
+      | any(.[]; of_the_run) and all(.[]; of_the_run or . == "The operation was canceled."))' \
+    "$dir/annotations-$1" >/dev/null
+}
+
 # stood: keeps the clock of the reading now standing, the names of the look's checks, and succeeds
 # once it has stood for SETTLE_SECONDS of looks; a new name restarts it.
 stood() {
@@ -1075,6 +1119,7 @@ while :; do
     finish offline 75 "team-ci-wait: $hold"
   fi
   sleep_limit
+  [[ -z $replaced_state ]] || replaced_runs_look "$dir" "$repo" "$base" "$replaced_state" | sed 's/^/team-ci-wait: /' >&2 || true
   $rules_read || ! $wants_rules || hold_rules
   read_rc=0
   read_look || read_rc=$?
@@ -1118,15 +1163,32 @@ while :; do
     if [[ -n $group ]]; then
       entry=$(jq -r .entry "$dir/look")
       if [[ $entry != "$group" ]]; then
-        # The queue gave this commit up: a failed check is why, and the rest it cancelled or left,
-        # which count as reported. A required check none lists is held for the settle first.
-        if jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look" >/dev/null; then
+        # The queue gave this commit up: a failed check is why, and the rest were cancelled or
+        # left, which count as reported. So does a roll-up whose unpassed shards were each
+        # cancelled with their run, which failed only for that. A shard cut off at its time limit
+        # reads cancelled too, so without that certainty the roll-up stays a failure. A required
+        # check none lists is held for the settle.
+        jq -c --argjson stuck '[]' --argjson queued '[]' "$UNPASSED"'
+          . as $look | [unpassed | select(.bucket == "fail")] as $failed
+          | [$failed[] | .run_id as $run | .shards as $shards
+             | select($shards != [] and (any($shards[]; [$run, .] | IN($failed[] | [.run_id, .name])) | not))
+             | {link, jobs: [$look.checks[] | select(.name | IN($shards[])) | ids | select(.run_id == $run) | .job_id]}]' \
+          "$dir/look" >"$dir/rollups"
+        cancelled=()
+        while IFS= read -r id; do
+          ! cancelled_with_run "$id" || cancelled+=("$id")
+        done < <(jq -r '[.[].jobs[]] | unique[]' "$dir/rollups")
+        jq --slurpfile rollups "$dir/rollups" \
+          --argjson cancelled "$(jq -cn '$ARGS.positional | map(tonumber)' --args "${cancelled[@]}")" '
+          [$rollups[0][] | select(.jobs - $cancelled == []) | .link] as $rolled
+          | .checks |= map(select(.bucket != "cancel" and .bucket != "pending" and (.link | IN($rolled[]) | not)))' \
+          "$dir/look" >"$dir/look.left"
+        if jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look.left" >/dev/null; then
           unseen=$(unreported)
           if [[ $unseen != '[]' ]] && ! $look && ! stood; then
             next_look
             continue
           fi
-          jq '.checks |= map(select(.bucket != "cancel" and .bucket != "pending"))' "$dir/look" >"$dir/look.left"
           mv "$dir/look.left" "$dir/look"
           stuck_json='[]' queued_json='[]'
           report "$unseen"

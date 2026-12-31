@@ -497,6 +497,28 @@ fn regroup_refuses_a_memory_whose_front_matter_names_another_file() {
 }
 
 #[test]
+fn regroup_refuses_to_retire_a_memory_of_daniels_word_whose_front_matter_does_not_read() {
+    for text in [
+        "---\nname: said\ndescription: d\nmetadata:\n  word: H2\n\nBody.\n",
+        "\u{feff}---\nname: said\ndescription: d\nmetadata:\n  asked: T4\n---\n\nBody.\n",
+    ] {
+        let home = Home::new();
+        write(&home, "memory/proj/said.md", text);
+        write(&home, "memory/proj/MEMORY.md", "");
+        let problems = memory::regroup(
+            &directory(&home),
+            &parse("said\tretire\tended\n").expect("a map"),
+        )
+        .expect_err("a refusal");
+        assert_eq!(problems.len(), 1, "{problems:#?}");
+        assert!(
+            problems[0].contains("memory/proj/said.md is a memory of Daniel's word"),
+            "{problems:#?}"
+        );
+    }
+}
+
+#[test]
 fn a_topic_note_whose_front_matter_names_another_file_is_refused() {
     for file in ["topic-a.md", "Topic-b.md"] {
         let home = Home::new();

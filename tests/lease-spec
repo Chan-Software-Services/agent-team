@@ -108,6 +108,11 @@ free_port() {
 }
 
 declare -A start_of=()
+# Untrapped, TERM and HUP end bash without waiting for the command in the foreground, which can then
+# make a directory under $out while it is removed. Trapped, bash first waits for that command. The
+# traps go once the runs have started, so a signal does not wait for the driver.
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 out=$(team_mktemp -d)
 running=()
 # Each run is a process group of its own (set -m below), so ending it ends its Apalache server too.
@@ -149,6 +154,7 @@ for name in "${invariants[@]}"; do
   running+=("$!") running_names+=("$name") held=$!
   port=$((port + 1))
 done
+trap - TERM HUP
 while ((${#running[@]} > 0)); do reap; done
 ((failed == 0)) || die "an invariant failed its check"
 

@@ -107,6 +107,24 @@ service_pid() {
   [[ $(home_files) == *probe.json* ]]
 }
 
+@test "with TEAMD_TEST_PROBE=watched a lease command's old probe is as fresh as a watch keeps it, and a fresh one is left as it is" {
+  local probe=$HOME/.local/state/agent-team/probe.json age fresh
+  hold_lease >/dev/null
+  fresh=$(<"$probe")
+  export TEAMD_TEST_PROBE=watched
+  run_bin -0 team owe add - "a look" --where ledger.jsonl --until "task T9 closed"
+  assert_equal "$(<"$probe")" "$fresh"
+
+  jq -c '.checked_at = "2026-10-22T14:00:00Z"' "$probe" >"$probe.old"
+  mv "$probe.old" "$probe"
+  TEAMD_TEST_PROBE='' run_bin -1 team owe add - "a second look" --where ledger.jsonl --until "task T9 closed"
+  assert_contains "$output" "over 180 seconds ago"
+  run_bin -0 team owe add - "a second look" --where ledger.jsonl --until "task T9 closed"
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+  assert_equal "$(jq -c 'del(.checked_at)' "$probe")" "$(jq -c 'del(.checked_at)' <<<"$fresh")"
+}
+
 @test "two team homes in one test get two services, each appending to its own ledger" {
   thread T1
   local first second

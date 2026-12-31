@@ -1001,6 +1001,20 @@ unknown_class_refusal() {
   assert_equal "$(jq -c . "$TEAM_GUARD_REPORT")" '{"guard":"team guard fence","verdict":"undecided","checks":["arguments"],"at":"arguments"}'
 }
 
+@test "the lead's guard that cannot run team refuses in its own name, and lets a helper stop" {
+  local hook=(team guard lead --dir "$BATS_TEST_TMPDIR" --prompt "$BATS_TEST_TMPDIR/prompt.md")
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-gone run_bin -2 --separate-stderr "${hook[@]}" \
+    <<<'{"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "a"}}'
+  assert_contains "$stderr" "Blocked: team guard lead cannot run team (TEAM_CLI names $BATS_TEST_TMPDIR/team-gone,"
+  assert_contains "$stderr" "team guard lead checks: arguments; could not decide at arguments."
+  assert_equal "$(jq -r .guard "$TEAM_GUARD_REPORT")" "team guard lead"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-gone run_bin -1 --separate-stderr "${hook[@]}" \
+    <<<'{"hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "lead:helper"}'
+  assert_contains "$stderr" "Blocked: team guard lead cannot run team"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-gone run_bin -2 --separate-stderr "${hook[@]}" <<<'no json'
+}
+
 @test "a stale team is refused, could not decide at arguments, and never built" {
   # A code checkout with no team built, and no TEAM_CLI to stand in for it.
   mkdir "$BATS_TEST_TMPDIR/code"

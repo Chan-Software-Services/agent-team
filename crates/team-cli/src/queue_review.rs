@@ -1,6 +1,6 @@
 use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -10,6 +10,7 @@ use team_api::wire::{
 };
 use team_core::queue::steps::step_state;
 use team_model::check::doc::{DOC, StepRow, step_rows};
+use team_model::ids::Ts;
 use team_platform::Platform;
 
 use crate::queue_list::{self, Finding};
@@ -403,8 +404,8 @@ pub fn text(review: &Review) -> String {
     blocks.join("\n\n") + "\n"
 }
 #[must_use]
-pub fn now() -> String {
-    stamp(Timestamp::now().as_second())
+pub fn now() -> Ts {
+    Ts::at(SystemTime::now())
 }
 
 fn last_said(due: &Due) -> String {
@@ -853,6 +854,7 @@ mod tests {
             findings: Vec::new(),
             roots: Vec::new(),
             audits: Vec::new(),
+            looks: Vec::new(),
         }
     }
 

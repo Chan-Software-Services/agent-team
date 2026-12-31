@@ -1,8 +1,8 @@
 ---
 layer: implementation
 kind: adr
-describes: [crates/team-model/src/codegraph.rs, bin/lib/fence_rules.py, crates/team-cli/src/guard.rs]
-verified: 2026-12-07
+describes: [bin/lib/fence_rules.py, crates/team-cli/src/guard.rs]
+verified: 2026-12-29
 sources: [T737 Q5]
 status: accepted
 ---

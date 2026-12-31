@@ -1,11 +1,10 @@
-# The guarded paths: the changes a merge is named to Daniel for. No merge is refused for them:
-# team-merge's post to the task's thread names the paths the PR changes (each rename's old path
-# too) that match a line that applies to the PR's project, at most five and how many more, with
-# their areas, and the review says what a change to them lets through. The list is kept short on
-# purpose: what it leaves out (test configs, scripts, dependencies, the agents' instruction files,
-# names that merely hold an auth word) is not named, and a reviewer still names an area by what the
-# code does, so a change the list misses, an auth check in a file of any name say, is named by its
-# area.
+# The guarded paths: a PR that changes one (each rename's old path too) that a line applying to
+# its project matches merges only once a guard review, a second and fresh reviewer's, has passed
+# its head too, and team-merge's post to the task's thread names those paths to Daniel, at most
+# five and how many more, with their areas. The list is kept short on purpose: what it leaves out
+# (test configs, scripts, dependencies, the agents' instruction files, names that merely hold an
+# auth word) needs neither by its path, and a reviewer still names an area by what the code does, so
+# a change the list misses, an auth check in a file of any name say, is guarded by its area.
 # One pattern per line: its area, optionally followed by @<project>, the registry name of the one
 # project the line applies to, or @own, the team's own project (own_project in bin/lib/team.sh);
 # a line with no @ applies to every project. Then one space, then an extended regular expression
@@ -29,8 +28,10 @@
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
 # assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
-# permission settings, the role prompts and sops/denials.md, the standing ways a worker takes after
-# a refusal, which widen what a role may do,
+# permission settings, the lead toolkit (toolkits/lead/, whose hooks hold a lead and its helpers to
+# their work), the role prompts and sops/denials.md, the standing ways a worker takes after
+# a refusal, and sops/repairs.md, what the team puts back without Daniel's yes, which each widen
+# what a role may do,
 # the ledger contract, the loader that hands jq its rules (bin/lib/ledger-read.sh and its
 # bin/lib/ledger-slice.awk and bin/lib/ledger-lines.awk) and the lifecycle table (lifecycle.json)
 # the ledger holds events to, and the Rust append that applies them: bin/lib/teamd.sh, which picks
@@ -79,12 +80,14 @@ guardrails@own bin/claude-(coordinator|assistant|assistant-read)
 guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|test-router|confine-session|discord-channels)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
+guardrails@own toolkits/lead/.*
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
 guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|sccache-server\.sh|ledger\.jq|ledger-read\.sh|ledger-slice\.awk|ledger-lines\.awk|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks|own-user|op-ask|doctor\.d/038-own-user\.sh)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
 guardrails@own sops/denials\.md
+guardrails@own sops/repairs\.md
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*
