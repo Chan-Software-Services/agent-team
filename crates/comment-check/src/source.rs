@@ -1,13 +1,31 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::{Range, RangeInclusive};
 
 use serde::Serialize;
 use tree_sitter::{Node, Parser, Tree};
 
 use crate::allowlist::{self, Entry};
 use crate::language::Language;
+use crate::shell;
 
 const SHEBANG_NODES: &[&str] = &["hash_bang_line", "shebang"];
+const SHELL_ALLOWLIST: &[Entry] = &[Entry::LicenseHeader, Entry::ShellcheckDirective];
+
+#[derive(Clone, Copy)]
+pub(crate) enum Reader {
+    Grammar(&'static Language),
+    Shell,
+}
+
+impl Reader {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Grammar(language) => language.name,
+            Self::Shell => "shell",
+        }
+    }
+}
 
 #[derive(Serialize)]
 pub(crate) struct Comment {
@@ -50,6 +68,12 @@ struct LocatedComment {
     comment: Comment,
 }
 
+struct Located {
+    code_from: usize,
+    comments: Vec<LocatedComment>,
+    unreadable: Option<String>,
+}
+
 pub(crate) struct Trees {
     pub(crate) file: Tree,
     pub(crate) blocks: Vec<(&'static Language, Tree)>,
@@ -81,19 +105,16 @@ pub(crate) fn trees(language: &Language, text: &str) -> Result<Trees, String> {
     })
 }
 
-pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
-    let Trees {
-        file,
-        blocks,
+pub(crate) fn read(reader: Reader, text: &str) -> Result<Source, String> {
+    let Located {
+        code_from,
+        mut comments,
         unreadable,
-    } = trees(language, text)?;
-    let mut comments = comments_in(&file, language, text);
-    for (language, tree) in &blocks {
-        comments.extend(comments_in(tree, language, text));
-    }
-    comments.sort_by_key(|located| located.starts_at);
+    } = match reader {
+        Reader::Grammar(language) => located_in_a_tree(language, text)?,
+        Reader::Shell => located_in_shell(text),
+    };
     if let Some(first) = comments.first_mut() {
-        let code_from = end_of_shebang(file.root_node());
         first.comment.opens_file = text.get(code_from..first.starts_at).is_some_and(is_blank);
     }
     if comments
@@ -134,6 +155,49 @@ fn parse(parser: &mut Parser, language: &Language, text: &str) -> Result<Tree, S
     parser
         .parse(text, None)
         .ok_or_else(|| "the parser gave no tree".to_owned())
+}
+
+fn located_in_a_tree(language: &'static Language, text: &str) -> Result<Located, String> {
+    let Trees {
+        file,
+        blocks,
+        unreadable,
+    } = trees(language, text)?;
+    let mut comments = comments_in(&file, language, text);
+    for (language, tree) in &blocks {
+        comments.extend(comments_in(tree, language, text));
+    }
+    comments.sort_by_key(|located| located.starts_at);
+    Ok(Located {
+        code_from: end_of_shebang(file.root_node()),
+        comments,
+        unreadable,
+    })
+}
+
+fn located_in_shell(text: &str) -> Located {
+    let read = shell::comments(text);
+    let mut line = 1;
+    let mut counted_to = 0;
+    let comments = read
+        .comments
+        .into_iter()
+        .map(|range| {
+            let passed = text.get(counted_to..range.start).unwrap_or_default();
+            line += passed.matches('\n').count();
+            counted_to = range.start;
+            LocatedComment {
+                starts_at: range.start,
+                allowlist: SHELL_ALLOWLIST,
+                comment: comment_over(range, line..=line, Kind::Comment, text),
+            }
+        })
+        .collect();
+    Located {
+        code_from: read.code_from,
+        comments,
+        unreadable: read.unreadable,
+    }
 }
 
 fn comments_in(tree: &Tree, language: &Language, text: &str) -> Vec<LocatedComment> {
@@ -185,14 +249,29 @@ fn comment(node: Node<'_>, kind: Kind, source: &str) -> Comment {
     } else {
         end.row
     };
-    let before = source.get(..node.start_byte()).unwrap_or(source);
+    comment_over(
+        node.byte_range(),
+        start.row + 1..=last_row + 1,
+        kind,
+        source,
+    )
+}
+
+fn comment_over(
+    range: Range<usize>,
+    lines: RangeInclusive<usize>,
+    kind: Kind,
+    source: &str,
+) -> Comment {
+    let before = source.get(..range.start).unwrap_or(source);
     let before_on_its_line = before.rsplit('\n').next().unwrap_or(before);
+    let (first_line, last_line) = lines.into_inner();
     Comment {
-        first_line: start.row + 1,
-        last_line: last_row + 1,
+        first_line,
+        last_line,
         kind,
         text: source
-            .get(node.byte_range())
+            .get(range)
             .unwrap_or_default()
             .trim_end_matches(['\r', '\n'])
             .to_owned(),
@@ -211,7 +290,7 @@ mod tests {
 
     fn lines_of(path: &str, text: &str) -> usize {
         let language = Language::for_path(path).expect("a language");
-        match read(language, text).expect("a source") {
+        match read(Reader::Grammar(language), text).expect("a source") {
             Source::Written { counted } => lines_spanned(&counted),
             Source::Generated => panic!("read as generated: {text:?}"),
         }
@@ -286,7 +365,7 @@ mod tests {
             "<style lang=\"scss\">\n</style>\n<script>\n// DO NOT EDIT.\n</script>\n",
         ] {
             assert!(
-                matches!(read(language, text), Ok(Source::Generated)),
+                matches!(read(Reader::Grammar(language), text), Ok(Source::Generated)),
                 "{text:?}"
             );
         }

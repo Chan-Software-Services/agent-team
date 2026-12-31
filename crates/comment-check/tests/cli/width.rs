@@ -584,3 +584,31 @@ fn the_help_gives_the_rule_in_one_place() {
         assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
     }
 }
+
+#[test]
+fn the_check_help_says_what_a_shell_file_is_and_what_is_exempt_there() {
+    let repository = repository(&[]);
+
+    let run = repository.run(&["check", "--help"]);
+
+    assert_eq!(run.code, 0, "{run:?}");
+    for part in [
+        "A shell file is one named .sh or .bash, or one with no extension whose #! line names sh or bash.",
+        "A .bats file is not one.",
+        "never a # in a\nstring, a word or an expansion.\nNone is counted in a here-document's body, not one in a $( ) or backticks there, which bash runs.",
+        "Exempt there are the #! line, the license header (the file's first comment, with no code before it,\nnaming an SPDX license or starting with Copyright)",
+        "ShellCheck directive",
+        "disable=, enable=, source=, source-path=, shell=, external-sources= or extended-analysis=",
+        "any\nwords after the directive on its line included",
+        "a shell file with a quote, a parenthesis, a\nhere-document or a case left open among them.",
+        "Some bash is refused too: a ${ command; }, a here-document's word with an unquoted $( or backtick,\na ${ } that holds a blank or an operator or a $' ' that holds a backslash, a here-document whose\nsubstitution, a $( ), a <( ), a >( ) or backticks, closes before its body, and an esac after a | in\na case pattern with no ( before it.\nSo are backticks that hold a backslash, and those whose first closing backtick is in a quote or a\nhere-document's body: write $( ) in place of the backticks.\nSo is a substitution between single quotes, or a $' ' escape that can write one, in arithmetic, a\nsubscript or a ${ } that takes no pattern, where bash may run it.\nRewrite the line it names, or name the file in exclude.",
+    ] {
+        assert!(run.stdout.contains(part), "no {part:?} in {}", run.stdout);
+    }
+    for command in ["list", "baseline"] {
+        let run = repository.run(&[command, "--help"]);
+
+        assert_eq!(run.code, 0, "{run:?}");
+        assert!(run.stdout.contains("comment-check check --help"), "{run:?}");
+    }
+}
