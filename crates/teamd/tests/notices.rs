@@ -733,10 +733,10 @@ fn deferred_word(deferred_at: &str) -> Vec<Value> {
         json!({"ts": "2026-12-07T09:00:00Z", "task": "T3", "event": "opened", "path": "small",
             "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
             "base_sha": "s", "worktree": "w"}),
-        json!({"ts": "2026-12-07T09:30:00Z", "task": "T3", "event": "merge-approved",
-            "url": "https://github.com/o/r/pull/12", "head": "abcdef1", "message": "201"}),
+        json!({"ts": "2026-12-07T09:30:00Z", "task": "T3", "event": "plan-approved",
+            "by": "Daniel", "ask": "plan", "plan": {"plan.md": "0"}, "message": "201"}),
         json!({"ts": deferred_at, "task": "T3", "event": "word-deferred",
-            "word": "merge-approved/T3/201", "reason": "down"}),
+            "word": "plan-approved/T3/201", "reason": "down"}),
     ]
 }
 
@@ -744,7 +744,7 @@ fn confirmed_word(deferred_at: &str) -> Vec<Value> {
     let mut lines = deferred_word(deferred_at);
     lines.push(
         json!({"ts": deferred_at, "task": "T3", "event": "word-confirmed",
-        "word": "merge-approved/T3/201"}),
+        "word": "plan-approved/T3/201"}),
     );
     lines
 }
@@ -780,7 +780,7 @@ fn posted_notice(source: &str, key: &str) -> [Value; 2] {
 fn words_wanted(lines: &[Value], started: &str) -> Vec<team_core::items::notices::Wanted> {
     let replay = replayed(lines);
     let now = Time::parse(WORD_NOW).expect("a time");
-    teamd::notices::word_wanted(&replay.notices, replay.words.all(), started, now)
+    teamd::notices::word_wanted(&replay.notices, &replay.words, started, now)
 }
 
 #[test]
@@ -789,10 +789,10 @@ fn a_deferred_word_wants_a_word_notice_once_its_deferral_has_stood_10_minutes() 
     assert!(young.is_empty(), "9 minutes 59 seconds: {young:?}");
     let wanted = words_wanted(&deferred_word("2026-12-07T11:50:00Z"), TEAMD_UP_AN_HOUR);
     assert_eq!(wanted.len(), 1, "10 minutes");
-    assert_eq!(wanted[0].key, "merge-approved/T3/201");
+    assert_eq!(wanted[0].key, "plan-approved/T3/201");
     assert_eq!(
         wanted[0].text,
-        "Daniel's merge-approved word on T3 (message 201) is deferred: teamd reads it again at each heartbeat and acts on it once it holds."
+        "Daniel's plan-approved word on T3 (message 201) is deferred: teamd reads it again at each heartbeat and acts on it once it holds."
     );
 }
 
@@ -811,7 +811,7 @@ fn a_deferrals_10_minutes_count_from_the_start_of_a_teamd_that_started_after_it(
 #[test]
 fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
     let just_started = "2026-12-07T11:59:59Z";
-    let key = "merge-approved/T3/201";
+    let key = "plan-approved/T3/201";
     let mut deferred = deferred_word("2026-12-07T11:59:59Z");
     deferred.extend(posted_notice("word", key));
     let states: Vec<_> = replayed(&deferred)
@@ -825,7 +825,7 @@ fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
     assert_eq!(wanted.len(), 1, "a posted notice stays wanted");
     assert_eq!(wanted[0].key, key);
     let mut others = deferred_word("2026-12-07T11:59:59Z");
-    others.extend(posted_notice("word", "merge-approved/T3/202"));
+    others.extend(posted_notice("word", "plan-approved/T3/202"));
     others.extend(posted_notice("door", key));
     let wanted = words_wanted(&others, just_started);
     assert!(
@@ -839,6 +839,23 @@ fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
         wanted.is_empty(),
         "the confirmed word ends the word notice's cause: {wanted:?}"
     );
+}
+
+#[test]
+fn an_old_deferred_merge_word_wants_no_notice_and_ends_the_one_that_stands() {
+    let mut lines = deferred_word("2026-12-07T10:00:00Z");
+    lines.extend([
+        json!({"ts": "2026-12-07T09:31:00Z", "task": "T3", "event": "merge-approved",
+            "url": "https://github.com/o/r/pull/3", "message": "202"}),
+        json!({"ts": "2026-12-07T10:00:00Z", "task": "T3", "event": "word-deferred",
+            "word": "merge-approved/T3/202", "reason": "down"}),
+    ]);
+    lines.extend(posted_notice("word", "merge-approved/T3/202"));
+    let wanted: Vec<_> = words_wanted(&lines, TEAMD_UP_AN_HOUR)
+        .into_iter()
+        .map(|wanted| wanted.key)
+        .collect();
+    assert_eq!(wanted, ["plan-approved/T3/201"]);
 }
 
 #[test]

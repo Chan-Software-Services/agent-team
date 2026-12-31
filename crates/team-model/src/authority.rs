@@ -6,7 +6,6 @@ use crate::role::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidityRule {
-    ExactHeadOrCleanMerges,
     PlanDigestInScope,
     PlanDigest,
     SingleUseBoundToBytes,
@@ -21,7 +20,6 @@ pub enum ValidityRule {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WordKind {
-    MergeForHead,
     DefaultMerge,
     PlanApproval,
     ScriptYes,
@@ -31,14 +29,12 @@ pub enum WordKind {
     RequestAnswer,
     HoldLift,
     DefaultRestore,
-    MergeDelegation,
     Schedule,
     ProposalApproval,
 }
 
 impl WordKind {
     pub const ALL: &[WordKind] = &[
-        WordKind::MergeForHead,
         WordKind::DefaultMerge,
         WordKind::PlanApproval,
         WordKind::ScriptYes,
@@ -48,7 +44,6 @@ impl WordKind {
         WordKind::RequestAnswer,
         WordKind::HoldLift,
         WordKind::DefaultRestore,
-        WordKind::MergeDelegation,
         WordKind::Schedule,
         WordKind::ProposalApproval,
     ];
@@ -56,7 +51,6 @@ impl WordKind {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            WordKind::MergeForHead => "a merge word",
             WordKind::DefaultMerge => "the approved plan a PR merges on",
             WordKind::PlanApproval => "a plan approval",
             WordKind::ScriptYes => "a script's yes",
@@ -66,7 +60,6 @@ impl WordKind {
             WordKind::RequestAnswer => "an answer",
             WordKind::HoldLift => "a hold's lift",
             WordKind::DefaultRestore => "a default merge word's restore",
-            WordKind::MergeDelegation => "Daniel's merge delegation",
             WordKind::Schedule => "a schedule word",
             WordKind::ProposalApproval => "a proposal approval",
         }
@@ -80,7 +73,6 @@ impl WordKind {
     #[must_use]
     pub const fn validity(self) -> ValidityRule {
         match self {
-            WordKind::MergeForHead => ValidityRule::ExactHeadOrCleanMerges,
             WordKind::DefaultMerge => ValidityRule::PlanDigestInScope,
             WordKind::PlanApproval => ValidityRule::PlanDigest,
             WordKind::ScriptYes => ValidityRule::SingleUseBoundToBytes,
@@ -88,7 +80,7 @@ impl WordKind {
             WordKind::PermissionAnswer => ValidityRule::SingleUseBoundToRequest,
             WordKind::RequestAnswer => ValidityRule::BoundToRequest,
             WordKind::HoldLift => ValidityRule::BoundToHold,
-            WordKind::DefaultRestore | WordKind::MergeDelegation => ValidityRule::BoundToScope,
+            WordKind::DefaultRestore => ValidityRule::BoundToScope,
             WordKind::Schedule => ValidityRule::BoundToScheduleKind,
             WordKind::ProposalApproval => ValidityRule::ProposalBodyHash,
         }
@@ -109,10 +101,6 @@ impl ValidityRow {
 }
 
 pub const VALIDITY: &[ValidityRow] = &[
-    ValidityRow {
-        rule: "authority.validity.merge-for-head",
-        word: WordKind::MergeForHead,
-    },
     ValidityRow {
         rule: "authority.validity.default-merge",
         word: WordKind::DefaultMerge,
@@ -148,10 +136,6 @@ pub const VALIDITY: &[ValidityRow] = &[
     ValidityRow {
         rule: "authority.validity.default-restore",
         word: WordKind::DefaultRestore,
-    },
-    ValidityRow {
-        rule: "authority.validity.merge-delegation",
-        word: WordKind::MergeDelegation,
     },
     ValidityRow {
         rule: "authority.validity.schedule",
@@ -631,7 +615,6 @@ mod tests {
         assert_eq!(
             table,
             vec![
-                (WordKind::MergeForHead, ValidityRule::ExactHeadOrCleanMerges),
                 (WordKind::DefaultMerge, ValidityRule::PlanDigestInScope),
                 (WordKind::PlanApproval, ValidityRule::PlanDigest),
                 (WordKind::ScriptYes, ValidityRule::SingleUseBoundToBytes),
@@ -644,7 +627,6 @@ mod tests {
                 (WordKind::RequestAnswer, ValidityRule::BoundToRequest),
                 (WordKind::HoldLift, ValidityRule::BoundToHold),
                 (WordKind::DefaultRestore, ValidityRule::BoundToScope),
-                (WordKind::MergeDelegation, ValidityRule::BoundToScope),
                 (WordKind::Schedule, ValidityRule::BoundToScheduleKind),
                 (WordKind::ProposalApproval, ValidityRule::ProposalBodyHash),
             ]

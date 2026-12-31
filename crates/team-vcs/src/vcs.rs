@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use team_model::error::Error;
 
-use crate::types::{Capabilities, Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
+use crate::types::{
+    Capabilities, ChangedFile, Login, Pr, RateLimit, Record, RecordRead, RecordWrite,
+};
 
 pub trait Vcs {
     fn pr(&self, url: &str) -> Result<Pr, Error>;
@@ -36,4 +38,11 @@ pub trait Vcs {
     fn origin(&self, dir: &Path) -> Result<Option<String>, Error>;
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error>;
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error>;
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error>;
 }

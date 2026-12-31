@@ -4101,9 +4101,10 @@ ticket_graph_dir() {
 # Run <command>... without the task's merge lock (merge_lock_held) and the code checkout's lock,
 # for one that may leave a process behind, which would else hold a lock past the landing (a local
 # check's own, git's maintenance after a fetch). team-merge names their descriptors in
-# TEAM_MERGE_LOCK_FD and TEAM_MERGE_CODE_FD, which the scripts it runs inherit with them (team-land
-# the first alone, and a --holds run under it names its own hold of the code lock in the second);
-# with those unset, the command runs as it is:
+# TEAM_MERGE_LOCK_FD and TEAM_MERGE_CODE_FD, which the scripts it runs inherit with them unless run
+# through this, as its checks are (team-land the first alone, run while it lets the code lock go,
+# and a --holds run under team-land names its own hold of that lock in the second); with those
+# unset, the command runs as it is:
 # without_merge_lock <command>...
 without_merge_lock() (
   merge_fd=${TEAM_MERGE_LOCK_FD:-} code_fd=${TEAM_MERGE_CODE_FD:-}

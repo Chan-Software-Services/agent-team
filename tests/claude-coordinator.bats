@@ -8,10 +8,9 @@ setup() {
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   lock=$HOME/.local/state/agent-team/coordinator-launch.lock
-  # claude answers `agents --json` from $BATS_TEST_TMPDIR/sessions.json as Claude Code 2.1.319's
-  # printAgentsJson does: without --all it leaves out a background job with no process (no pid)
-  # whose state is neither working nor blocked. A launch records its cwd and whether the launch
-  # lock was free while it ran, and whether it inherited the lock's file.
+  # claude answers `agents --json --all` from $BATS_TEST_TMPDIR/sessions.json, and `agents --json`
+  # from it with the launched session added. A launch records its cwd and whether the launch lock
+  # was free while it ran, and whether it inherited the lock's file.
   echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
   # `claude mcp list` answers from $BATS_TEST_TMPDIR/mcp-list.txt: today's servers on home-pc.
   cat >"$BATS_TEST_TMPDIR/mcp-list.txt" <<'TXT'
@@ -27,14 +26,29 @@ TXT
   stub_script claude <<'EOF'
 lock=$HOME/.local/state/agent-team/coordinator-launch.lock
 if flock -n "$lock" true; then held=free; else held=held; fi
+inherited_lock() {
+  local fd
+  # Each open file by device and inode, through /dev/fd as both Linux and macOS have it.
+  for fd in /dev/fd/*; do
+    [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) != "$(stat -c %d:%i "$lock")" ]] || return 0
+  done
+  return 1
+}
+# team-capacity place's listing, the only one without --all, recorded apart since only Linux makes
+# it: whether the lock was held, the launch logged and the lock's file inherited, and the list
+# with the session just launched in it.
+if [[ $1 == agents && " $* " != *" --all "* ]]; then
+  logged=unlogged
+  [[ ! -s $TEAM_HOME/sessions.jsonl ]] || logged=logged
+  ! inherited_lock || logged+=' inherited'
+  echo "$held $logged" >>"$STUB_CALLS/claude.place"
+  jq '. + [{id: "7c3e9a10", name: "coordinator", pid: 4242, kind: "background", state: "working"}]' \
+    "$BATS_TEST_TMPDIR/sessions.json"
+  exit 0
+fi
 if [[ $1 == agents ]]; then
   echo "agents $held" >>"$STUB_CALLS/claude.lock"
-  if [[ " $* " == *" --all "* ]]; then
-    cat "$BATS_TEST_TMPDIR/sessions.json"
-  else
-    jq 'if type == "array" then map(select(.pid or .state == null or .state == "working" or .state == "blocked")) else . end' \
-      "$BATS_TEST_TMPDIR/sessions.json" 2>/dev/null || cat "$BATS_TEST_TMPDIR/sessions.json"
-  fi
+  cat "$BATS_TEST_TMPDIR/sessions.json"
   exit "$(cat "$BATS_TEST_TMPDIR/agents.status" 2>/dev/null || echo 0)"
 fi
 marker=$HOME/.local/state/agent-team/coordinator-stopped
@@ -53,12 +67,7 @@ fi
 echo "launch $held" >>"$STUB_CALLS/claude.lock"
 printf '%s\n' "$PWD" >>"$STUB_CALLS/claude.cwd"
 printf '%s\n' "$PATH" >>"$STUB_CALLS/claude.path"
-# Each open file by device and inode, through /dev/fd as both Linux and macOS have it.
-for fd in /dev/fd/*; do
-  if [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) == "$(stat -c %d:%i "$lock")" ]]; then
-    echo "launch inherited the lock" >>"$STUB_CALLS/claude.lock"
-  fi
-done
+! inherited_lock || echo "launch inherited the lock" >>"$STUB_CALLS/claude.lock"
 echo "Started background session 7c3e9a10 (coordinator). Attach with: claude attach 7c3e9a10"
 exit "$(cat "$BATS_TEST_TMPDIR/launch.status" 2>/dev/null || echo 0)"
 EOF
@@ -82,6 +91,20 @@ settled() {
 # sessions <session json>...: the list `claude agents --json --all` prints.
 sessions() {
   printf '%s\n' "$@" | jq -s . >"$BATS_TEST_TMPDIR/sessions.json"
+}
+
+# The launcher's own claude calls: all but team-capacity place's listing, which only Linux makes.
+launcher_calls() {
+  stub_calls claude | grep -vx '\["agents","--json"\]'
+}
+
+# lead_slice: Linux with the lead slice installed, and the process of the session a launch starts,
+# which team-capacity place moves there.
+lead_slice() {
+  stub_command uname && stub_reply uname Linux
+  fake_placement
+  mkdir -p "$HOME/.config/systemd/user" && touch "$HOME/.config/systemd/user/agent-lead.slice"
+  fake_process 4242 1 - claude --bg
 }
 
 # The launch command line: today's, plus this checkout's manual, the coordinator's skills and its
@@ -135,7 +158,7 @@ wait_until() {
   sessions "$(session 0a1b2c3d 0a1b2c3d-1111 T14-builder busy)" "$(session - 9f9f9f9f-2222 '' idle interactive)"
   run_bin -0 claude-coordinator
   assert_contains "$output" "Started background session 7c3e9a10"
-  assert_equal "$(stub_calls claude)" "$(printf '%s\n%s\n%s' '["agents","--json","--all"]' '["mcp","list"]' "$(launch_argv)")"
+  assert_equal "$(launcher_calls)" "$(printf '%s\n%s\n%s' '["agents","--json","--all"]' '["mcp","list"]' "$(launch_argv)")"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$TEAM_HOME"
 }
 
@@ -152,7 +175,7 @@ wait_until() {
 @test "the launch appends the manual and loads the skills plugin, both from its own checkout" {
   run_bin -0 claude-coordinator
   local argv manual plugin
-  argv=$(stub_calls claude | tail -n 1)
+  argv=$(launcher_calls | tail -n 1)
   manual=$(jq -r 'index("--append-system-prompt-file") as $i | .[$i + 1]' <<<"$argv")
   plugin=$(jq -r 'index("--plugin-dir") as $i | .[$i + 1]' <<<"$argv")
   assert_equal "$manual" "$REPO_ROOT/roles/coordinator.md"
@@ -312,7 +335,7 @@ denied() {
 @test "its MCP servers come only from its toolkit, by --mcp-config, never --strict-mcp-config, which would cut Discord" {
   run_bin -0 claude-coordinator
   local argv mcp=$HOME/.local/state/agent-team/coordinator.mcp.json
-  argv=$(stub_calls claude | tail -n 1)
+  argv=$(launcher_calls | tail -n 1)
   assert_equal "$(jq -r 'index("--mcp-config") as $i | .[$i + 1]' <<<"$argv")" "$mcp"
   assert_equal "$(jq -r 'map(select(. == "--mcp-config")) | length' <<<"$argv")" 1
   assert_equal "$(jq 'index("--strict-mcp-config")' <<<"$argv")" null
@@ -363,7 +386,7 @@ denied() {
     >"$BATS_TEST_TMPDIR/mcp-list.txt"
   run_bin -0 claude-coordinator
   local argv settings=$HOME/.local/state/agent-team/coordinator.settings.json
-  argv=$(stub_calls claude | tail -n 1)
+  argv=$(launcher_calls | tail -n 1)
   assert_equal "$(jq -r 'index("--channels") as $i | .[$i + 1]' <<<"$argv")" plugin:discord@claude-plugins-official
   assert_equal "$(jq '.enabledPlugins["discord@claude-plugins-official"]' "$settings")" true
   assert_equal "$(denied)" other
@@ -426,7 +449,7 @@ JSON
 @test "it compacts at 200k tokens, by the launch flag, which no settings scope preempts" {
   run_bin -0 claude-coordinator
   local argv
-  argv=$(stub_calls claude | tail -n 1)
+  argv=$(launcher_calls | tail -n 1)
   assert_equal "$(jq -r 'index("--autocompact") as $i | .[$i + 1]' <<<"$argv")" 200k
   assert_equal "$(jq -r 'map(select(. == "--autocompact")) | length' <<<"$argv")" 1
   # The prompt stays last, so no flag can take it as a value.
@@ -489,14 +512,14 @@ JSON
   mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
   run_bin -0 claude-coordinator "$BATS_TEST_TMPDIR/elsewhere"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$BATS_TEST_TMPDIR/elsewhere"
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
 }
 
 @test "--prompt replaces the first prompt, as team-resume starts it" {
   mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
   run_bin -0 claude-coordinator --prompt "Follow the resume skill." "$BATS_TEST_TMPDIR/elsewhere"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$BATS_TEST_TMPDIR/elsewhere"
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv | jq -c '.[-1] = "Follow the resume skill."')"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv | jq -c '.[-1] = "Follow the resume skill."')"
 }
 
 @test "a malformed command line is a usage error, launching nothing" {
@@ -543,7 +566,7 @@ JSON
   sessions "$(settled 1a2b3c4d 1a2b3c4d-5555 coordinator stopped)" "$(settled 6d7e8f90 6d7e8f90-4444 coordinator stopped)" \
     "$(settled 0a1b2c3d 0a1b2c3d-1111 T14-builder "done")"
   run_bin -0 claude-coordinator
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
 }
 
 @test "an interactive coordinator, which has no short id, is named by its session id" {
@@ -557,7 +580,7 @@ JSON
   sessions "$(session 11111111 11111111-a T14-coordinator busy)" "$(session 22222222 22222222-b coordinator-old idle)" \
     "$(session 33333333 33333333-c Coordinator idle)"
   run_bin -0 claude-coordinator
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
 }
 
 @test "an unreadable session list refuses the launch" {
@@ -618,6 +641,54 @@ JSON
 @test "a failed launch exits with claude's status" {
   echo 3 >"$BATS_TEST_TMPDIR/launch.status"
   run_bin -3 claude-coordinator
+}
+
+@test "on Linux a launched coordinator is placed in the lead slice, once its launch is logged" {
+  lead_slice
+  # A live team session outside its slice, which a place with no id would move too.
+  sessions "$(session 9a8b7c6d 9a8b7c6d-1111 T14-builder idle | jq -c '.pid = 4343')"
+  fake_process 4343 1 - claude --bg
+  local before
+  before=$(cgroup_of 4343)
+  run_bin -0 --separate-stderr claude-coordinator
+  assert_equal "$(cgroup_of 4242)" "$(user_cgroup agent-lead-7c3e9a10.scope agent-lead.slice)"
+  assert_equal "$(cgroup_of 4343)" "$before"
+  # place listed the sessions once, after the launch was logged, without the launch lock's file.
+  assert_equal "$(cat "$STUB_CALLS/claude.place")" "held logged"
+  assert_equal "$output" "Started background session 7c3e9a10 (coordinator). Attach with: claude attach 7c3e9a10"
+  assert_equal "$stderr" ""
+}
+
+@test "a coordinator that cannot be placed is one warning line, and its launch stands" {
+  lead_slice
+  echo 4242 >"$STUB_FIXTURES/busctl-refuse"
+  run_bin -0 --separate-stderr claude-coordinator
+  assert_equal "$stderr" \
+    "claude-coordinator: warning: could not place coordinator 7c3e9a10 (pid 4242) in agent-lead.slice: Call failed: Access denied; the launch stands"
+  assert_equal "$output" "Started background session 7c3e9a10 (coordinator). Attach with: claude attach 7c3e9a10"
+  assert_equal "$(launcher_calls | tail -n 1 | jq -r '.[0]')" --bg
+}
+
+@test "a failed launch, and one refused for a running coordinator, place nothing" {
+  lead_slice
+  echo 3 >"$BATS_TEST_TMPDIR/launch.status"
+  run_bin -3 claude-coordinator
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  run_bin -1 claude-coordinator
+  [[ ! -e $STUB_CALLS/claude.place ]]
+  assert_equal "$(stub_calls busctl)" ""
+}
+
+@test "without the lead slice, on Linux or on macOS, the coordinator's launcher prints only what claude does" {
+  stub_command uname && stub_reply uname Linux
+  run_bin -0 --separate-stderr claude-coordinator
+  assert_equal "$output" "Started background session 7c3e9a10 (coordinator). Attach with: claude attach 7c3e9a10"
+  assert_equal "$stderr" ""
+  as_macos
+  run_bin -0 --separate-stderr claude-coordinator
+  assert_equal "$output" "Started background session 7c3e9a10 (coordinator). Attach with: claude attach 7c3e9a10"
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls busctl)" ""
 }
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
@@ -844,7 +915,7 @@ user_settings() {
 @test "with no models.toml it launches as before, logging the settings' word as Claude Code reads it" {
   user_settings '{"model": "opus", "effortLevel": "high", "modelSettings": {"opus": {"effortLevel": "xhigh"}}}'
   run_bin -0 claude-coordinator
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"coordinator","category":"coordinator","model":"opus","model_from":"settings","effort":"xhigh","effort_from":"settings","id":"7c3e9a10"}'
   [[ $(jq -r .ts "$TEAM_HOME/sessions.jsonl") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
@@ -863,7 +934,7 @@ user_settings() {
     '"coordinator" = { model = "sonnet", subagent_model = "haiku", subagent_effort = "low" }' \
     '"assistant" = { model = "fable", effort = "max" }'
   run_bin -0 claude-coordinator
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(argv_with --model sonnet --effort high)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(argv_with --model sonnet --effort high)"
   assert_equal "$(jq -c '.env | {CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_EFFORT}' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
     '{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku","CLAUDE_CODE_SUBAGENT_EFFORT":"low"}'
   # The template's env stays as it is beside them and the tools' folders.
@@ -878,7 +949,7 @@ user_settings() {
   user_settings '{"model": "opus", "effortLevel": "medium"}'
   models '"default" = { model = "sonnet", effort = "high" }' '"coordinator" = { model = "default", subagent_model = "default" }'
   run_bin -0 claude-coordinator
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(argv_with --effort high)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(argv_with --effort high)"
   assert_equal "$(jq -c '.env | has("CLAUDE_CODE_SUBAGENT_MODEL")' "$HOME/.local/state/agent-team/coordinator.settings.json")" false
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"coordinator","category":"coordinator","model":"opus","model_from":"settings","effort":"high","effort_from":"config","id":"7c3e9a10"}'
@@ -903,7 +974,7 @@ $(argv_with --model fable --effort medium)"
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-coordinator
   assert_equal "$stderr" "claude-coordinator: models.toml does not read: $first; launching on the settings' model"
-  assert_equal "$(stub_calls claude | tail -n 1)" "$(launch_argv)"
+  assert_equal "$(launcher_calls | tail -n 1)" "$(launch_argv)"
   assert_equal "$(session_lines)" \
     '{"machine":"home-pc","name":"coordinator","category":"coordinator","model":"opus","model_from":"settings","effort":"default","effort_from":"default","id":"7c3e9a10"}'
 }
@@ -920,6 +991,7 @@ $(argv_with --model fable --effort medium)"
   echo 3 >"$BATS_TEST_TMPDIR/launch.status"
   run_bin -3 claude-coordinator
   [[ ! -e $TEAM_HOME/sessions.jsonl ]]
+  lead_slice
   stub_script claude <<'SH'
 [[ $1 == agents ]] && { echo '[]'; exit 0; }
 [[ $1 == mcp ]] && exit 0
@@ -927,6 +999,8 @@ echo "Started a background session"
 SH
   run_bin -0 claude-coordinator
   assert_equal "$(jq -c 'has("id")' "$TEAM_HOME/sessions.jsonl")" false
+  # With no id there is no session to place: place without one would place every session.
+  assert_equal "$(grep -cx '\["agents","--json"\]' "$STUB_CALLS/claude.log")" 0
 }
 
 @test "its header says where its model and effort come from and that it logs its launch" {

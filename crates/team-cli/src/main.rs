@@ -26,6 +26,7 @@ mod queue_list;
 mod queue_review;
 mod render;
 mod report;
+mod screens;
 mod sessions;
 mod status;
 mod uptake;
@@ -439,6 +440,20 @@ enum Group {
         words: Vec<OsString>,
     },
     #[command(
+        about = "Compare the pictures a project keeps of its screens at two commits, and write the text and the before and after images of a post about them",
+        after_long_help = screens::HELP
+    )]
+    Screens {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "<project> --before <commit> --after <commit> --out <directory>"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
         about = "Check the rule registry, crates/team-model/rules/, against the code checkout: each rule's home and test, each table row's rule, each [R:<id>] citation and the Rust core doc's tables; --write rewrites the doc's generated cells",
         after_long_help = check::HELP
     )]
@@ -570,7 +585,7 @@ enum RenderCommand {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -590,7 +605,7 @@ enum WordCommand {
     },
     #[command(
         about = "Log a granting word of Daniel's after reading it back and verifying it",
-        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "bin/team-log's way to log a granting word: Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a plan-approved's message sent no earlier than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: a kind that is retired, by name, any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Log {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
@@ -1544,6 +1559,12 @@ fn run(
             &words,
             out,
         )),
+        Group::Screens { words } => Ok(screens::run(
+            &env.project,
+            || shared_platform(os),
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Guide(asked) => Ok(guide::run(&env.guide, || shared_platform(os), &asked, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
@@ -1774,6 +1795,7 @@ mod tests {
                 &["team", "preference", "settle"],
                 &["team", "fetch"],
                 &["team", "project"],
+                &["team", "screens"],
                 &["team", "check"],
                 &["team", "guide"],
                 &["team", "guide", "check"],

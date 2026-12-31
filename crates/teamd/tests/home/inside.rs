@@ -108,7 +108,6 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         wait_cap: None,
         notice_poll: team_core::sessions::POLL_EVERY,
         asked: only([]),
-        merge_list: teamd::merge_list::Spacing::default(),
         clock: Arc::new(SystemClock),
     }
 }

@@ -1124,39 +1124,178 @@ done
 cat "$(dirname "$0")/lib/land-marker" >"$GH_DIR/land.marker"
 SH
   mv "$GH_DIR/land.next" "$GH_DIR/land.sh"
+  merge_in_background landing "$GH_DIR/landing"
+}
+
+# team-merge T14 from the code checkout, in the background: its stdout, stderr and exit are kept in
+# $BATS_TEST_TMPDIR/<name>.out, .err and .exit and its pid in <name>_pid, once the file <started> is
+# there: merge_in_background <name> <started>
+merge_in_background() {
+  local pid
   guard_sandbox || return 1
   { rc=0
-    "$CODE_CHECKOUT/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/landing.out" 2>"$BATS_TEST_TMPDIR/landing.err" || rc=$?
-    echo "$rc" >"$BATS_TEST_TMPDIR/landing.exit"; } 3>&- &
-  landing_pid=$!
-  local waited
-  for ((waited = 0; waited < 600; waited++)); do
-    [[ ! -e $GH_DIR/landing ]] || return 0
-    kill -0 "$landing_pid" 2>/dev/null || break
-    pause 0.05
+    "$CODE_CHECKOUT/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/$1.out" 2>"$BATS_TEST_TMPDIR/$1.err" || rc=$?
+    echo "$rc" >"$BATS_TEST_TMPDIR/$1.exit"; } 3>&- &
+  pid=$!
+  printf -v "$1_pid" %s "$pid"
+  wait_for_condition --alive "$pid" 30 "the $1 run to write $2" test -e "$2" || {
+    cat "$BATS_TEST_TMPDIR/$1.err" >&2
+    return 1
+  }
+}
+
+# T14's team-merge in its project's local checks, after merging_the_code: proj gets local_checks
+# `bash check.sh`, which PR #5's head now holds. check.sh writes to $GH_DIR/descriptors whether it
+# holds a descriptor of the code checkout's lock (after a look with one open, to show the look sees
+# it), says it is running by $GH_DIR/checking, waits for the file $GH_DIR/checks.go, 300 seconds at
+# most, and marks its end by $GH_DIR/checked: checks_in_background
+checks_in_background() {
+  local pr_clone=$BATS_TEST_TMPDIR/pr
+  echo "$HOME/.local/state/agent-team/merge/code-follow.lock" >"$GH_DIR/code-lock"
+  cat >"$pr_clone/check.sh" <<'SH'
+lock=$(cat "$GH_DIR/code-lock")
+holds() {
+  local fd
+  for fd in /dev/fd/*; do
+    [[ $(stat -L -c %d:%i "$fd" 2>/dev/null) != "$(stat -c %d:%i "$lock")" ]] || return 0
   done
-  echo "the landing run never reached team-land:" >&2
-  cat "$BATS_TEST_TMPDIR/landing.err" >&2
   return 1
 }
-
-# landing_ends: the code lock's hold landing_held, when the test has one, is let go, the landing
-# run's team-land goes on, and the run ends. It waits only for the lock's holder to be gone and for
-# the run, whatever step the run is at: a file that says go needs no reader.
-landing_ends() {
-  if [[ -n ${landing_held:-} ]]; then
-    release_merge_lock "$landing_held" || true
-    landing_held=''
-  fi
-  [[ -n ${landing_pid:-} ]] || return 0
-  : >"$GH_DIR/land.go"
-  wait "$landing_pid" || true
-  landing_pid=''
+{
+  if holds 9<"$lock"; then echo "seen when open"; fi
+  if holds; then echo "held by the check"; else echo "not held by the check"; fi
+} >"$GH_DIR/descriptors"
+: >"$GH_DIR/checking"
+for ((looks = 0; looks < 6000; looks++)); do
+  [[ ! -e $GH_DIR/checks.go ]] || { : >"$GH_DIR/checked" && exit 0; }
+  sleep 0.05
+done
+echo "check.sh: no checks.go after 300 seconds"
+exit 1
+SH
+  git -C "${pr_clone:?}" add check.sh
+  git -C "${pr_clone:?}" commit -q -m "test: the local check"
+  git -C "${pr_clone:?}" push -q origin feat/T14-tooling
+  head=$(git -C "${pr_clone:?}" rev-parse HEAD)
+  sed -i 's|^toolkits = \[\]$|toolkits = []\nlocal_checks = ["bash check.sh"]|' "$TEAM_HOME/projects.toml"
+  green_pr
+  passed
+  merge_in_background checks "$GH_DIR/checking"
 }
 
-# A landing run a failed test left at any step, and its hold on the code lock, end with it.
+# merge_ends <name> <go>: the code lock's hold <name>_held, when the test has one, is let go, the
+# file <go> lets the run merge_in_background started go on, and the run ends. It waits only for the
+# lock's holder to be gone and for the run, whatever step the run is at: a file that says go needs
+# no reader.
+merge_ends() {
+  local held=$1_held pid=$1_pid
+  if [[ -n ${!held:-} ]]; then
+    release_merge_lock "${!held}" || true
+    printf -v "$held" %s ''
+  fi
+  [[ -n ${!pid:-} ]] || return 0
+  : >"$2"
+  wait "${!pid}" || true
+  printf -v "$pid" %s ''
+}
+
+landing_ends() {
+  merge_ends landing "$GH_DIR/land.go"
+}
+
+checks_ends() {
+  merge_ends checks "$GH_DIR/checks.go"
+}
+
+# A flock stub on TEAM_PATH_FIRST for the first shared flock made once the file <marker> is there,
+# a run's taking its hold on the code lock back: it tries the same descriptor without waiting and
+# writes to $GH_DIR/retaking whether the lock is held, then runs the call as it was given and writes
+# its status to $GH_DIR/retaken: watch_retake <marker>
+watch_retake() {
+  local real_flock
+  real_flock=$(command -v flock)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command flock
+  stub_script flock <<SH
+if [[ \$1 != -s || ! -e "$1" || -e \$GH_DIR/retaking ]]; then exec "$real_flock" "\$@"; fi
+if "$real_flock" -s -n "\${!#}"; then echo free >"\$GH_DIR/retaking"; else echo held >"\$GH_DIR/retaking"; fi
+rc=0
+"$real_flock" "\$@" || rc=\$?
+echo "\$rc" >"\$GH_DIR/retaken"
+exit "\$rc"
+SH
+}
+
+# The run <name>, in a wait that the file <go> ends and in which it holds no code lock, after
+# watch_retake: the lock is taken exclusive (at once, so the run holds none), the run then waits for
+# it before it reads and logs, and once it is let go takes it, merges and exits 0:
+# takes_its_hold_back <name> <go>
+takes_its_hold_back() {
+  local pid=$1_pid
+  printf -v "$1_held" %s "$(hold_code_lock -x)"
+  : >"$2"
+  wait_for_condition --alive "${!pid}" 30 "the $1 run to ask for its hold back" test -s "$GH_DIR/retaking"
+  assert_equal "$(cat "$GH_DIR/retaking")" held
+  kill -0 "${!pid}"
+  assert_equal "$(merged_events | wc -l)" 0
+  merge_ends "$1" "$2"
+  # It waited until it had the lock, and never went on without it.
+  assert_equal "$(cat "$GH_DIR/retaken")" 0
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/$1.exit")" 0
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
+# A background run a failed test left at any step, and its hold on the code lock, end with it.
 teardown() {
   landing_ends
+  checks_ends
+}
+
+@test "while a team-merge runs its project's local checks, a team-merge that ends follows the code checkout at once" {
+  merging_the_code
+  checks_in_background
+  # Another PR of the code checkout's project merged meanwhile, its follow left due.
+  push_to_dev "$PROJ_ORIGIN" other-change.txt >/dev/null
+  merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  mkdir -p "$HOME/.local/state/agent-team/merge"
+  echo dev >"$HOME/.local/state/agent-team/merge/code-follow-due"
+  # shellcheck disable=SC2030,SC2031 # this test's own
+  export TEAM_MERGE_CODE_WAIT=1
+  run_bin -1 --separate-stderr team-merge T99
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
+team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
+team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
+  [[ ! -e $HOME/.local/state/agent-team/merge/code-follow-due ]]
+  # The check's processes keep nothing locked, however long one of them stays.
+  assert_equal "$(cat "$GH_DIR/descriptors")" $'seen when open\nnot held by the check'
+  checks_ends
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/checks.exit")" 0
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
+@test "as its local checks end a team-merge waits for a follow before it reads and logs, then merges" {
+  merging_the_code
+  watch_retake "$GH_DIR/checked"
+  checks_in_background
+  takes_its_hold_back checks "$GH_DIR/checks.go"
+}
+
+@test "a team-merge that cannot take its hold back in time as its local checks end says so and merges" {
+  merging_the_code
+  # shellcheck disable=SC2030,SC2031 # this test's own
+  export TEAM_MERGE_CODE_WAIT=1
+  checks_in_background
+  # shellcheck disable=SC2034 # merge_ends reads it, by name
+  checks_held=$(hold_code_lock -x)
+  : >"$GH_DIR/checks.go"
+  wait_for_condition 60 "the checks run to end" test -s "$BATS_TEST_TMPDIR/checks.exit"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/checks.exit")" 0
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/checks.err")" "team-merge: another team-merge held $HOME/.local/state/agent-team/merge/code-follow.lock past a wait of 1 seconds as the local checks ended; going on without it"
+  assert_equal "$(merged_events | wc -l)" 1
+  checks_ends
 }
 
 @test "while another team-merge is landing, a team-merge that ends follows the code checkout at once, and the landing run ends from its own copy of bin/" {
@@ -1193,37 +1332,9 @@ team-merge: door-discord installed and started as agent-team-door-discord"
 @test "a landing holds no code lock, and as it ends the run waits for a follow before it reads and logs" {
   merging_the_code
   echo copied >"$code/bin/lib/land-marker"
-  # The run's first shared flock after team-land ended is the wait this test is of. The stub tries
-  # the same descriptor without waiting first and writes to $GH_DIR/retaking whether the lock is
-  # held, then runs the call as it was given and writes its status to $GH_DIR/retaken.
-  local real_flock
-  real_flock=$(command -v flock)
-  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
-  stub_command flock
-  stub_script flock <<SH
-if [[ \$1 != -s || ! -e \$GH_DIR/land.marker || -e \$GH_DIR/retaking ]]; then exec "$real_flock" "\$@"; fi
-if "$real_flock" -s -n "\${!#}"; then echo free >"\$GH_DIR/retaking"; else echo held >"\$GH_DIR/retaking"; fi
-rc=0
-"$real_flock" "\$@" || rc=\$?
-echo "\$rc" >"\$GH_DIR/retaken"
-exit "\$rc"
-SH
+  watch_retake "$GH_DIR/land.marker"
   landing_in_background
-  # Taken at once (no wait), so the landing holds none.
-  landing_held=$(hold_code_lock -x)
-  : >"$GH_DIR/land.go"
-  for ((waited = 0; waited < 600; waited++)); do
-    [[ ! -s $GH_DIR/retaking ]] || break
-    pause 0.05
-  done
-  assert_equal "$(cat "$GH_DIR/retaking")" held
-  kill -0 "$landing_pid"
-  assert_equal "$(merged_events | wc -l)" 0
-  landing_ends
-  # It waited until it had the lock, and never went on without it.
-  assert_equal "$(cat "$GH_DIR/retaken")" 0
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/landing.exit")" 0
-  assert_equal "$(merged_events | wc -l)" 1
+  takes_its_hold_back landing "$GH_DIR/land.go"
 }
 
 @test "a team-merge that cannot copy the code checkout's bin/ is exit 75, changing nothing; a --holds run from a copy copies nothing, and waits for a follow" {

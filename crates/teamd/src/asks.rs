@@ -667,7 +667,7 @@ pub async fn answer(
                 if let Some(id) = team_answered_by_number(&events, number, &reference) {
                     return team_answer(&shared, &id, request).await;
                 }
-                match numbered(&shared, number, message).await? {
+                match numbered(&shared, number).await? {
                     Numbered::Ask(task, id) => (task, id),
                     Numbered::Team(id) => {
                         return team_answer(&shared, &id, request).await;
@@ -1101,7 +1101,7 @@ enum Numbered {
     Team(String),
 }
 
-async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Numbered, Error> {
+async fn numbered(shared: &Arc<Shared>, number: u32) -> Result<Numbered, Error> {
     if !(1..=999).contains(&number) {
         return Err(answer_refused(&format!(
             "--item takes a number from 1 to 999, not {number}"
@@ -1121,15 +1121,6 @@ async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Nu
                 task_of(task, answer_refused)?,
                 ask_id(id, answer_refused)?,
             ));
-        }
-        "pr" => {
-            let (url, head) = match id.rsplit_once(" at ") {
-                Some((url, head)) => (url, format!("head={head} item={number}")),
-                None => (id, "head=<the full sha you asked on>".to_owned()),
-            };
-            format!(
-                "item {number} is {task}'s PR {url}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={url} message={message} {head}, then run team-merge {task}"
-            )
         }
         "interview" => format!(
             "item {number} is {task}'s interview, which Daniel answers in <#{id}>; nothing is logged"

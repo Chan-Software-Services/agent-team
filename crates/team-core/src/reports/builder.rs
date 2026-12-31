@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
-use team_model::event::{BranchRenamed, Launch, Merged, Opened, WorktreeAdded};
+use team_model::event::{self, BranchRenamed, Launch, Merged, Opened, Reported, WorktreeAdded};
 use team_model::ids::TaskId;
 use team_model::models::RESUMES;
 use team_model::plan::whole_by_its_pr;
@@ -13,8 +13,8 @@ use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_model::role::Role;
 use team_platform::{Finished, ProcessSpec, Stdio};
 
-use super::simple::{Check, Events, text_value};
-use super::{Context, Fields, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
+use super::simple::{Check, Events};
+use super::{Context, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
 
@@ -72,7 +72,7 @@ pub fn ticket_done(
     task: &TaskId,
     sender: &Sender,
     done: &TicketDone,
-) -> Result<Vec<(&'static str, Fields)>, Unlogged> {
+) -> Result<Vec<Reported>, Unlogged> {
     if on_the_whole_task(context, task, &sender.session)? {
         return Err(vec![WHOLE_TASK_TICKET_DONE.to_owned()].into());
     }
@@ -102,12 +102,12 @@ pub fn ticket_done(
         .filter(|line| !line.is_empty())
         .map(|line| check.line("line", line));
     check.done()?;
-    let mut fields = fields([
-        ("ticket", text_value(ticket)),
-        ("commits", Value::from(commits)),
-    ]);
-    fields.extend(line.map(|line| ("note".to_owned(), text_value(line))));
-    Ok(vec![("ticket-done", fields), builders_done(sender, None)])
+    let mut built = event::TicketDone::new(
+        ticket.to_owned(),
+        commits.into_iter().map(Value::from).collect(),
+    );
+    built.note = line.map(str::to_owned);
+    Ok(vec![built.into(), builders_done(sender, None)])
 }
 
 pub fn review_ready(sender: &Sender, ready: &ReviewReady) -> Events {
@@ -141,11 +141,7 @@ pub fn merged_base(sender: &Sender, merged: &MergedBase) -> Events {
     )])
 }
 
-pub fn pr(
-    context: &Context<'_>,
-    task: &TaskId,
-    pr: &Pr,
-) -> Result<Vec<(&'static str, Fields)>, Unlogged> {
+pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr) -> Result<Vec<Reported>, Unlogged> {
     let mut check = Check::new("pr");
     let url = check.filled("url", &pr.url);
     let parsed = pr_url(url).and_then(|(repo, number)| Some((repo, number.parse::<u64>().ok()?)));
@@ -192,26 +188,16 @@ pub fn pr(
     let renamed = (read.head_branch != task_branch(&events, &project))
         .then(|| renamed(task, &project, &read.head_branch))
         .transpose()?;
-    let mut logged: Vec<(&'static str, Fields)> = carried(context, task, &events, &project)?
+    let mut logged: Vec<Reported> = carried(context, task, &events, &project)?
         .into_iter()
         .map(|ticket| {
-            (
-                "ticket-done",
-                fields([
-                    ("ticket", text_value(&ticket)),
-                    ("commits", Value::from(vec![read.head_sha.as_str()])),
-                    ("pr", text_value(url)),
-                ]),
-            )
+            let mut built =
+                event::TicketDone::new(ticket, vec![Value::from(read.head_sha.as_str())]);
+            built.pr = Some(url.to_owned());
+            built.into()
         })
         .collect();
-    logged.push((
-        "pr",
-        fields([
-            ("url", text_value(&moves.canonical_url(url))),
-            ("head", text_value(&read.head_sha)),
-        ]),
-    ));
+    logged.push(event::Pr::new(moves.canonical_url(url), read.head_sha.clone()).into());
     logged.extend(renamed);
     Ok(logged)
 }
@@ -270,20 +256,10 @@ fn resumed_template<'event>(
         .map_or("", |launch| text(launch, "template")))
 }
 
-fn builders_done(sender: &Sender, report: Option<String>) -> (&'static str, Fields) {
-    let mut done = fields([
-        ("role", text_value(Role::Builder.word())),
-        ("session", text_value(&sender.session)),
-    ]);
-    done.extend(report.map(|report| ("report".to_owned(), Value::from(report))));
-    ("done", done)
-}
-
-fn fields<'field>(pairs: impl IntoIterator<Item = (&'field str, Value)>) -> Fields {
-    pairs
-        .into_iter()
-        .map(|(key, value)| (key.to_owned(), value))
-        .collect()
+fn builders_done(sender: &Sender, report: Option<String>) -> Reported {
+    let mut done = event::Done::new(Role::Builder.word().to_owned(), sender.session.clone());
+    done.report = report;
+    done.into()
 }
 
 fn sha_field<'text>(check: &mut Check, field: &str, text: &'text str) -> &'text str {
@@ -388,11 +364,7 @@ fn task_branch<'event>(events: &'event [Value], project: &str) -> &'event str {
         .unwrap_or("")
 }
 
-fn renamed(
-    task: &TaskId,
-    project: &str,
-    branch: &str,
-) -> Result<(&'static str, Fields), Vec<String>> {
+fn renamed(task: &TaskId, project: &str, branch: &str) -> Result<Reported, Vec<String>> {
     if !names_task(branch, task.as_str()) {
         return Err(vec![format!(
             "{branch} does not name {}, as a branch of its worktree must",
@@ -404,13 +376,7 @@ fn renamed(
             "{branch} is not a branch name git takes (git check-ref-format --branch)"
         )]);
     }
-    Ok((
-        "branch-renamed",
-        fields([
-            ("project", text_value(project)),
-            ("branch", text_value(branch)),
-        ]),
-    ))
+    Ok(BranchRenamed::new(project.to_owned(), branch.to_owned()).into())
 }
 
 fn names_task(branch: &str, task: &str) -> bool {

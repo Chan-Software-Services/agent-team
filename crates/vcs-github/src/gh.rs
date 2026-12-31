@@ -8,7 +8,8 @@ use team_model::error::{Error, VcsReason};
 use team_platform::ProcessSpec;
 use team_vcs::lineage;
 use team_vcs::types::{
-    Capabilities, Login, LoginKind, Pr, PrState, PrUrl, RateLimit, Record, RecordRead, RecordWrite,
+    Capabilities, ChangedFile, Login, LoginKind, Pr, PrState, PrUrl, RateLimit, Record, RecordRead,
+    RecordWrite,
 };
 use team_vcs::vcs::Vcs;
 
@@ -260,6 +261,16 @@ impl Vcs for GitHub {
 
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
         lineage::files(&self.git, dir)
+    }
+
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        lineage::changed_files(&self.git, repo, before, after, under)
     }
 }
 

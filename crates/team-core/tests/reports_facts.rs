@@ -16,7 +16,8 @@ use team_model::report::ReviewWord;
 use team_platform::fake::FakePlatform;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{
-    Capabilities, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite, ReviewerApp,
+    Capabilities, ChangedFile, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
+    ReviewerApp,
 };
 use team_vcs::vcs::Vcs;
 
@@ -542,6 +543,16 @@ impl Vcs for Broken {
 
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
         self.0.files(dir)
+    }
+
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        self.0.changed_files(repo, before, after, under)
     }
 }
 
