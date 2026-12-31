@@ -67,6 +67,12 @@
       "deliverable": "report",
       "proposal": false
     },
+    "notes-look": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": false
+    },
     "topic": {
       "start": "planning",
       "plan": "none",

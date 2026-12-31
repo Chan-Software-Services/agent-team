@@ -49,7 +49,9 @@ const ENGINE: &[&str] = &[
     "day_list",
     "door_result",
     "events",
+    "findings_apply",
     "findings_list",
+    "findings_look",
     "findings_numbers",
     "findings_record",
     "findings_triage",
@@ -119,7 +121,9 @@ const COMMAND_LINE: &[&str] = &[
     "day_keep",
     "day_list",
     "events",
+    "findings_apply",
     "findings_list",
+    "findings_look",
     "findings_numbers",
     "findings_record",
     "findings_triage",
@@ -300,6 +304,8 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "findings_triage",
             "findings_list",
             "findings_numbers",
+            "findings_look",
+            "findings_apply",
             "memory_collect",
             "memory_list",
             "memory_due",
@@ -381,6 +387,8 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("findings_triage", Some("keeps no findings")),
             ("findings_list", None),
             ("findings_numbers", None),
+            ("findings_look", None),
+            ("findings_apply", Some("keeps no findings")),
             ("memory_collect", Some("keeps no memory")),
             ("memory_list", None),
             ("memory_due", None),
@@ -585,7 +593,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
     assert_eq!(
         rows,
         [
-            ("authority.validity.merge-for-head", WordKind::MergeForHead),
             ("authority.validity.default-merge", WordKind::DefaultMerge),
             ("authority.validity.plan-approval", WordKind::PlanApproval),
             ("authority.validity.script-yes", WordKind::ScriptYes),
@@ -603,10 +610,6 @@ fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validit
             (
                 "authority.validity.default-restore",
                 WordKind::DefaultRestore
-            ),
-            (
-                "authority.validity.merge-delegation",
-                WordKind::MergeDelegation
             ),
             ("authority.validity.schedule", WordKind::Schedule),
             (

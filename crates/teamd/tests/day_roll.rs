@@ -243,6 +243,7 @@ impl Script {
                     messages,
                     attachments: Vec::new(),
                     failure: failed,
+                    sectioned: false,
                 })
             }
             DoorWork::ConversationOpen(job) => {

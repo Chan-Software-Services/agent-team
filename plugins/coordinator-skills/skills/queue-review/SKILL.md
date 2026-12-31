@@ -24,6 +24,7 @@ The review is no task: it opens no thread and changes no code.
      An unapproved fact is approved or dropped with `team memory`, as at a task's close.
    - Waits on Daniel: one line for Daniel's list, with the proposal, what it waits on, the options and a recommendation.
    - Clocks: for each proposal with pending findings that expire before the next review, one line for Daniel's list: the counts and the first expiry, with the answers "triage now", "let them expire" and "schedule the architecture review".
+     The findings of a project with `notes_look` are no question for Daniel: run the `notes-look` skill when `team queue list` says that a look is due.
      An unapproved proposal near its 30 days is sorted with the rest: Daniel's when it is work, the memory review's when it is a rule, and the architecture review's when it is review notes; a rule or review notes also go on Daniel's list as a clock.
 
    When `projects/<project>/goals.md` exists in the team home, order that project's ready items by its goals, its guard and its limits, and change no priority, since the page never ranks one project against another.

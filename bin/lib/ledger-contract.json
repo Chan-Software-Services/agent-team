@@ -1746,13 +1746,19 @@
         ]
       },
       "optional": {
-        "proposal": "string"
+        "proposal": "string",
+        "pattern": "string"
       },
       "field_when": {
         "proposal": {
           "fate": [
             "patch",
             "design"
+          ]
+        },
+        "pattern": {
+          "fate": [
+            "patch"
           ]
         }
       }

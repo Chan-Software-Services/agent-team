@@ -5,13 +5,13 @@ use std::time::SystemTime;
 
 use team_api::wire::{
     QueueAfter, QueueAnswer, QueueAudit, QueueFinding, QueueFindingsClock, QueueItem, QueueLeft,
-    QueueNamed, QueueProblem, QueueReviewed, QueueRoot, QueueTask, QueueWait,
+    QueueLook, QueueNamed, QueueProblem, QueueReviewed, QueueRoot, QueueTask, QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
 use team_core::proposing::Projects;
 use team_core::queue::health::health;
-use team_core::queue::{self, Audit, FILE, Item, OpenTask, Outside, View};
+use team_core::queue::{self, Audit, FILE, Item, Look, OpenTask, Outside, View};
 use team_core::replay::Replay;
 use team_model::check::doc::{DOC, StepRow, step_rows};
 use team_model::error::{Error, TeamdReason};
@@ -58,6 +58,7 @@ pub struct Seen {
     pub tasks: Vec<OpenTask>,
     pub reviewed: Option<QueueReviewed>,
     pub audits: Vec<Audit>,
+    pub looks: Vec<(String, Look)>,
 }
 
 fn cites(
@@ -141,7 +142,13 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
         platform.create_dir_all(&home.join("tasks"))?;
         platform.replace_atomically(&file, text.as_bytes())?;
     }
+    let looks = view
+        .looked
+        .iter()
+        .map(|project| (project.clone(), queue::look(replay, project)))
+        .collect();
     Ok(Seen {
+        looks,
         view,
         changed: outside.store.changed,
         tasks: queue::open_task_facts(replay),
@@ -260,6 +267,25 @@ pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     Ok(answer(&seen, SystemTime::now()))
 }
 
+fn audit_of(audit: &Audit) -> QueueAudit {
+    QueueAudit {
+        task: audit.task.to_string(),
+        opened: audit.opened.clone(),
+        stage: audit.stage.name().to_owned(),
+        done: audit.done,
+        worktree: audit.worktree.clone(),
+    }
+}
+
+pub(crate) fn look_of(project: &str, look: &Look) -> QueueLook {
+    QueueLook {
+        project: project.to_owned(),
+        looks: look.looks.iter().map(audit_of).collect(),
+        waiting: look.waiting,
+        oldest: look.oldest.as_ref().map(|ts| ts.as_str().to_owned()),
+    }
+}
+
 fn answer(seen: &Seen, now: SystemTime) -> QueueAnswer {
     let Seen {
         view,
@@ -267,19 +293,15 @@ fn answer(seen: &Seen, now: SystemTime) -> QueueAnswer {
         tasks,
         reviewed,
         audits,
+        looks,
     } = seen;
     let health = health(view, now);
     QueueAnswer {
         reviewed: reviewed.clone(),
-        audits: audits
+        audits: audits.iter().map(audit_of).collect(),
+        looks: looks
             .iter()
-            .map(|audit| QueueAudit {
-                task: audit.task.to_string(),
-                opened: audit.opened.clone(),
-                stage: audit.stage.name().to_owned(),
-                done: audit.done,
-                worktree: audit.worktree.clone(),
-            })
+            .map(|(project, look)| look_of(project, look))
             .collect(),
         findings: health
             .findings

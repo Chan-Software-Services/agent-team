@@ -422,6 +422,26 @@
         "$ref": "#/$defs/FindingsNumbersAnswer"
       }
     },
+    "findings_look": {
+      "method": "GET",
+      "path": "/v1/findings/look",
+      "request": {
+        "$ref": "#/$defs/FindingsLookQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsLookAnswer"
+      }
+    },
+    "findings_apply": {
+      "method": "POST",
+      "path": "/v1/findings/apply",
+      "request": {
+        "$ref": "#/$defs/FindingsApplyRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsApplyAnswer"
+      }
+    },
     "memory_collect": {
       "method": "POST",
       "path": "/v1/memory/collect",
@@ -2831,6 +2851,24 @@
         "none"
       ]
     },
+    "PostSection": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoorAttachment"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
     "PostJob": {
       "type": "object",
       "properties": {
@@ -2859,6 +2897,12 @@
           "format": "uint64",
           "minimum": 0,
           "default": 0
+        },
+        "followed_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PostSection"
+          }
         }
       },
       "required": [
@@ -3083,6 +3127,9 @@
               "type": "null"
             }
           ]
+        },
+        "sectioned": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4770,6 +4817,13 @@
             "$ref": "#/$defs/QueueAudit"
           },
           "default": []
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueLook"
+          },
+          "default": []
         }
       },
       "required": [
@@ -5190,6 +5244,36 @@
         "done"
       ]
     },
+    "QueueLook": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAudit"
+          }
+        },
+        "waiting": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "oldest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "looks",
+        "waiting"
+      ]
+    },
     "QueueProposeRequest": {
       "type": "object",
       "properties": {
@@ -5503,6 +5587,12 @@
             "string",
             "null"
           ]
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -5600,6 +5690,12 @@
           ]
         },
         "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pattern": {
           "type": [
             "string",
             "null"
@@ -5760,6 +5856,13 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "looks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingsLookNumbers"
+          },
+          "default": []
         }
       },
       "required": [
@@ -5780,6 +5883,198 @@
         "notes_left_by_their_reviews",
         "tasks_merged",
         "reviews"
+      ]
+    },
+    "FindingsLookNumbers": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "string"
+        },
+        "causes": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tasks_opened": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "notes_left": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "task",
+        "opened",
+        "causes",
+        "tasks_opened",
+        "notes_left"
+      ]
+    },
+    "FindingsLookQuery": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "list": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "FindingsLookAnswer": {
+      "type": "object",
+      "properties": {
+        "look": {
+          "$ref": "#/$defs/QueueLook"
+        },
+        "list": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "look"
+      ]
+    },
+    "FindingsApplyRequest": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "list": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "string"
+        },
+        "causes": {
+          "type": "string"
+        },
+        "bodies": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "list",
+        "rows",
+        "causes",
+        "bodies"
+      ]
+    },
+    "FindingsApplyAnswer": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingsApplyStep"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "steps",
+        "left",
+        "report"
+      ]
+    },
+    "FindingsApplyStep": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/QueueProposeRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "propose"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/FindingsTriageRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "triage"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueAmendRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "amend"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueApproveRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "approve"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "$ref": "#/$defs/QueueDropRequest",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "drop"
+            }
+          },
+          "required": [
+            "step"
+          ]
+        }
       ]
     },
     "MemoryCollectRequest": {

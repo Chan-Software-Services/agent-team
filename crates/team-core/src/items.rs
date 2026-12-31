@@ -1,6 +1,7 @@
 pub mod inbox;
 pub mod notices;
 pub mod owes;
+pub mod pictures;
 pub mod todos;
 
 use std::collections::BTreeSet;

@@ -21,6 +21,8 @@
 #               report.html and report.png are the deliverable),
 #               queue-audit (the weekly queue audit's planner, whose rows and report.md are the
 #               deliverable),
+#               notes-look (the weekly notes look's planner, whose files in notes-look/ and
+#               report.md are the deliverable),
 #               memory-review (the memory review's planner; --set-file list= the output of
 #               team memory due <project> --list),
 #               guide (a builder that makes an edition of the guide: --set edition=,

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{QueueAnswer, QueueAudit, QueueItem};
+use team_api::wire::{QueueAnswer, QueueAudit, QueueItem, QueueLook};
 use team_core::ledger::{self, ledger_path};
 use team_core::writer::{Request, Writer};
 use team_model::ids::BodyHash;
@@ -378,6 +378,44 @@ fn the_answer_carries_the_audits_and_when_each_item_last_moved() {
     assert_eq!(
         served.item("a-item").moved.as_deref(),
         Some("2026-12-08T11:30:00Z")
+    );
+}
+
+#[test]
+fn the_answer_carries_a_look_for_each_project_that_sets_notes_look() {
+    let home = Home::new();
+    common::write_registry(
+        &home.records(),
+        &[("proj", "notes_look = true\n"), ("other", "")],
+    );
+    let mut look = opened("T3");
+    look["path"] = json!("notes-look");
+    home.ledger(&[
+        opened("T2"),
+        look,
+        proposed("held", &json!({"kind": "review-notes"})),
+        json!({
+            "ts": START, "task": "T2", "event": "finding-recorded",
+            "finding": "T2/2026-12-02T09:00:00Z/1", "proposal": "held",
+            "note": "before", "design": false,
+        }),
+        json!({"ts": START, "task": "T2", "event": "closed"}),
+    ]);
+    home.body("held", &body_of("held"));
+    assert_eq!(
+        home.serve().queue().looks,
+        [QueueLook {
+            project: "proj".to_owned(),
+            looks: vec![QueueAudit {
+                task: "T3".to_owned(),
+                opened: START.to_owned(),
+                stage: "open".to_owned(),
+                done: false,
+                worktree: Some("/w/T3".to_owned()),
+            }],
+            waiting: 1,
+            oldest: Some("2026-12-02T09:00:00Z".to_owned()),
+        }]
     );
 }
 

@@ -27,7 +27,8 @@ use crate::wire::{
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
-    ErrorEnvelope, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    ErrorEnvelope, FindingsApplyAnswer, FindingsApplyRequest, FindingsListAnswer,
+    FindingsLookAnswer, FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
     LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
@@ -403,6 +404,23 @@ impl Client {
         query: &FindingsNumbersQuery,
     ) -> Result<FindingsNumbersAnswer, ClientError> {
         self.call_at(&Target::Of(Verb::FindingsNumbers), &query.to_query(), None)
+    }
+
+    pub fn findings_look(
+        &self,
+        query: &FindingsLookQuery,
+    ) -> Result<FindingsLookAnswer, ClientError> {
+        self.call_at(&Target::Of(Verb::FindingsLook), &query.to_query(), None)
+    }
+
+    pub fn findings_apply(
+        &self,
+        request: &FindingsApplyRequest,
+    ) -> Result<FindingsApplyAnswer, ClientError> {
+        self.call(
+            &Target::Of(Verb::FindingsApply),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn consult_record(

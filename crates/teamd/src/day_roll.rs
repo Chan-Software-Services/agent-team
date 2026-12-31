@@ -226,6 +226,7 @@ async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error>
                 mentions: DoorMentions::None,
                 mention_owner: false,
                 flags: 0,
+                followed_by: Vec::new(),
             };
             let what = format!("the head post of {}", head.day);
             answered(posts::run(shared, &what, job).await, |answer| {

@@ -318,7 +318,14 @@
 #                  problems: "queue: <n> problem(s) in the queue: <the first two>; next: fix each
 #                  proposal team queue check names"; or, when team queue fails or prints no
 #                  team-queue/2 view, "queue: <its last line on stderr>: fix what team queue names"
-#   queue-review-due  after queue, with task and session null: team queue list's, once the week's
+#   notes-look-due  after queue, with task null: team queue list's, one for each project whose
+#                  notes look is due, with session the project: "notes look due for <project> since
+#                  <time>: <n> notes wait: run the notes-look skill" (team findings look
+#                  --help=full says when one is due)
+#   queue-audit-due  after it, with task and session null: team queue list's, once the weekly queue
+#                  audit is due: the due line, then "run the queue-audit skill" (team queue audit
+#                  --help=full has its words)
+#   queue-review-due  after it, with task and session null: team queue list's, once the week's
 #                  reset has passed with no queue review since it, or, with no quota reading, 7
 #                  days after the last review: the due line, then "run the queue-review skill"
 #                  (team queue review --help has its words)

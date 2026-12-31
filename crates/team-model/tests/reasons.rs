@@ -1437,12 +1437,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             Reason::from(WordReason::WordOutOfPlace {
                     message: "2".to_owned(),
                     place: "conversation 9 (another channel)".to_owned(),
-                    kind: "a merge word".to_owned(),
+                    kind: "a plan approval".to_owned(),
                     places: "#coordinator".to_owned(),
                 }),
             "word_out_of_place",
             Class::Refused,
-            "message 2 is in conversation 9 (another channel), and a merge word counts only in #coordinator",
+            "message 2 is in conversation 9 (another channel), and a plan approval counts only in #coordinator",
         ),
         (
             Reason::from(WordReason::WordHasNoText("2".to_owned())),
@@ -1594,11 +1594,11 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
         ),
         (
             Reason::from(WordReason::WordRefused(
-                    "a merge word counts only in #coordinator, so no --place names another place for it".to_owned(),
+                    "a plan approval counts only in #coordinator, so no --place names another place for it".to_owned(),
                 )),
             "word_refused",
             Class::Refused,
-            "a merge word counts only in #coordinator, so no --place names another place for it",
+            "a plan approval counts only in #coordinator, so no --place names another place for it",
         ),
         (
             Reason::from(DoorReason::DoorFailed {

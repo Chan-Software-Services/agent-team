@@ -8,7 +8,7 @@ use team_model::event::{
     ProposalProposed, ProposalSize,
 };
 use team_model::finding::{self, FindingInput, FindingState};
-use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
+use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts, slug};
 use team_model::proposal::ProposalState;
 use team_model::registry::Triage;
 
@@ -31,6 +31,7 @@ struct Facts {
     user: bool,
     fate: Option<FindingFate>,
     ended: Option<Ts>,
+    pattern: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +129,7 @@ pub struct Listed {
     pub proposal: Option<ProposalId>,
     pub fate: Option<FindingFate>,
     pub ended: Option<Ts>,
+    pub pattern: Option<String>,
 }
 
 impl Findings {
@@ -166,19 +168,21 @@ impl Findings {
                     user: recorded.user == Some(true),
                     fate: None,
                     ended: None,
+                    pattern: None,
                 },
             );
             return;
         }
-        let fate = if let EventKind::FindingTriaged(triaged) = &event.kind {
-            Some(triaged.fate)
+        let (fate, pattern) = if let EventKind::FindingTriaged(triaged) = &event.kind {
+            (Some(triaged.fate), triaged.pattern.clone())
         } else if let EventKind::FindingExpired(_) = &event.kind {
-            None
+            (None, None)
         } else {
             return;
         };
         if let Some(facts) = self.facts.get_mut(finding) {
             facts.fate = fate;
+            facts.pattern = pattern;
             facts.ended = Some(event.ts.clone());
         }
     }
@@ -221,6 +225,7 @@ impl Findings {
                     proposal: known.proposal.clone(),
                     fate: facts.fate,
                     ended: facts.ended.clone(),
+                    pattern: facts.pattern.clone(),
                 })
             })
             .collect()
@@ -712,6 +717,7 @@ impl Recorder<'_> {
                     finding,
                     fate: FindingFate::Patch,
                     proposal: Some(proposal.clone()),
+                    pattern: None,
                     note: None,
                 };
                 events.push(NewEvent::new(at, task_id, triaged));
@@ -932,6 +938,7 @@ pub fn triage(
     finding: &FindingId,
     fate: FindingFate,
     proposal: Option<&ProposalId>,
+    pattern: Option<&str>,
     at: &Ts,
 ) -> Result<NewEvent, Error> {
     let input = match fate {
@@ -945,6 +952,21 @@ pub fn triage(
         .get(finding)
         .map(|facts| facts.task.clone())
         .ok_or_else(|| refused(format!("finding {finding} was never recorded")))?;
+    if let Some(pattern) = pattern {
+        match fate {
+            FindingFate::Patch => {}
+            FindingFate::Design | FindingFate::Drop => {
+                return Err(refused(
+                    "only a finding kept as patch has a pattern".to_owned(),
+                ));
+            }
+        }
+        if !slug(pattern) {
+            return Err(refused(format!(
+                "a pattern is a slug of lower-case letters, digits and hyphens, not '{pattern}'"
+            )));
+        }
+    }
     match (fate, proposal) {
         (FindingFate::Drop, None) => {}
         (FindingFate::Drop, Some(_)) => {
@@ -979,6 +1001,7 @@ pub fn triage(
         finding: finding.clone(),
         fate,
         proposal: proposal.cloned(),
+        pattern: pattern.map(str::to_owned),
         note: None,
     };
     Ok(NewEvent::new(at, &task, triaged))
@@ -1036,6 +1059,7 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Vec<NewEvent>, Error>
 pub struct Noted {
     pub head: Option<String>,
     pub text: String,
+    pub block: String,
 }
 
 #[must_use]
@@ -1044,7 +1068,8 @@ pub fn noted(body: &str, review: &Ts, number: u64) -> Option<Noted> {
     let entry = format!("- Note {number} (");
     let mut head = None;
     let mut inside = false;
-    for text in body.lines() {
+    let mut lines = body.lines();
+    while let Some(text) = lines.next() {
         if let Some(heading) = text.strip_prefix("## ") {
             inside = false;
             head = heading
@@ -1061,9 +1086,12 @@ pub fn noted(body: &str, review: &Ts, number: u64) -> Option<Noted> {
             && let Some(rest) = text.strip_prefix(&entry)
             && let Some((_, said)) = rest.split_once("): ")
         {
+            let more = lines.take_while(|line| line.is_empty() || line.starts_with("    "));
+            let block = std::iter::once(text).chain(more).collect::<Vec<_>>();
             return Some(Noted {
                 head,
                 text: said.to_owned(),
+                block: block.join("\n").trim_end().to_owned(),
             });
         }
     }

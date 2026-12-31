@@ -243,9 +243,7 @@ pub const TEAM_KINDS: &[&str] = &[
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
 pub const WORD_LOG_KINDS: &[&str] = &[
-    "merge-approved",
     "merge-default-restored",
-    "merge-delegated",
     "plan-approved",
     "retro-schedule",
     "architecture-schedule",
@@ -2542,9 +2540,15 @@ const KINDS: &[KindSpec] = &[
             ("finding", FieldType::String),
             ("fate", FieldType::OneOf(&["patch", "design", "drop"])),
         ],
-        optional: &[("proposal", FieldType::String)],
+        optional: &[
+            ("proposal", FieldType::String),
+            ("pattern", FieldType::String),
+        ],
         field_writers: &[],
-        field_when: &[("proposal", &[("fate", &["patch", "design"])])],
+        field_when: &[
+            ("proposal", &[("fate", &["patch", "design"])]),
+            ("pattern", &[("fate", &["patch"])]),
+        ],
         one_of: &[],
     },
     KindSpec {
