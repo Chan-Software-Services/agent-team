@@ -116,8 +116,9 @@
 # at the rate since its last reading from the clock hour a day before week's at, or an earlier one,
 # or, while the week began less than a day before it, since it began, over an hour at least: {at},
 # or null when that is not before the reset, the week is not fresh, its use did not rise, it has
-# reached the stop, quota_reserve is 100, capacity.json cannot be read or is malformed, or, once the
-# week is a day old, the day files read for it hold no reading of it from that hour or earlier. The
+# reached the stop, quota_reserve is 100, capacity.json cannot be read or is one team-capacity
+# refuses (malformed, or a base or ceiling it refuses on this machine's cores), or, once the week is
+# a day old, the day files read for it hold no reading of it from that hour or earlier. The
 # rate takes each hour's highest use.
 # week is how much of the week is used, the one answer for that, or null when no reading holds the
 # week: {used, resets_at, reset, reset_text, at, age_minutes, fresh (age_minutes at most 60), source
@@ -156,6 +157,10 @@ elif [[ ${1:-} == usage || ${1:-} == status ]]; then
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 if [[ ${1:-} == usage ]] && why=$(assistant_refusal "runs no team-quota usage"); then die "$why"; fi
+if [[ ${1:-} == status ]]; then
+  # shellcheck source=bin/lib/reading.sh
+  source "$TEAM_LIB/reading.sh"
+fi
 
 USAGE="usage: team-quota line | status [--json] | usage [--if-due]"
 
@@ -587,8 +592,9 @@ newest_readings() {
 
 # team-quota status's object from the answers of newest_readings on stdin and the why of this
 # machine's last usage read, $problem, when it failed (or null), with $every,
-# QUOTA_USAGE_EVERY_MINUTES, for the note, and $given, the settings file as jq -s reads it (null
-# when it cannot), for the forecast. The program takes capacity.jq's and stack.jq's definitions.
+# QUOTA_USAGE_EVERY_MINUTES, for the note, $cpus, this machine's cores (0 when they cannot be
+# counted), and $given, the settings file as jq -s reads it (null when it cannot), for the forecast.
+# The program takes capacity.jq's and stack.jq's definitions.
 # shellcheck disable=SC2016 # jq's variables
 STATUS_JQ=$QUOTA_JQ'
 now as $now
@@ -637,7 +643,7 @@ now as $now
    elif $model_fresh | not then "model windows: none fresh, the last read \($model_age) min ago on \($where)"
    elif $models == [] then "model windows: none, Claude Code'"'"'s usage read \($model_age) min ago on \($where) gives no model'"'"'s own week"
    else null end) as $note
-| ($given | if . == null or capacity_problems != "" then null else capacity_settings.quota_reserve end) as $reserve
+| ($given | if . == null or capacity_problems($cpus) != "" then null else capacity_settings.quota_reserve end) as $reserve
 | forecast($week; .hours; $reserve) as $forecast
 | {schema: "team-quota/1", reading: $r, age_minutes: $age, fresh: ($age != null and $age <= $fresh), windows: ($windows + $models), week: $week, forecast: $forecast,
    model_reading: $model, model_age_minutes: $model_age, model_fresh: $model_fresh, model_problem: $problem,
@@ -660,7 +666,7 @@ STATUS_TEXT_JQ='
 '
 
 quota_status() {
-  local json='' status readings problem given='[{}]'
+  local json='' status readings problem cpus given='[{}]'
   while (($#)); do
     case $1 in
       --json) [[ -z $json ]] || usage_error "$USAGE"; json=1 ;;
@@ -675,10 +681,11 @@ quota_status() {
     problem=$(jq -c 'if .ok == false and (.why | type) == "string" then .why else null end' "$USAGE_STATE" 2>/dev/null) || problem=null
   fi
   [[ ! -e $SETTINGS ]] || given=$(jq -s . "$SETTINGS" 2>/dev/null) || given=null
+  cpus=$(machine_cpus) || cpus=0
   daniel_zone >/dev/null
   status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c -L "$TEAM_LIB" --argjson given "$given" --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
     --argjson model_fresh "$QUOTA_MODEL_FRESH_MINUTES" --argjson problem "$problem" \
-    --argjson every "$QUOTA_USAGE_EVERY_MINUTES" --argjson week_fresh "$QUOTA_WEEK_FRESH_MINUTES" \
+    --argjson every "$QUOTA_USAGE_EVERY_MINUTES" --argjson week_fresh "$QUOTA_WEEK_FRESH_MINUTES" --argjson cpus "$cpus" \
     'include "capacity"; include "stack"; '"$STATUS_JQ" <<<"$readings")
   if [[ -n $json ]]; then
     printf '%s\n' "$status"

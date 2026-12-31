@@ -15,8 +15,8 @@
 # run --label "<text>: <command> on <head>", the text "team-checks <project>" by default, its cost
 # sample heavy:checks:<project>), which waits for another holder.
 # Each command gets TEAM_JOBS, how many processes it may run at once, which tests/run takes:
-# the caller's when set, else team-capacity jobs' (the floor of the level's CPU budget, at least
-# 1), read once before the first command.
+# the caller's when set, else team-capacity jobs' (that header's jobs), read once before the first
+# command.
 # Prints "team-checks: running <command> on <head>" on stderr before each, and its result on
 # stdout: "local check '<command>' passed on the head <head>", or failed (exit <n>), or could not
 # run yet (exit 75, the lock stayed held). One that did not pass says where its whole log is kept,

@@ -16,10 +16,10 @@
 #           many attached, size), images by class and repository (tags, how many in use, size)
 #           and networks by class. With --json, one object, {projects} and with --all also
 #           {volumes, images, networks}, each item with its class, each project with its
-#           running containers' memory_bytes and cpu_percent (docker stats' CPUPerc summed),
-#           each null when none runs, and memory_limit_bytes, the sum of its containers' memory
-#           limits (Compose's mem_limits), null when none has one. It changes nothing: it runs
-#           only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
+#           running containers' pids, memory_bytes and cpu_percent (docker stats' CPUPerc summed),
+#           the last two null when none runs, and memory_limit_bytes, the sum of its containers'
+#           memory limits (Compose's mem_limits), null when none has one. It changes nothing: it
+#           runs only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
 #           volume ls and network ls.
 #
 # The other subcommands act on one worktree's stack. The worktree is --worktree, else the linked
@@ -99,12 +99,13 @@
 #           so an instance is reserved beside the task's own stack), given the sum of the
 #           stack's mem_limits (--seed-bytes) for a stack it has no estimate of (0 admits, 75
 #           refuses with its reason, which the refusal says without its "no room for", anything
-#           else fails up). The admission's id is admit's first line: up releases it (team-capacity
-#           release <id>) on every exit before its up -d --wait has returned 0, a TERM included,
-#           then writes it to the stack's record as admission, which stop and down release. A
-#           release that fails is one line on stderr, "team-stack: warning: could not release
-#           admission <id>: <reason>; it ends 10 minutes after it was made", and changes nothing
-#           else.
+#           else fails up). With base_cores set, admit also refuses a stack while it has to wait for
+#           the CPU allowance (team-capacity's header). The admission's id is admit's first line: up
+#           releases it (team-capacity release <id>) on every exit before its up -d --wait has
+#           returned 0, a TERM included, then writes it to the stack's record as admission, which
+#           stop and down release. A release that fails is one line on stderr, "team-stack: warning:
+#           could not release admission <id>: <reason>; it ends 10 minutes after it was made", and
+#           changes nothing else.
 #           With no room, it says once on stderr that it waits and why, re-checks every 30 seconds
 #           (the lock let go between checks) up to wait_minutes from that first refusal, then exits
 #           75 naming the failing check with its numbers.
@@ -570,6 +571,7 @@ cmd_ls() {
            worktree_gone: (if $worktree == null then null else $gone | index($worktree) != null end),
            created: ([$mine[].Created | utc_time] | min),
            containers: ($mine | length), running: ([$mine[] | select(.State.Running)] | length),
+           pids: [$mine[] | select(.State.Running) | .State.Pid // empty],
            memory_bytes: (if $memory == [] then null else $memory | add end),
            memory_limit_bytes: ([$mine[].HostConfig.Memory // 0] | add // 0 | if . == 0 then null else . end),
            cpu_percent: (if $cpu == [] then null else $cpu | add * 100 | round / 100 end)}]

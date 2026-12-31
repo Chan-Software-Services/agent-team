@@ -5,17 +5,25 @@
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
 #   lock        held by flock(1) from the entry's making to its maker's end
 #   entry.json  {id, kind, seed_kind, exclusive, task, role, label, pid, since, asked,
-#               state, estimate_bytes, cores, unsized, admitted}: state is queued (waiting for the
-#               heavy-run lock), waiting (for memory and cores) or admitted; since (made),
-#               asked (first waited for them) and admitted are UTC "YYYY-MM-DDTHH:MM:SSZ";
-#               estimate_bytes and cores are the memory and the cores the pass admitted it
-#               with, or, for a run that went on without admission, its kind's estimate and
-#               null; unsized, which the pass writes as it admits, is true for a heavy run of a
-#               size not known that it held at the idle room; seed_kind, task, role, asked,
-#               estimate_bytes, cores and admitted may be null
+#               state, estimate_bytes, cores, unsized, admitted, short_since, short_seconds}:
+#               state is queued (waiting for the heavy-run lock), waiting (for memory and cores)
+#               or admitted; since (made), asked (first waited for them) and admitted are UTC
+#               "YYYY-MM-DDTHH:MM:SSZ"; estimate_bytes and cores are the memory and the cores
+#               the pass admitted it with, or, for a run that went on without admission, its
+#               kind's estimate and null; unsized, which the pass writes as it admits, is true
+#               for a heavy run of a size not known that it held at the idle room; seed_kind,
+#               task, role, asked, estimate_bytes, cores and admitted may be null. short_since,
+#               set by team-capacity, is there while the last pass to walk the waiting entry
+#               found that the CPU allowance does not cover it, since that time, and
+#               short_seconds, set by runs_make from a wait carried over and by team-capacity,
+#               is what it waited like that before
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
-# Beside the entries, the file pass is what team-capacity's last pass over the table said.
+# Beside the entries, the file pass is what team-capacity's last pass over the table said, and the
+# file waits.json is what runs that ended unadmitted had waited for allowance. A run of the same
+# task and label asked within 10 minutes of that end carries it over, so a run that gives up and is
+# asked again adds its waits up, the time between the two left out. A run that is admitted ends
+# that.
 #
 # The table is read and changed only under capacity.lock, which each of these is called with:
 #   runs_make <kind> <exclusive> <task> <role> <label> <pid> [waiting]
@@ -25,8 +33,8 @@
 #       empty <task> or <role> is null.
 #   runs_list [kept]
 #       Clean the table, then print its entries as one JSON array, oldest first, each
-#       with use and peak in bytes. Cleaning removes an entry whose lock nobody holds
-#       and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
+#       with use and peak in bytes and cpu_seconds. Cleaning removes an entry whose lock nobody
+#       holds and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
 #       or with kept, for a caller that may not write the table; a directory whose
 #       name is no id is never removed, and an entry whose lock is held and whose
 #       entry.json is no entry is left out.
@@ -37,7 +45,7 @@
 #   runs_remove <id>
 #
 # The maker's sampler calls this one without the lock, its entry's lock keeping the entry:
-#   runs_use <id> <use bytes> <peak bytes>
+#   runs_use <id> <use bytes> <peak bytes> <cpu centiseconds>
 #       Write the entry's use; a write that fails leaves the last one.
 
 # holding_privately <descriptor> <command>...: run <command> so that no program it starts is given
@@ -59,6 +67,8 @@ RUNS_DIR=$HOME/.local/state/agent-team/capacity/runs
 # shellcheck disable=SC2034 # read here and by team-heavy and team-capacity
 RELIEF_SECONDS=10
 RUNS_ID='' RUNS_FD=''
+# For how long after an entry's end a new one of the same task and label carries its wait over.
+WAIT_KEPT_SECONDS=600
 # What runs_list's program is run by: nothing, or team-capacity's while it holds capacity.lock
 # under a bound (in_bound).
 runs_bound=()
@@ -67,19 +77,59 @@ runs_now() {
   date -u +%FT%TZ
 }
 
+# runs_waits <jq filter> [<jq argument>...]: print the filter's result over the waits kept,
+# [{task, label, seconds, ended}], ended in epoch seconds, those kept too long left out. $at is now.
+runs_waits() {
+  local filter=$1 file=$RUNS_DIR/waits.json
+  shift
+  [[ -e $file ]] || file=/dev/null
+  jq -cn --argjson kept "$WAIT_KEPT_SECONDS" --arg now "$(runs_now)" "$@" \
+    "(\$now | fromdateiso8601) as \$at
+     | [inputs][0] // [] | map(select(\$at - .ended <= \$kept)) | $filter" "$file"
+}
+
+# runs_waits_keep <JSON>: store <JSON> as the waits kept.
+runs_waits_keep() {
+  printf '%s\n' "$1" >"$RUNS_DIR/waits.json.tmp" && mv -f "$RUNS_DIR/waits.json.tmp" "$RUNS_DIR/waits.json"
+}
+
+# runs_carry <id>: keep what the entry waited for allowance, unless it was admitted.
+runs_carry() {
+  local entry waits
+  { IFS= read -r entry <"$RUNS_DIR/$1/entry.json"; } 2>/dev/null && [[ $entry == *'"short_'* ]] || return 0
+  # shellcheck disable=SC2016 # jq's variables
+  waits=$(runs_waits '. + [$entry | select(.state != "admitted")
+    | {task, label, ended: $at, seconds: ((.short_seconds // 0)
+         + if .short_since == null then 0 else [0, $at - (.short_since | fromdateiso8601)] | max end)}]' \
+    --argjson entry "$entry") && runs_waits_keep "$waits"
+}
+
+# runs_carried <task> <label>: print the seconds kept for that run, 0 for none, and drop them: the
+# new entry holds them from here.
+runs_carried() {
+  local out seconds waits
+  # shellcheck disable=SC2016 # jq's variables
+  out=$(runs_waits '([.[] | select((.task // "") == $task and .label == $label)] | max_by(.seconds)) as $mine
+    | ($mine.seconds // 0), . - [$mine]' --arg task "$1" --arg label "$2") || return 1
+  { IFS= read -r seconds && IFS= read -r waits; } <<<"$out" && runs_waits_keep "$waits" && echo "$seconds"
+}
+
 runs_make() {
-  local id dir
+  local id dir carried=0
   id=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n') || return 1
   dir=$RUNS_DIR/$id
   mkdir -p "$RUNS_DIR" && mkdir "$dir" || return 1
+  [[ ! -e $RUNS_DIR/waits.json ]] || carried=$(runs_carried "$3" "$5") || carried=0
   if { exec {RUNS_FD}>"$dir/lock"; } && flock -n -x "$RUNS_FD" &&
     jq -cn --arg id "$id" --arg kind "$1" --argjson exclusive "$2" --arg task "$3" --arg role "$4" \
       --arg label "$5" --argjson pid "$6" --arg since "$(runs_now)" --arg state "${7:-queued}" \
+      --argjson carried "$carried" \
       'def named: if . == "" then null else . end;
        {id: $id, kind: $kind, seed_kind: null, exclusive: $exclusive, task: ($task | named),
         role: ($role | named), label: $label, pid: $pid, since: $since,
         asked: (if $state == "waiting" then $since else null end),
-        state: $state, estimate_bytes: null, cores: null, admitted: null}' >"$dir/entry.json"; then
+        state: $state, estimate_bytes: null, cores: null, admitted: null}
+       + if $carried > 0 then {short_seconds: $carried} else {} end' >"$dir/entry.json"; then
     # shellcheck disable=SC2034 # the sourcing script reads it
     RUNS_ID=$id
     return 0
@@ -97,7 +147,7 @@ runs_edit() {
 
 runs_use() {
   local file=$RUNS_DIR/$1/use
-  { echo "$2 $3" >"$file.tmp" && mv -f "$file.tmp" "$file"; } 2>/dev/null || true
+  { echo "$2 $3 $4" >"$file.tmp" && mv -f "$file.tmp" "$file"; } 2>/dev/null || true
 }
 
 runs_state() {
@@ -112,6 +162,7 @@ runs_asked() {
 }
 
 runs_remove() {
+  runs_carry "${1:?}" 2>/dev/null || true
   rm -rf "${RUNS_DIR:?}/${1:?}"
 }
 
@@ -131,7 +182,7 @@ relief_within() {
 }
 
 runs_list() {
-  local dir id use peak entry found=()
+  local dir id use peak cpu entry found=()
   for dir in "$RUNS_DIR"/*/; do
     dir=${dir%/}
     [[ -d $dir ]] || continue
@@ -142,22 +193,23 @@ runs_list() {
       [[ ! $id =~ ^[0-9a-f]{12}$ || -L $RUNS_DIR || ${1:-} == kept ]] || runs_remove "$id" || true
       continue
     fi
-    use=0 peak=0
+    use=0 peak=0 cpu=0
     if [[ -f $dir/use ]]; then
-      read -r use peak <"$dir/use" || true
+      read -r use peak cpu <"$dir/use" || true
       [[ $use =~ ^[0-9]+$ && $peak =~ ^[0-9]+$ ]] || use=0 peak=0
+      [[ $cpu =~ ^[0-9]+$ ]] || cpu=0
     fi
     { [[ -f $dir/entry.json ]] && entry=$(<"$dir/entry.json"); } 2>/dev/null || continue
-    found+=("$id" "$use" "$peak" "$entry")
+    found+=("$id" "$use" "$peak" "$cpu" "$entry")
   done
-  # One program for the whole table, four arguments to an entry: a program for each would cost a
+  # One program for the whole table, five arguments to an entry: a program for each would cost a
   # start each under capacity.lock.
   # shellcheck disable=SC2016 # jq's variables
   ${runs_bound[@]+"${runs_bound[@]}"} jq -cn '$ARGS.positional as $f
-    | [range(0; $f | length; 4) as $i
-       | ($f[$i + 3] | fromjson? // empty)
+    | [range(0; $f | length; 5) as $i
+       | ($f[$i + 4] | fromjson? // empty)
        | select(type == "object" and .id == $f[$i] and (.state | IN("queued", "waiting", "admitted"))
                 and ([.kind, .since] | all(type == "string")) and (.pid | type == "number"))
-       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber)}]
+       | . + {use: ($f[$i + 1] | tonumber), peak: ($f[$i + 2] | tonumber), cpu_seconds: (($f[$i + 3] | tonumber) / 100)}]
     | sort_by(.since, .id)' --args ${found[@]+"${found[@]}"}
 }

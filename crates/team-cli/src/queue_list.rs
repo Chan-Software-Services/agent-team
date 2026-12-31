@@ -154,7 +154,7 @@ pub fn room(capacity: &Capacity, tasks: &[QueueTask], today: &str) -> Room {
     let Some(need) = need else {
         return no("the costs give no builder's estimate".to_owned());
     };
-    let free = budget - number_of("reserved").unwrap_or(0.0);
+    let free = (budget - number_of("reserved").unwrap_or(0.0)).max(0.0);
     if free < need {
         return no(format!(
             "{} free at {}, a builder needs {}",

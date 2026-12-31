@@ -1037,6 +1037,14 @@ resets $fable UTC"
   mkdir -p "$HOME/.config/agent-team"
   echo '{"quota_reserve": 90}' >"$HOME/.config/agent-team/capacity.json"
   forecast_is "{\"at\":\"$(utc $((read_at + 86400)))\"}"
+
+  # The file is judged with this machine's cores, as team-capacity judges it: a base over the 6 that
+  # 8 cores give as the default ceiling is refused, so there is no reserve to forecast to.
+  export TEAM_READING_CPUS=8
+  echo '{"quota_reserve": 90, "base_cores": 6}' >"$HOME/.config/agent-team/capacity.json"
+  forecast_is "{\"at\":\"$(utc $((read_at + 86400)))\"}"
+  echo '{"quota_reserve": 90, "base_cores": 7}' >"$HOME/.config/agent-team/capacity.json"
+  forecast_is null
 }
 
 @test "status forecasts from the week's start while that is less than a day ago" {

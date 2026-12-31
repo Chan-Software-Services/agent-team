@@ -515,6 +515,32 @@ SH
   jq -e '.kind == "heavy:tests-run" and .peak_bytes > 100000000' "$COSTS"
 }
 
+@test "on macOS each sample keeps the run's CPU so far, and its cost line names the run" {
+  as_macos
+  # Its leader has 2 minutes of CPU at the first look and 10 seconds at each later one, as a tree
+  # whose processes have ended: the highest stands. Every other process has none.
+  local real_ps looks=$BATS_TEST_TMPDIR/looks
+  real_ps=$(command -v ps)
+  stub_command ps
+  stub_script ps <<SH
+if [[ \$* != *pgid=*time=* ]]; then exec "$real_ps" "\$@"; fi
+time=2:00.00
+[[ ! -e "$looks" ]] || time=0:10.00
+echo >>"$looks"
+"$real_ps" "\$@" | awk -v t="\$time" '{ \$5 = \$1 == \$3 ? t : "0:00.00"; print }'
+SH
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -0 --separate-stderr team-heavy run --kind tests-run -- bash -c '
+    for _ in {1..100}; do
+      [[ ! -e $0/looks ]] || (($(wc -l <"$0/looks") < 3)) || break
+      sleep 0.2
+    done
+    echo "$TEAM_RUN_ENTRY" >"$0/id"
+    "$1/bin/team-heavy" runs --json >"$0/listed"' "$BATS_TEST_TMPDIR" "$REPO_ROOT"
+  assert_equal "$(jq '.runs[0].cpu_seconds' "$BATS_TEST_TMPDIR/listed")" 120
+  assert_equal "$(jq -r .run "$COSTS")" "$(cat "$BATS_TEST_TMPDIR/id")"
+}
+
 @test "a cost sample that cannot be written is a line on stderr and the run's status stands" {
   as_macos
   # No team home, so no admission needs the state directory either.
@@ -524,10 +550,79 @@ SH
   assert_contains "$stderr" "team-heavy: could not write the cost sample to ~/.local/state/agent-team/capacity/costs.jsonl"
 }
 
+# A run's command, run with the allowance record's path and an exit status: the allowance empties as
+# it starts, the record written as the level step leaves it then, and it ends 2 seconds later with
+# that status.
+# shellcheck disable=SC2016 # expanded by the run's bash
+EMPTIES='mkdir -p "${0%/*}"
+  jq -cn "{burst: {on: false, base_since: (now | floor | todate), base_seconds: 0}}" >"$0"; sleep 2; exit "$1"'
+
+@test "on Linux a run that fails after the limit was the CPU base ends with how long it was slowed, which its cost line holds too" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" 7
+  assert_equal "$stderr" "team-heavy: this run was slowed for 1 of its 1 minute, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
+  jq -e '.slowed >= 1 and .slowed <= .seconds' "$COSTS"
+}
+
+@test "on Linux a run that fails after the host's limit held it to the base says that, not that the allowance was empty" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c 'mkdir -p "${0%/*}"
+    jq -cn "(now | floor | todate) as \$now | {limited: \$now, burst: {on: false, base_since: \$now, base_seconds: 0}}" >"$0"
+    sleep 2; exit 7' "$record"
+  local said="team-heavy: this run was slowed for 1 of its 1 minute, since the host limited this machine: a time limit in it may be what failed, so run it again before you read it as a broken test"
+  assert_equal "$stderr" "$said"
+
+  # A limit lifted while the run was still going is what slowed it all the same.
+  rm "$record"
+  # shellcheck disable=SC2016 # expanded by the run's bash
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c 'sleep 2
+    jq -cn "(now | floor | todate) as \$now | {limited: null, episode: {lifted: \$now}, burst: {on: true, base_since: null, base_seconds: 1}}" >"$0"
+    exit 7' "$record"
+  assert_equal "$stderr" "$said"
+}
+
+@test "on Linux a slowed run that passed, or ended with 75, has no slowed line, and its cost line holds the seconds" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json status
+  fake_scopes 1 1
+  settings '{"base_cores": 4}'
+  for status in 0 75; do
+    rm -f "$record"
+    run_bin "-$status" --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" "$status"
+    assert_equal "$stderr" ""
+  done
+  jq -se 'length == 2 and all(.slowed >= 1)' "$COSTS"
+}
+
+@test "on Linux a run that fails with the limit at the CPU ceiling for its whole length says nothing of it, nor does one with no base_cores" {
+  local record=$HOME/.local/state/agent-team/level/allowance.json
+  fake_scopes 1 1
+  mkdir -p "${record%/*}"
+  settings '{"base_cores": 4}'
+  # Time the limit was the base before the run is not the run's.
+  echo '{"burst": {"on": true, "base_since": null, "base_seconds": 500}}' >"$record"
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- sh -c 'sleep 1; exit 7'
+  assert_equal "$stderr" ""
+  settings '{}'
+  rm "$record"
+  run_bin -7 --separate-stderr team-heavy run --kind tests-run -- bash -c "$EMPTIES" "$record" 7
+  assert_equal "$stderr" ""
+  jq -se 'length == 2 and all(has("slowed") | not)' "$COSTS"
+}
+
+@test "the slowed line gives the slowed and the whole minutes of the run" {
+  run jq -rn -L "$REPO_ROOT/bin/lib" 'include "capacity"; include "stack"; slowed_line(840; 1200; false)'
+  assert_equal "$output" "this run was slowed for 14 of its 20 minutes, since the allowance was empty: a time limit in it may be what failed, so run it again before you read it as a broken test"
+}
+
 # Start a run for task <task> in the background whose command starts a sleep child, then holds
-# until stopped, and return once it runs: its pid and its child's are in $BATS_TEST_TMPDIR/cmd and
-# child, its stderr in run.err and its exit status, once it ends, in run.rc. With <ignore> set,
-# the command and its child ignore TERM.
+# until stopped, or until teardown's release after a failure, and return once it runs: its pid and
+# its child's are in $BATS_TEST_TMPDIR/cmd and child, its stderr in run.err and its exit status,
+# once it ends, in run.rc. With <ignore> set, the command and its child ignore TERM.
 stoppable() {
   local trap=''
   [[ -z ${2:-} ]] || trap="trap '' TERM;"
@@ -536,7 +631,8 @@ stoppable() {
     AGENT_TEAM_TASK=$1 "$REPO_ROOT/bin/team-heavy" run --label "suite of $1" -- bash -c "$trap"'
       sleep 300 & echo $! >"$0/child"
       echo $$ >"$0/cmd"
-      for _ in {1..6000}; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
+      for _ in {1..6000}; do [[ ! -e $0/release ]] || { kill -KILL $!; break; }; sleep 0.1; done' \
+      "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
     echo "$rc" >"$BATS_TEST_TMPDIR/run.rc"
   ) 3>&- &
   started
@@ -1006,7 +1102,7 @@ wait_runs() {
   id=$(runs '.runs[0].id' | tr -d '"')
   [[ $id =~ ^[0-9a-f]{12}$ ]]
   [[ -f $RUNS/$id/lock && -f $RUNS/$id/entry.json ]]
-  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+$ ]]
+  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]
   DANIEL_ZONE=Asia/Kolkata run_bin -0 team-heavy runs
   [[ $output =~ ^running\ heavy:suite\ \(pid\ [0-9]+,\ T7\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0530:\ [0-9]+\.[0-9]\ GiB\ of\ 5\.0\ GiB$ ]] ||
     { echo "$output" && return 1; }
@@ -1376,6 +1472,122 @@ start_form() {
   assert_equal "$(cat "$BATS_TEST_TMPDIR/order")" "first"$'\n'"second"
   assert_regex "$(cat "$BATS_TEST_TMPDIR/second.err")" \
     '^team-heavy: waiting up to 30 minutes for room: no room for test:second: it needs 1\.0 core, and 0\.0 of [0-9.]+ are free for runs now: 2 x [0-9.]+ cores, 100\.0 held by 1 live run; room comes when a run ends; if this call moves to the background it goes on waiting there: do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for room$'
+}
+
+# spent_allowance <seconds ago>: a record of an allowance with nothing left, written that long ago,
+# so the base has refilled it since: 4 core-hours after an hour.
+spent_allowance() {
+  local dir=$HOME/.local/state/agent-team/level
+  mkdir -p "$dir"
+  jq -cn --argjson ago "$1" '{schema: "allowance/1", at: (now - $ago | floor | todate), left: 0,
+    shrink: 1, limited: null, burst: {on: true}, counters: {}}' >"$dir/allowance.new"
+  mv "$dir/allowance.new" "$dir/allowance.json"
+}
+
+@test "a test run waits for allowance, starts once it has refilled and exits with its command's status" {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  fake_scopes 1048576
+  settings '{"base_cores": 4, "ceiling_cores": 8, "allowance_core_hours": 5}'
+  # A reading that says what to count, without which there is no allowance: taken in place of
+  # setup's, which a sample of the same minute would leave standing.
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+  # The record is a minute ahead, so nothing has refilled.
+  spent_allowance -60
+  "$REPO_ROOT/bin/team-heavy" test --label suite -- bash -c 'touch "$0/ran"; exit 3' \
+    "$BATS_TEST_TMPDIR" 2>"$BATS_TEST_TMPDIR/suite.err" 3>&- &
+  local suite=$! rc=0
+  started
+  wait_for_condition --alive "$suite" 20 'the run to wait for allowance' \
+    grep -qF 'waiting up to' "$BATS_TEST_TMPDIR/suite.err"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+  # The clock an hour on.
+  spent_allowance 3600
+  wait "$suite" || rc=$?
+  assert_equal "$rc" 3
+  [[ -e $BATS_TEST_TMPDIR/ran ]]
+  assert_regex "$(cat "$BATS_TEST_TMPDIR/suite.err")" \
+    '^team-heavy: waiting up to 30 minutes for room: no room for test:suite: waiting for allowance: 0 of 5 core-hours left, 0 of it held by live runs, this run needs 0\.02[^'$'\n'']*do not start it again'$'\n''team-heavy: started after waiting [0-9]+ s for room$'
+}
+
+# A machine whose CPU allowance is spent: the record is a minute ahead, so nothing refills it.
+spent_machine() {
+  export TEAM_HEAVY_RECHECK_SECONDS=1
+  fake_scopes 1048576
+  settings '{"base_cores": 4, "ceiling_cores": 8, "allowance_core_hours": 5}'
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+  spent_allowance -60
+}
+
+# short_entry: the run table has an entry found short of allowance.
+short_entry() {
+  grep -qs '"short_since"' "$HOME"/.local/state/agent-team/capacity/runs/*/entry.json
+}
+
+# ask_short: the test run labelled suite asked in the background, which gives up after 6 s, found
+# short of allowance and made to have waited 30 minutes more.
+ask_short() {
+  local file
+  start_test suite --wait 0.1
+  wait_for_condition 20 'the run to be short of allowance' short_entry
+  file=$(echo "$HOME"/.local/state/agent-team/capacity/runs/*/entry.json)
+  jq -c '.short_since |= (fromdateiso8601 - 1800 | todate)' "$file" >"$file.new"
+  mv "$file.new" "$file"
+}
+
+# gave_up: that run ends for want of room.
+gave_up() {
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 75
+}
+
+# waited_says: what load --json says of the longest wait for allowance, or "none".
+waited_says() {
+  run_bin -0 --separate-stderr team-capacity load --json
+  jq -r '.allowance_wait.says // "none"' <<<"$output"
+}
+
+@test "a run that gives up short of allowance and is asked again adds its waits up" {
+  spent_machine
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
+  ask_short
+  assert_regex "$(waited_says)" '^a run has waited 60 min for the CPU allowance: '
+  gave_up
+}
+
+@test "a run asked again more than 10 minutes after it gave up waits from nothing" {
+  spent_machine
+  ask_short
+  gave_up
+  local waits=$HOME/.local/state/agent-team/capacity/runs/waits.json
+  jq -c 'map(.ended -= 660)' "$waits" >"$waits.new"
+  mv "$waits.new" "$waits"
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
+}
+
+@test "a run that was asked again and started ends what it had waited" {
+  spent_machine
+  ask_short
+  gave_up
+  start_test suite --wait 1
+  wait_for_condition 20 'the second run to be short of allowance' short_entry
+  spent_allowance 3600
+  wait_for "$BATS_TEST_TMPDIR/suite.held"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 0
+  rm "$BATS_TEST_TMPDIR/release"
+  spent_allowance -60
+  ask_short
+  assert_equal "$(waited_says)" none
+  gave_up
 }
 
 @test "a test run whose kind uses more cores than the limit starts at once on an idle machine and finishes" {

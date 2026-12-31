@@ -70,7 +70,7 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
-6. The machine's resource levels need no question here: the defaults in `bin/team-capacity`'s header hold until the team runs on this machine, and only a machine that differs gets a `~/.config/agent-team/capacity.json` then ("The team's resources, once it runs here" below).
+6. The machine's resource levels need no question here: the defaults in `bin/team-capacity`'s header hold until the team runs on this machine, and its figures and its `~/.config/agent-team/capacity.json` are set then ("The team's resources, once it runs here" below).
    Like the name, that file is this machine's own and never moved; the bootstrap does not write it.
 
 ### Stage 3: OS packages
@@ -191,8 +191,21 @@ Done when `check` lists no `Daniel <n>:` line.
 
 In this order, once the team runs on the machine (stage 9):
 
-1. On every machine, the coordinator sets `~/.config/agent-team/capacity.json` from the table of machines in `sops/resources.md`, "The settings"; Daniel sets the VPS's.
-   A machine whose values are all the defaults gets no file.
+1. On every machine, the coordinator sets the machine's figures, its CPU base and ceiling, its allowance and its memory.
+   Before it writes one, both of these hold:
+   - `teamd` runs a build of the code checkout as it is now: `~/agent-team/bin/team-bootstrap --stage teamd` builds and restarts it where it does not, and then `team-doctor`'s `teamd` line passes.
+     A `teamd` on a checkout from before these keys takes them for a broken file and puts the old text back.
+   - Every open agent-team branch on this machine that will still run tests has taken in `dev`: a branch from before these keys refuses them, so its `tests/run` fails at `team-capacity admit --entry` from the moment one is set.
+
+   It then shows Daniel the column for this machine under "Each machine's figures" in `sops/resources.md`, and on their word writes it with this command, each `<n>` the column's figure, and `min_cores` added the same way where the column gives it one; every other key the file has stays:
+   `f=~/.config/agent-team/capacity.json; mkdir -p "${f%/*}" && { [[ -s $f ]] || echo '{}' >"$f"; } && jq '. + {base_cores: <n>, ceiling_cores: <n>, allowance_core_hours: <n>, memory_gib: <n>}' "$f" >"$f.new" && mv "$f.new" "$f"`
+   For a machine with no column, ask Daniel for the four figures.
+   Then run `~/agent-team/bin/team-capacity status`, which refuses a wrong key or figure, naming each.
+   `teamd` asks Daniel about the change even after their word, and only their `yes` settles it (`sops/repairs.md`, "Machine settings"), so tell them that as you write it.
+   To take a figure back, remove its key, with the same command and `del(.<key>)` as the filter `jq` is given.
+   The next level step counts without it: with no `base_cores` the CPU base and allowance rules are off, with no `memory_gib` the memory budget is the level's share again, and `ceiling_cores` and `allowance_core_hours` go back to their defaults.
+   `teamd` asks about this change too.
+   With no figures the machine keeps the share rules (`sops/resources.md`, "The budget"), and `team-capacity check` warns while `base_cores` is unset.
    Where a host limits the machine to fewer cores than it has, the limit and its source (the host's plan or its notice) are written beside the setting, in `~/.config/agent-team/host-limit.md`, since `capacity.json` takes no other key.
 2. On Linux, `~/agent-team/bin/team-capacity install`, on Daniel's yes (`sops/resources.md`, "The team's slice" and "The lead slice").
 3. On Linux, Daniel runs the root step (`sops/resources.md`, "The root step"): without it no memory of the coordinator, the assistant or `teamd` is protected.
@@ -381,7 +394,7 @@ What the setup leaves open:
 UI walks and prototyping wait for a host with a screen: `team-ui --capture` and `team-ui --walk start`, the Agent Chrome and the prototyping window all refuse here.
 
 Daniel keeps the VPS set as the home PC is: no disk encryption, and a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own).
-The VPS has a `~/.config/agent-team/capacity.json` of its own, set by Daniel (`sops/resources.md`, "The settings").
+The VPS has figures of its own in its `~/.config/agent-team/capacity.json` (`sops/resources.md`, "Each machine's figures").
 Of the two Docker cleanups the heartbeat can run (`sops/docker.md`, "The heartbeat's steps"), the stack sweep is on there, as it is unless `stack.json` turns it off, and the janitor is off.
 
 ### Known risks

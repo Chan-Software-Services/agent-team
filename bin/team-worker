@@ -89,7 +89,7 @@
 # Then, after those refusals and the stop of the task's finished sessions below, the session must
 # fit the level's memory budget beside what the team's work reserves, find the week under its
 # reserve, and, when it is new work (the task's first of its role but a reviewer, or a stowed
-# task's), find the machine's cores not full:
+# task's), find that new work does not wait for the CPU (team-capacity load):
 # `team-capacity admit --kind session:<role> --task <task>`, with --freed for each session it
 # stopped or saw end while it waited on it, whose use the stored reading still holds
 # (sops/resources.md). With no room, at level none above all, or with the week's usage at its

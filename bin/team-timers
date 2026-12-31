@@ -114,10 +114,25 @@
 #                     before this holding began. No finding ages while the account is out of usage
 #                     (the coordinator step below), and the alert names each model whose own week is
 #                     used up.
-#              cores  the machine's cores full (team-capacity load --help says when), since 60
+#              cores  new work waiting for cores (team-capacity load --help says when), since 60
 #                     minutes or more ago, as the capacity step last read them ("the cores have
-#                     been full since <t>"); alerting; no sweep kind, since there is nothing for the
-#                     coordinator to fix; not raised once that read is over 15 minutes old or is
+#                     been full since <t>", "the team's base has been full since <t>" when it is the
+#                     team's base that is full, or "the team has been held to its base since <t>"
+#                     for a spent allowance or a host's limit); alerting; no sweep kind, since there
+#                     is nothing for the coordinator to fix; not raised once that read is over 15
+#                     minutes old or is stamped ahead, nor while the record was written before this
+#                     holding began.
+#              host  the machine's host limiting it (team-level --help says when), since when, as
+#                     the CPU allowance's record says ("the host has limited this machine since
+#                     <t>"); alerting when the limit shrank the allowance, so not for one that comes
+#                     back in the same episode; no sweep kind; not raised once that record is over
+#                     15 minutes old or is stamped ahead, nor while the health record was written
+#                     before this holding began.
+#              allowance  a run that had waited 60 minutes for CPU allowance, as the capacity step
+#                     read it less than 60 minutes ago (the run, as team-capacity load --json
+#                     names it; once no run waits so, "a run waited an hour or more for CPU
+#                     allowance, last at <t>"); alerting; sweep health only while the last read
+#                     found such a run; not raised once that read is over 15 minutes old or is
 #                     stamped ahead, nor while the record was written before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
@@ -352,12 +367,34 @@
 #                         is.", two or more models joined as "<model>'s week (resets ...) and
 #                         <model>'s week (resets ...) are used up: if the coordinator runs on one of
 #                         them ...".
-#                       cores  the cores full for 60 minutes: "The cores on <machine> have been
-#                         full since <HH:MM>, so new tasks and stowed ones wait while the work in
-#                         flight goes on: <team-capacity load's words>. To let more in, raise
-#                         load_per_core in ~/.config/agent-team/capacity.json on <machine>." It is
-#                         marked resolved once the cores are not full, or the load can no longer be
-#                         read.
+#                       cores  new work waiting for cores for 60 minutes: "The cores
+#                         on <machine> have been full since <HH:MM>, so new tasks and stowed ones
+#                         wait while the work in flight goes on: <team-capacity load's words>. To
+#                         let more in, raise load_per_core in
+#                         ~/.config/agent-team/capacity.json on <machine>.", or
+#                         when it is the team's base that is full: "The team on <machine> has been
+#                         at its base since <HH:MM>, so new tasks and stowed ones wait while the
+#                         work in flight goes on: <team-capacity load's words>. <n> sessions are
+#                         open. To let more in, raise session_share or base_cores in
+#                         ~/.config/agent-team/capacity.json on <machine>.", or for a spent
+#                         allowance or a host's limit: "The team on <machine> has been held to its
+#                         base since <HH:MM>, so new tasks and stowed ones wait while the work in
+#                         flight goes on: <team-capacity load's words>." It is marked resolved once
+#                         new work no longer waits so, or the load can no longer be read.
+#                         A change of what holds new work dates the wait anew, so it can be marked
+#                         resolved while new work still waits, and posted again.
+#                       host  the host limiting the machine, at once: "The host of <machine> has
+#                         limited it since <HH:MM>, so nothing heavy starts there until that lifts:
+#                         <what was seen>. The CPU allowance is now <n> of its <figure> core-hours;
+#                         to reset it, change allowance_core_hours in
+#                         ~/.config/agent-team/capacity.json on <machine>." It is marked resolved
+#                         once the limit lifts.
+#                       allowance  a run that has waited 60 minutes for CPU allowance, at once: "On
+#                         <machine> a run has waited <n> min for the CPU allowance: ...", with
+#                         the run, the last hour's refill, the steady use by part and the tasks to
+#                         stow, planning first (team-capacity load --help has it). It stows
+#                         nothing. It is marked resolved once no run has been read as waiting so
+#                         for 60 minutes, so it is posted again only after such an hour.
 #                       ledger  a line no reader can parse, at once: "ledger.jsonl on <machine>
 #                         holds <n> lines no reader can parse (line <n>, <n>), so every reader
 #                         skips them: team-log --check names them."
@@ -509,8 +546,9 @@
 #              capacity  On the holder, after the finished step, every run: team-capacity sample,
 #                     which takes one reading of the machine's load with the team's use per task
 #                     and writes the cost samples of what ended; once that went well,
-#                     team-capacity load --json, whether the cores are full and since when, kept in
-#                     the health record and logging nothing; then team-capacity place
+#                     team-capacity load --json, whether new work waits for cores, why and since
+#                     when, and what a run that has waited an hour for CPU allowance is named with,
+#                     kept in the health record and logging nothing; then team-capacity place
 #                     --quiet, which puts each live team session in its task's slice again, and the
 #                     coordinator and the assistant in theirs (one the claude daemon restarted,
 #                     say), and logs only those it placed.
@@ -519,7 +557,8 @@
 #                     logged as the line it prints and posted nowhere (the posted digest lists
 #                     it), and in either mode applies the level's limits again and, once the team
 #                     is over its budget, stops its finished sessions and idle stacks; it logs
-#                     only a change, a stale reading and each stop.
+#                     only a change, a stale reading and each stop. Then what the CPU allowance's
+#                     record says of the host's limit is kept in the health record.
 #              stacks On the holder, after the level step, unless heartbeat_sweep is false in
 #                     ~/.config/agent-team/stack.json (team-stack's settings, on by default):
 #                     team-stack sweep, which removes each leftover stack and each gate stack
@@ -597,27 +636,28 @@
 # not run keeping its entry; the ledger step's count of lines that are not JSON objects, by line
 # number, with the time of the last line someone attending logged; whether the coordinator step last
 # saw a session named coordinator, and one named assistant, and since which run each has not;
-# whether the capacity step last saw the cores full, since when and in what words; the sweep
-# findings it last saw, each with the time of the first look that saw it, or of the last one that
-# found the account out of usage, the time of the run's look, none when the run made none, and the
-# models whose own week that look found used up), heartbeat.log ("<UTC time> <step>: <what
-# happened>", kept to its last 1000 lines once it passes 2000), heartbeat-failures.log (each of its
-# lines that reports a problem, the same line: a failed step, a warning, a failed or refused probe
-# and each run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or
-# timed-out run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a
-# time), withheld-alerts.log (each post's text the content scan withheld, mode 600, teamd's, which
-# the worker, coordinator and assistant settings deny them and the owner reads in their own
-# terminal), offline ({since}: GitHub unreachable since the UTC time, the hold; read by team lease
-# status, the fence hook, the doctor and the session digest; whether #coordinator was told is the
-# offline notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its
-# journal on Linux and in agent-team-teamd.err on macOS). On a headless holder there are also
-# coordinator-restart.json ({last_live_at, last_live: {id, started_at}, missing_since, starts: [{at,
-# kind}], stopped: [<job ids>]}: the last coordinator seen live, the first run with none since, the
-# last 20 starts and the ids of the last 50 jobs the heartbeat stopped; read first by each
-# coordinator step, written at its end and before each claude stop and start; a time from before
-# this boot counts as none, and so does a record that does not read), coordinator-stopped ({at}, the
-# stop marker: claude-coordinator --stop alone writes it) and coordinator-starts.log (the output of
-# what the heartbeat started).
+# whether the capacity step last saw the cores full, why, since when and in what words, and the runs
+# it saw waiting an hour for CPU allowance; what the CPU allowance's record said of the host's limit
+# after the last level step; the sweep findings it last saw, each with the time of the first look
+# that saw it, or of the last one that found the account out of usage, the time of the run's look,
+# none when the run made none, and the models whose own week that look found used up), heartbeat.log
+# ("<UTC time> <step>: <what happened>", kept to its last 1000 lines once it passes 2000),
+# heartbeat-failures.log (each of its lines that reports a problem, the same line: a failed step, a
+# warning, a failed or refused probe and each run's line of an outage, a lease not checked or not
+# renewed, a failed post, a skipped or timed-out run; kept 30 days, the older lines dropped once a
+# run), heartbeat.lock (one run at a time), withheld-alerts.log (each post's text the content scan
+# withheld, mode 600, teamd's, which the worker, coordinator and assistant settings deny them and
+# the owner reads in their own terminal), offline ({since}: GitHub unreachable since the UTC time,
+# the hold; read by team lease status, the fence hook, the doctor and the session digest; whether
+# #coordinator was told is the offline notice's), and on macOS heartbeat.err, the old job's stderr
+# (teamd's stderr is in its journal on Linux and in agent-team-teamd.err on macOS). On a headless
+# holder there are also coordinator-restart.json ({last_live_at, last_live: {id, started_at},
+# missing_since, starts: [{at, kind}], stopped: [<job ids>]}: the last coordinator seen live, the
+# first run with none since, the last 20 starts and the ids of the last 50 jobs the heartbeat
+# stopped; read first by each coordinator step, written at its end and before each claude stop and
+# start; a time from before this boot counts as none, and so does a record that does not read),
+# coordinator-stopped ({at}, the stop marker: claude-coordinator --stop alone writes it) and
+# coordinator-starts.log (the output of what the heartbeat started).
 # TEAM_TIMERS_CHECKPOINT_SECONDS, TEAM_TIMERS_QUEUE_SECONDS, TEAM_TIMERS_SERVICES_SECONDS,
 # TEAM_TIMERS_CURRENT_SECONDS, TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_LIMIT_LOOK_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
@@ -637,8 +677,8 @@
 # TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES,
 # TEAM_TIMERS_HEALTH_STEP_RUNS, TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES and
 # TEAM_TIMERS_HEALTH_CORES_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12 runs, 60
-# minutes unattended and 60 minutes of full cores, and TEAM_BOOT_TIME (seconds since the epoch)
-# this boot's start (the tests' seams). The notices (the alerts, the offline notice, the
+# minutes unattended and 60 minutes of new work waiting for cores, and TEAM_BOOT_TIME (seconds since
+# the epoch) this boot's start (the tests' seams). The notices (the alerts, the offline notice, the
 # login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger (team
 # notice list).
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
@@ -1889,9 +1929,9 @@ capacity_step() {
   run_step capacity "$CAPACITY_TIMEOUT" team-capacity place --quiet
 }
 
-# Whether the machine's cores are full, and since when, as team-capacity load --json reads it, for
-# the health record; a read that fails is the capacity step failing with its reason, and the record
-# keeps what it holds.
+# Whether new work waits for cores, why and since when, and what a run that has waited an hour for
+# CPU allowance is named with, as team-capacity load --json reads them, for the health record; a
+# read that fails is the capacity step failing with its reason, and the record keeps what it holds.
 cores_read() {
   local rc=0 out why='' at fact=''
   at=$(date -u +%FT%TZ)
@@ -1899,7 +1939,8 @@ cores_read() {
   case $rc in
     0)
       fact=$(jq -c --arg at "$at" 'objects | select(.full | type == "boolean")
-        | {cores: {at: $at, full, since, says}}' <<<"$out" 2>/dev/null) || fact=''
+        | {cores: ({at: $at, full, since, says, why} + if .why == "team" then {open} else {} end)},
+          {allowance_wait: {at: $at, says: .allowance_wait.says}}' <<<"$out" 2>/dev/null) || fact=''
       [[ -n $fact ]] || why="team-capacity load --json printed no load"
       ;;
     124 | 137) why="timed out after $CAPACITY_TIMEOUT s" ;;
@@ -1909,12 +1950,24 @@ cores_read() {
     step_failed capacity "$why"
     return 0
   fi
-  run_fact "$fact"
+  while IFS= read -r out; do run_fact "$out"; done <<<"$fact"
 }
 
 # The level step, on the holder after the capacity step: team-level tick, every run.
 level_step() {
   run_step level "$LEVEL_TIMEOUT" team-level tick
+  host_read
+}
+
+# Whether the machine's host limits it, since when, and what the CPU allowance is now, as
+# team-level's allowance record says, dated as that was written, for the health record; with no such
+# record the health record keeps what it holds, which goes stale.
+host_read() {
+  local fact
+  fact=$(jq -c 'objects | select(.at | type == "string")
+    | {host: {at, since: .limited, shrunk: (.episode.shrunk == true), says: .episode.says, figure, shrink}}' \
+    "$state/level/allowance.json" 2>/dev/null) || return 0
+  [[ -z $fact ]] || run_fact "$fact"
 }
 
 # The stacks step, on the holder after the level step: team-stack sweep, when heartbeat_sweep is

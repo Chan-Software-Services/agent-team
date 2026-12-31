@@ -100,6 +100,30 @@ sessions() {
   assert_equal "$(line_of resources)" "FAIL resources: $LEVEL; the user's systemd does not answer (systemctl --user: Failed to connect to user scope bus via local transport: No such file or directory), so no work goes in the team's slice and the level's limits hold nothing; fix: log in so the user's systemd runs, then run team-doctor again"
 }
 
+@test "the resources line warns while capacity.json sets no base_cores, and names the keys the machine's figures replace" {
+  only_checks 247-resources.sh
+  # shellcheck disable=SC2088 # the doctor writes the path with a literal ~
+  local file="$HOME/.config/agent-team/capacity.json" shown='~/.config/agent-team/capacity.json'
+  local unset="capacity.json sets no base_cores, so this machine has no CPU base: its CPU budget follows full_share and reserve_cores as before"
+  local default="without a reserve_ key automatic mode's pick takes its default"
+  rm "$file"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of resources)" "WARN resources: $LEVEL; $unset; fix: Daniel sets base_cores in $shown, as sops/resources.md says"
+
+  # With base_cores alone, full_share still sizes memory and reserve_gib is read.
+  echo '{"base_cores": 10, "ceiling_cores": 12, "full_share": 0.9, "reserve_cores": 1, "reserve_gib": 4}' >"$file"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of resources)" "WARN resources: $LEVEL; capacity.json's reserve_cores is no longer read for the budget, which the machine's own figures fix (automatic mode's pick still reads it); fix: Daniel removes reserve_cores from $shown; $default"
+
+  echo '{"base_cores": 10, "ceiling_cores": 12, "memory_gib": 16, "full_share": 0.9, "reserve_cores": 1, "reserve_gib": 4}' >"$file"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of resources)" "; capacity.json's full_share, reserve_cores and reserve_gib are no longer read for the budget, which the machine's own figures fix (automatic mode's pick still reads reserve_cores and reserve_gib); fix: Daniel removes full_share, reserve_cores and reserve_gib from $shown; $default"
+
+  echo '{"base_cores": 10, "ceiling_cores": 12, "memory_gib": 16, "full_share": 0.9}' >"$file"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of resources)" "; capacity.json's full_share is no longer read for the budget, which the machine's own figures fix; fix: Daniel removes full_share from $shown"
+}
+
 @test "the resources line shows the recorded level, and warns when the slice's CPU quota or the limits applied are not the level's" {
   only_checks 247-resources.sh
   echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"

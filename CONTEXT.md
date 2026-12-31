@@ -147,7 +147,7 @@ _Avoid_: `list_waiting`
 The task queue, the proposals approved and not yet opened.
 
 **Queue review**:
-The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+The weekly re-check, after the subscription's weekly reset, of every waiting proposal's wait.
 It ends in one list of what waits on Daniel.
 
 **Queue audit**:
@@ -325,6 +325,21 @@ _Avoid_: always-loaded text
 
 **Topic note**:
 A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
+**Base**:
+The CPU, in cores, the whole team may use on a machine all day.
+
+**Allowance**:
+The core-hours the team may use above the base, spent by use over it and refilled by use under it.
+
+**Ceiling**:
+The most cores the team may use at once, however much allowance is left.
+
+**Heavy work**:
+Tests, compiles, whole checks, gates and Docker stacks, the work that may go above the base by spending the allowance.
+
+**Host limit**:
+The machine's host giving it less CPU than it asks for, seen as steal.
 
 ### Design
 

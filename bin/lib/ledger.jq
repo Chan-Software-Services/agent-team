@@ -1109,9 +1109,10 @@ def lifecycle_refused_launches:
 def refused_launches: lifecycle | lifecycle_refused_launches;
 
 # Whether a launch of $role in the task whose events are the input is new work, which waits while
-# the machine's cores are full (capacity.jq's capacity_admit and capacity_plan); any other carries
-# on work in flight. New: any role of a task with no event, or stowed, waiting to resume; else a
-# role but the reviewer that the task has never launched, its first planner, topic or builder.
+# team-capacity load says it waits for the CPU (capacity.jq's capacity_admit and capacity_plan); any
+# other carries on work in flight. New: any role of a task with no event, or stowed, waiting to
+# resume; else a role but the reviewer that the task has never launched, its first planner, topic or
+# builder.
 def launch_is_new($role):
   . == [] or stowed_awaiting_resume
   or ($role != "reviewer" and all(.[]; .event != "launch" or .role != $role));
@@ -3161,7 +3162,7 @@ def level_findings:
   else
     (select(.stow != []) | "stow \([.stow[].task] | join(", then "))" as $next
      | {task: null, kind: "level-stow", session: null, name: null, next: $next,
-        text: "level: over budget at \(.level) (\(.share * 100 | round)%): \($next)"}),
+        text: "level: over budget at \(.level)\(if .share == null then "" else " (\(.share * 100 | round)%)" end): \($next)"}),
     (first(.resume[] | select(.fits and .hold == null)) | "relaunch its \(.roles | roles)" as $next
      | {task: null, kind: "level-resume", session: null, name: null, next: $next,
         text: "level: \(.task) fits again: \($next)"}),

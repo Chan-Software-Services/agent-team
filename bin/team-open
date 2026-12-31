@@ -150,13 +150,14 @@
 # task opened for an ops session asks for session:planner, since its path does not tell the two
 # apart. With no room it exits 75, "team-open: no room to open a task: <team-capacity's reason>",
 # which names the week's usage when its reserve refuses, and otherwise the level, and memory when
-# that is short, or else the machine's full cores; on any other exit 75 of team-capacity's, whose
-# reason does not start "no room for" (another admission still holding capacity.lock after 2
-# minutes, or this one holding it past its bound), it exits 75 too, "team-open: cannot tell yet
-# whether a task fits: <its reason>", to try again; when team-capacity cannot tell (no reading to
-# size the budget by), exit 1, "team-open: cannot tell whether a task fits: <its reason>"; in each
-# case nothing is claimed. It is skipped when a worktree already holds the task's branch (finishing
-# a half-open task), and never runs for --add, --ticket or --resume, whose task is open already.
+# that is short, or else what new work waits for on the CPU; on any other exit 75 of
+# team-capacity's, whose reason does not start "no room for" (another admission still holding
+# capacity.lock after 2 minutes, or this one holding it past its bound), it exits 75 too,
+# "team-open: cannot tell yet whether a task fits: <its reason>", to try again; when team-capacity
+# cannot tell (no reading to size the budget by), exit 1, "team-open: cannot tell whether a task
+# fits: <its reason>"; in each case nothing is claimed. It is skipped when a worktree already holds
+# the task's branch (finishing a half-open task), and never runs for --add, --ticket or --resume,
+# whose task is open already.
 # Each launch but an ops session's is still admitted on its own by team-worker, so two opens at once
 # may both pass the check while only one of their sessions fits.
 # With --add, gives the open task T<n> a worktree in another project, on <type>/T<n>-<slug>: the

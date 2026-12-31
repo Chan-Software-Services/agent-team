@@ -206,13 +206,14 @@ A browser-driving agent gets its own the same way: `~/agent-team/bin/team-stack 
 
 ## Admission
 
-`team-stack up` starts a stack that is not running only when the machine has room for it, so the team's stacks never outgrow the level's share of the PC (`sops/resources.md`, "Admission").
+`team-stack up` starts a stack that is not running only when the machine has room for it, so the team's stacks never outgrow the level's budget (`sops/resources.md`, "Admission").
 
 - It holds an exclusive lock, `~/.local/state/agent-team/stacks.lock`, from its first check until the wrapper's `up -d --wait` returns, so two racing `up` calls for the last room start exactly one stack.
 - A stack already running is admitted without a check; a stopped one is counted as new.
 - Both checks must hold, in this order:
   - **disk**: the free space of the file system holding Docker's root (`docker info`'s `DockerRootDir`, measured with `df`; on macOS the home directory's, below) at least `disk_floor_gb` GB, `team-stack`'s own;
   - **budget**: this checkout's `team-capacity admit --kind stack:<registered project> --task T<n>` admits it to the level's memory budget beside what the team's work reserves, given the sum of the stack's `mem_limit`s (`--seed-bytes`; a Conventioner stack is about 2.75 GiB) for a stack it has no estimate of yet: 0 admits, 75 refuses with its reason, anything else fails `up`.
+    With `base_cores` set, the CPU allowance must hold the stack too, and none is admitted while the host limits the machine (`sops/resources.md`, "Admission").
   A disk short of room never asks `team-capacity`, so no admission is kept for a stack that does not start.
 - The admission's id is `admit`'s first line, and `up` releases it (`team-capacity release <id>`) on every exit before the wrapper's `up -d --wait` has returned 0, a TERM included, so a stack that fails to start frees its room at once; only a KILL leaves it to its 10 minutes.
   Once the stack runs, the id is written to its record as `admission` ("The stack record"), so a seed that fails afterwards leaves it reserved for the running stack.
@@ -374,7 +375,7 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) runs the 
   The checkpoint before them is stopped after 5 minutes too, logged the same way, and a whole run after 72 minutes, with everything it started, logged as `run: failed: timed out after 4320 s`, so one hang never ends the renewals and checkpoints for good, and `teamd` starts no run while one is still going; on the holder the doctor's heartbeat line warns when the installed job is not the one the checkout defines (`team-timers enable` rewrites it).
   A janitor stopped so wrote no report, so the next run starts it again, and its reaper goes on where the last one stopped.
   The `capacity` step, which runs every run before them and is no setting's, gives `team-stack ls --json` 30 seconds for its reading of the machine's load (`team-capacity sample`), then takes the reading without Docker; each of its commands is stopped after 60 seconds.
-  The `level` step after it, no setting's either, runs `team-level tick`, which holds every running team container to the level's CPU with `docker update --cpus` (`sops/resources.md`), and is stopped after 5 minutes.
+  The `level` step after it, no setting's either, runs `team-level tick`, which holds every running team container to the team's CPU limit with `docker update --cpus` (`sops/resources.md`, "The limits"), and is stopped after 5 minutes.
   While Docker stays hung a run takes up to about 33 minutes (these steps' limits, each command killed 10 seconds after its stop), so the lease is still renewed well inside its hour, and a checkpoint, each run's first step, comes about every 33 minutes instead of every 5.
 - A janitor run that fails (Docker not answering, a removal that failed) still writes the day's report, so the heartbeat runs it again only the next day; `~/agent-team/bin/team-janitor` by hand runs it again at once.
 - The job runs with the `PATH` that `team-timers enable` captured (the `PATH` written into `teamd`'s service, its systemd unit on Linux and its LaunchAgent on macOS), and both steps need `docker` on it (the sweep `claude` too): on macOS Docker Desktop's `docker` is in `/usr/local/bin`.

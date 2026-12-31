@@ -84,6 +84,9 @@ doctor_machine() {
   fake_service_managers
   # shellcheck disable=SC2153 # sandbox sets TEAM_HOME
   echo "$TEAM_HOME" >"$HOME/.config/agent-team/home"
+  # The machine's CPU figures, which the resources line wants set: on these 12 cores a base of 10
+  # is full's budget with no figure.
+  echo '{"base_cores": 10, "ceiling_cores": 12}' >"$HOME/.config/agent-team/capacity.json"
   # The team home's git ignores UI captures, as its .gitignore says (a record, so excluded here).
   echo 'tasks/*/ui/' >>"$TEAM_HOME/.git/info/exclude"
   # The code checkout, with the dev guard on, as Daniel turns it on.

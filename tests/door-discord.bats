@@ -44,6 +44,43 @@ door_log() {
   assert_equal "$(door_log | grep -c "connected to teamd's stream")" 2
 }
 
+# True once the second start has reached its flock, or has run to its end without one:
+# second_start_waits_or_ended <mark> <pid>
+second_start_waits_or_ended() {
+  [[ -e $1 ]] || ! kill -0 "$2" 2>/dev/null
+}
+
+@test "a start that comes while another has written only its door's pid waits for it, and never stops that door" {
+  # The first start is held between the two files it writes about its door, where a second one
+  # would take that door for an old one and stop it; DEBUG traps mark where each start is.
+  local mark=$BATS_TEST_TMPDIR/mark first second door rc
+  cat >"$mark.first.sh" <<'EOF'
+trap 'if [[ $BASH_COMMAND == "echo "*started_file* ]]; then
+  : >"$MARK.held"
+  for ((tick = 0; tick < 600; tick++)); do [[ ! -e $MARK.go ]] || break; sleep 0.05; done
+fi' DEBUG
+EOF
+  cat >"$mark.second.sh" <<'EOF'
+trap '[[ $BASH_COMMAND != "flock "* ]] || : >"$MARK.waits"' DEBUG
+EOF
+  MARK=$mark BASH_ENV=$mark.first.sh "$REPO_ROOT/tests/helpers/door-for-tests" >"$mark.first" 2>&1 3>&- &
+  first=$!
+  wait_for_condition --alive "$first" 30 "the first start to have written its door's pid" test -e "$mark.held"
+  door=$(<"$BATS_TEST_TMPDIR/door-discord.pid")
+  MARK=$mark BASH_ENV=$mark.second.sh "$REPO_ROOT/tests/helpers/door-for-tests" >"$mark.second" 2>&1 3>&- &
+  second=$!
+  wait_for_condition 30 "the second start to wait or end" second_start_waits_or_ended "$mark.waits" "$second"
+  : >"$mark.go"
+  rc=0
+  wait "$first" || rc=$?
+  assert_equal "$rc $(<"$mark.first")" "0 "
+  wait "$second" || rc=$?
+  assert_equal "$rc $(<"$mark.second")" "0 "
+  # The first door still serves: it was not stopped, and no other was started.
+  kill -0 "$door"
+  assert_equal "$(door_log | grep -c "connected to teamd's stream")" 1
+}
+
 @test "the door logs neither token" {
   run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
   assert_equal "$status" 0

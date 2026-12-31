@@ -39,7 +39,7 @@ const PROBLEM_CHARS: usize = 200;
 const SHOWN_CHARS: usize = 300;
 const GONE: &str = "(its kept copy is gone)";
 const WITHHELD: &str = "(withheld: it looks like a secret)";
-const CAPACITY_RULE: &str = r#"include "capacity"; include "stack"; capacity_problems"#;
+const CAPACITY_RULE: &str = r#"include "capacity"; include "stack"; capacity_problems($cpus)"#;
 const STACK_RULE: &str = r#"include "stack"; settings_problems(settings_kinds)"#;
 
 static BEAT: Mutex<()> = Mutex::const_new(());
@@ -239,23 +239,25 @@ fn judge(platform: &dyn Platform, rules: &Path, name: MachineSetting, copy: &Pat
         tracing::warn!("a setting could not be judged: there is no jq");
         return Judged::Unclear;
     };
-    let rule = match name {
-        MachineSetting::Capacity => CAPACITY_RULE,
-        MachineSetting::Stack => STACK_RULE,
-    };
-    let mut spec = ProcessSpec::new(jq).args([
-        OsString::from("-rs"),
-        "-L".into(),
-        rules.into(),
-        rule.into(),
-        copy.into(),
-    ]);
-    spec.stdin = Stdio::Null;
-    spec.stdout = Stdio::Capture;
-    spec.stderr = Stdio::Capture;
-    let finished = platform
-        .spawn(&spec)
-        .and_then(|child| platform.finish(child, Some(JQ_LIMIT)));
+    let mut args = vec![OsString::from("-rs"), "-L".into(), rules.into()];
+    match name {
+        MachineSetting::Capacity => {
+            let Some(cpus) = cores(platform) else {
+                tracing::warn!("a setting could not be judged: the cores could not be counted");
+                return Judged::Unclear;
+            };
+            let cpus = cpus.to_string().into();
+            args.extend([
+                "--argjson".into(),
+                "cpus".into(),
+                cpus,
+                CAPACITY_RULE.into(),
+            ]);
+        }
+        MachineSetting::Stack => args.push(STACK_RULE.into()),
+    }
+    args.push(copy.into());
+    let finished = run(platform, jq, args);
     let judged = match &finished {
         Ok(finished) => verdict(name.file(), finished),
         Err(_) => Judged::Unclear,
@@ -267,6 +269,27 @@ fn judge(platform: &dyn Platform, rules: &Path, name: MachineSetting, copy: &Pat
         );
     }
     judged
+}
+
+fn cores(platform: &dyn Platform) -> Option<u32> {
+    let nproc = platform
+        .find_program("nproc")
+        .or_else(|| platform.find_program("gnproc"))?;
+    let finished = run(platform, nproc, vec!["--all".into()]).ok()?;
+    if !finished.status?.success() {
+        return None;
+    }
+    finished.stdout.trim().parse().ok().filter(|cpus| *cpus > 0)
+}
+
+fn run(platform: &dyn Platform, program: PathBuf, args: Vec<OsString>) -> Result<Finished, Error> {
+    let mut spec = ProcessSpec::new(program).args(args);
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    platform
+        .spawn(&spec)
+        .and_then(|child| platform.finish(child, Some(JQ_LIMIT)))
 }
 
 fn verdict(file: &str, finished: &Finished) -> Judged {

@@ -37,6 +37,12 @@ esac
 EOF
 }
 
+# A capacity.json that sets the CPU base, so check has nothing to say of one.
+base_set() {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 9}' >"$HOME/.config/agent-team/capacity.json"
+}
+
 # The gate's daemon unit, as no-mistakes writes it, <state> active or inactive, in <cgroup>
 # (default app.slice's service): gate_daemon <hash> <state> [<cgroup>]
 gate_daemon() {
@@ -138,6 +144,65 @@ week_unknown() {
   done
 }
 
+# Status's present allowance, within 0.06 of <core-hours>: the clock runs on between the record and
+# the look, 0.06 being most of a minute at a base of 4.
+assert_left() {
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e --argjson want "$1" '(.allowance.left - $want) | fabs < 0.06' <<<"$output" >/dev/null ||
+    {
+      echo "left is $(jq -c .allowance <<<"$output"), not $1"
+      return 1
+    }
+}
+
+# Status's present allowance, the kept record's less <core-hours> within 0.06, then its record kept
+# in that one's place, as the level step keeps it: assert_charged <core-hours>
+assert_charged() {
+  local record="$HOME/.local/state/agent-team/level/allowance.json" was
+  was=$(jq .left "$record")
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e --argjson was "$was" --argjson want "$1" '($was - .allowance.left - $want) | fabs < 0.06' \
+    <<<"$output" >/dev/null ||
+    {
+      echo "left went from $was to $(jq -c .allowance <<<"$output"), not down $1"
+      return 1
+    }
+  jq -c .allowance.record <<<"$output" >"$record"
+}
+
+# assert_limited <true|false> <host_readings' arguments>...
+assert_limited() {
+  local want=$1
+  shift
+  host_readings "$@"
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$*: $(jq '.allowance.limited != null' <<<"$output")" "$*: $want"
+}
+
+# Limited by the stored readings again, from a record lifted <hours> ago whose lift took <quiet>
+# seconds: prints the new record's shrink, its quiet, and whether it shrank.
+limited_again() {
+  allowance_record 5 60 '{}' ".shrink = 0.75
+    | .episode = {quiet: $2, lifted: (now - $1 * 3600 | floor | todate), shrunk: true, says: \"seen\"}"
+  host_readings 0:2:1:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -r '.allowance | "\(.limited != null) \(.of) \(.record.episode.quiet) \(.record.episode.shrunk)"' <<<"$output"
+}
+
+# base_refuses <why>: admit refuses a builder, saying <why>. A use a little under 2.7 or 3 cores
+# reads as that figure: a second more between two readings lowers the mean.
+base_refuses() {
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder
+  assert_equal "$output|$(sed -E 's/ 2\.6[89] cores/ 2.7 cores/; s/ 2\.9[6-9] cores/ 3 cores/' <<<"$stderr")" \
+    "|no room for session:builder: $1"
+}
+
+# waited_says: what load --json says of the longest wait for allowance, or "none".
+waited_says() {
+  run_bin -0 --separate-stderr team-capacity load --json
+  jq -r '.allowance_wait.says // "none"' <<<"$output"
+}
+
 NOTHING_TO_DO="agent-team.slice, agent-lead.slice, agent.slice and the drop-ins are installed, and the gate's daemon runs in agent-team.slice: nothing to do"
 LEAD_RESTART="a coordinator or assistant already running is protected in full only once it is started again"
 TEAMD_OUTSIDE="teamd runs outside agent-lead.slice, which counts for it from its next restart"
@@ -192,6 +257,14 @@ INSTALL_FIX="team-capacity install (Daniel's yes)"
   assert_contains "$output" "--name takes a stack's name"
   run_bin -2 team-capacity admit --kind session:builder --name shop-2
   assert_contains "$output" "--name names a stack, for --kind stack:<project>"
+}
+
+@test "help: each subcommand has a section of its own" {
+  run_bin -0 team-capacity --help
+  local name
+  for name in install place check sample load status costs admit relieve release plan jobs; do
+    assert_regex "$output" $'\n'"$name +[A-Z]"
+  done
 }
 
 @test "install writes the team's slice and a drop-in for each gate daemon, reloads, and restarts an idle running daemon into the slice" {
@@ -404,6 +477,7 @@ Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \
 
 @test "install with the worker login on names a daemon running a pipeline, tries its restart again next time, and check names it meanwhile" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   worker_login_on
   gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
   daemon_process 60757c3c 700
@@ -433,6 +507,7 @@ Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \
 
 @test "check names a gate daemon whose drop-in does not name the worker login while it is on" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   gate_daemon 60757c3c inactive
   worker_login_off
   run_bin -0 team-capacity install
@@ -450,6 +525,7 @@ reloaded the user manager"
 
 @test "a compile server that is not the team's is named" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   stub_command sccache
@@ -477,6 +553,7 @@ reloaded the user manager"
 
 @test "with the worker login on but not usable, install writes today's drop-in and check passes, each naming why the daemon stays on the machine's own login" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   worker_login_on
   chmod 644 "$HOME/.config/agent-team/gh-worker/hosts.yml"
   gate_daemon 60757c3c inactive
@@ -621,6 +698,7 @@ agent-team-T7-a1b2c3d4-100.scope agent-team-T7.slice 100 99 101 102"
   assert_equal "$output" "left T7-builder a1b2c3d4: already in agent-team-T7-a1b2c3d4-100.scope"
   assert_equal "$(stub_calls busctl)" ""
   # The doctor's line counts it as in its task's slice.
+  base_set
   run_bin -0 team-capacity check --json
   assert_equal "$(jq -r '.problems[].reason' <<<"$output")" "agent-team.slice is not installed
 agent-lead.slice is not installed
@@ -816,6 +894,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 }
 
 @test "check warns on a missing or old lead slice, agent.slice or teamd drop-in, and on a changed lead_memory_gib until install writes it" {
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   check_says PASS
@@ -831,8 +910,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
   check_says WARN "teamd's drop-in for agent-lead.slice is not installed" "$INSTALL_FIX"
   run_bin -0 team-capacity install
   check_says PASS
-  mkdir -p "$HOME/.config/agent-team"
-  echo '{"lead_memory_gib": 4}' >"$HOME/.config/agent-team/capacity.json"
+  echo '{"base_cores": 9, "lead_memory_gib": 4}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity check --json
   assert_equal "$(jq -c '[.problems[] | .reason]' <<<"$output")" '["agent-lead.slice is not installed","agent.slice is not installed"]'
   run_bin -0 team-capacity install
@@ -840,6 +918,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 }
 
 @test "check warns on a lead session or teamd that runs outside the lead slice" {
+  base_set
   teamd_unit
   run_bin -0 team-capacity install
   level_applied manual full 1080
@@ -853,6 +932,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 }
 
 @test "check warns when the kernel's cpu.weight of the lead slice is not ten times the workers' slice's" {
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   local lead team
@@ -868,6 +948,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 }
 
 @test "check warns on a memory.low under lead_memory_gib on any slice above the leads, and on a mount without memory_recursiveprot" {
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   local uid root slice user manager agent
@@ -899,13 +980,13 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
   assert_equal "$(jq -c '[.problems[] | .reason]' <<<"$output")" \
     '["memory.low of user.slice is 0 bytes, under lead_memory_gib'"'"'s 2 GiB","/sys/fs/cgroup is mounted without memory_recursiveprot"]'
   # With lead_memory_gib 0 there is no memory to protect.
-  mkdir -p "$HOME/.config/agent-team"
-  echo '{"lead_memory_gib": 0}' >"$HOME/.config/agent-team/capacity.json"
+  echo '{"base_cores": 9, "lead_memory_gib": 0}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity install
   check_says PASS
 }
 
 @test "check warns when a lead's scope holds under half of the memory of its processes' own, leaving file pages and unread figures out" {
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   local scope pid
@@ -937,6 +1018,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 }
 @test "on Linux check passes with the systemd backend's words, and its JSON names the backend on every verdict" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check --json
@@ -955,6 +1037,7 @@ left assistant a5515700: already in agent-lead-a5515700.scope"
 
 @test "on macOS install and place are no-ops said once, and check passes with the macOS text" {
   as_macos
+  base_set
   session_tree 100
   sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-planner 200"
   run_bin -0 --separate-stderr team-capacity install
@@ -1213,7 +1296,7 @@ team_reading() {
     jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1702,null]'
   # One systemctl call for the team's slice, every task's slice and every live team session's scope.
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope"]'
 }
 
 @test "sample: a cgroup's use is its working set, so page cache never counts and a group it cannot read counts its processes" {
@@ -1260,7 +1343,7 @@ team_reading() {
       (.sessions | map([.id, .memory / $mib, .cpu_seconds]))])' "$STATE_DIR/readings.jsonl")" \
     '[["T7",1536,[["a1b2c3d4",512,60]]],["T9",300,[["b1b2c3d4",300,40]]]]'
   assert_equal "$(stub_calls systemctl)" \
-    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
+    '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
 @test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
@@ -1438,6 +1521,53 @@ team_reading() {
       .tasks[0].cpu_nsec]')" '[true,true,true,240000000000]'
 }
 
+# The machine's CPU time, as /proc/stat's cpu line says it, in ticks of a hundredth of a second:
+# proc_stat <user> <nice> <system> <idle> <iowait> <irq> <softirq> [<steal>], each in seconds
+proc_stat() {
+  local seconds line=cpu
+  for seconds; do line+=" $((seconds * 100))"; done
+  mkdir -p "$TEAM_CGROUP_ROOT/proc"
+  printf '%s\ncpu0 1 1 1 1 1 1 1 1\n' "$line" >"$TEAM_CGROUP_ROOT/proc/stat"
+}
+
+# The newest reading's steal, busy and idle cores, each times its seconds, so CPU seconds.
+host_seconds() {
+  tail -n 1 "$STATE_DIR/readings.jsonl" |
+    jq -c '.cpu.seconds as $s | [.cpu | .steal, .busy, .idle | if . == null then null else . * $s | round end]'
+}
+
+@test "sample: the machine's steal, busy and idle cores since the reading before, null with none before or no steal figure" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  proc_stat 1000 1000 1000 1000 1000 1000 1000 1000
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c '.cpu' "$STATE_DIR/readings.jsonl")" null
+  age_by 300
+  # Busy is user, nice, system, irq and softirq: 60 + 30 + 45 + 6 + 9; idle is idle and iowait.
+  proc_stat 1060 1030 1045 1540 1060 1006 1009 1600
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" |
+    jq -c '.cpu.seconds as $s | .cpu == {cpus: .cpu.cpus, seconds: $s, stacks: 0, team: 0, others: 0,
+      steal: (600 / $s * 100 | round / 100), busy: (150 / $s * 100 | round / 100),
+      idle: (600 / $s * 100 | round / 100), steady: {sessions: 0, containers: 0, coordinator: 0}}')" true
+  # A kernel that says no steal figure, one whose counters began again, and none to read.
+  age_by 300
+  proc_stat 2000 2000 2000 2000 2000 2000 2000
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  proc_stat 2100 2000 2000 2000 2000 2000 2000 2000
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  proc_stat 1 1 1 1 1 1 1 1
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+  age_by 300
+  rm "$TEAM_CGROUP_ROOT/proc/stat"
+  run_bin -0 team-capacity sample
+  assert_equal "$(host_seconds)" '[null,null,null]'
+}
+
 # team_cpu_machine <slice CPU seconds> <builder's> <outside shell's> <in-slice stranger's> <other
 # program's>:
 # the processes of sample_machine's T7 at those cumulative CPU seconds, and the team slice's
@@ -1529,7 +1659,7 @@ team_cpu_of() {
   proc 400 1 2048 99 /
   unit agent-team.slice CPUUsageNSec=5000000000
   run_bin -0 team-capacity sample
-  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice"]'
+  assert_equal "$(stub_calls systemctl)" '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-teamd.service","agent-lead.slice"]'
   assert_equal "$(jq -c '[.tasks, .team_cpu_nsec, .systemd]' "$STATE_DIR/readings.jsonl")" '[[],5000000000,true]'
 }
 
@@ -2409,7 +2539,7 @@ status_cores() {
   echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook, lead_memory_gib)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib, load_per_core, quota_reserve, test_cores, heavy_cores, cores_overbook, base_cores, ceiling_cores, allowance_core_hours, memory_gib, session_share, containers_share, session_cores, steal_share, lead_memory_gib)"
   done
   local bad key
   for key in test_cores heavy_cores cores_overbook; do
@@ -2432,6 +2562,31 @@ status_cores() {
   run_bin -1 --separate-stderr team-capacity costs
   assert_contains "$stderr" "team-capacity: $file is not JSON: "
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
+}
+
+@test "capacity.json takes the machine's figures, and a base over the ceiling or a ceiling over the machine's cores is refused, naming both numbers" {
+  mkdir -p "$HOME/.config/agent-team"
+  local file=$HOME/.config/agent-team/capacity.json
+  echo '{"base_cores": 7.2, "ceiling_cores": 10, "allowance_core_hours": 6, "memory_gib": 16, "session_share": 0.7,
+    "containers_share": 0.5, "session_cores": 1, "steal_share": 0.25}' >"$file"
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -c '.settings | [.base_cores, .ceiling_cores, .allowance_core_hours, .memory_gib, .session_share,
+    .containers_share, .session_cores, .steal_share]' <<<"$output")" '[7.2,10,6,16,0.7,0.5,1,0.25]'
+  local bad says
+  while IFS='|' read -r bad says; do
+    echo "$bad" >"$file"
+    run_bin -1 --separate-stderr team-capacity status
+    assert_equal "$stderr" "team-capacity: $file: $says"
+  done <<'CASES'
+{"base_cores": 8, "ceiling_cores": 6}|base_cores is 8, over ceiling_cores, 6
+{"base_cores": 9.6}|base_cores is 9.6, over ceiling_cores' default, 9, 0.75 of this machine's 12 cores
+{"ceiling_cores": 14}|ceiling_cores is 14, over this machine's 12 cores
+{"base_cores": 0, "memory_gib": 0, "allowance_core_hours": 0}|base_cores must be a number above 0, not 0; memory_gib must be a number above 0, not 0; allowance_core_hours must be a number above 0, not 0
+{"ceiling_cores": "8", "session_cores": 0}|ceiling_cores must be a number above 0, not "8"; session_cores must be a number above 0, not 0
+{"session_share": 1.5, "containers_share": 0, "steal_share": 2}|session_share must be a number above 0 and at most 1, not 1.5; containers_share must be a number above 0 and at most 1, not 0; steal_share must be a number above 0 and at most 1, not 2
+CASES
+  echo '{"base_cores": 9, "ceiling_cores": 12}' >"$file"
+  run_bin -0 team-capacity status
 }
 
 @test "status: the team's swap is said beside its use, and a task's or session's only from 0.05 GiB, and a reading stored before swap counted has none" {
@@ -2542,7 +2697,7 @@ loaded_reading() {
   run_bin -0 --separate-stderr team-capacity load
   assert_equal "$output$stderr" "load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"
   run_bin -0 team-capacity load --json
-  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"}'
+  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"why":null,"comes":null,"queued":null,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more","allowance_wait":null}'
   [[ ! -e $STATE_DIR/readings.jsonl ]]
   run_bin -2 team-capacity load now
   assert_contains "$output" "unexpected argument 'now'"
@@ -2694,6 +2849,14 @@ EOF
   loaded_reading 10 null
   loaded_reading 5 24
   since 3
+  # One the machine stood idle for a tenth or more of is not full, whatever its load.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 20 24
+  loaded_reading 12 24
+  jq -cs '.[-1].cpu = {cpus: 12, idle: 6} | .[]' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+  loaded_reading 4 24
+  since 2
   # A reading stamped over 60 seconds ahead of the clock (put back since) is stale: it neither
   # starts the run nor breaks it. One within those 60 seconds counts.
   rm "$STATE_DIR/readings.jsonl"
@@ -2749,6 +2912,7 @@ EOF
 
 @test "check --holding warns when the newest reading is over 15 minutes old, naming the heartbeat's log or its enable" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  base_set
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check
@@ -3619,7 +3783,7 @@ cores_cost() {
         capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
           runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
                  entry("b"; "test:tests-run"; "waiting"; $now)],
-          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
+          status: {room: {level: "full", mode: "manual", share: 0.9, budget_bytes: (0.9 * 32 * $gib)}, settings: {reserve_gib: 4, test_gib: 1.5, test_cores: 1},
                    reading: {memory: {total: (32 * $gib), team: 0}}, cores: {limit: 10, base: 5, overbook: 2},
                    reserved: {items: [{part: "runs", kind: "test:other", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
     assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
@@ -3739,6 +3903,34 @@ cores_cost() {
   rm "$STATE_DIR/runs/pass"
   ask 75 aaaaaaaaaaaa
   assert_regex "$stderr" 'and 14.8 GiB is free for runs now: .* 5.2 GiB promised'
+}
+
+@test "admit --entry: with memory_gib that budget bounds a run, whatever other programs use, and it waits when the memory is not there now" {
+  mkdir -p "$HOME/.config/agent-team"
+  local file=$HOME/.config/agent-team/capacity.json
+  echo '{"base_cores": 7.2, "memory_gib": 16, "reserve_gib": 20}' >"$file"
+  # reserve_gib is not read: nothing is kept free beyond memory_gib. The coordinator's side holds 2
+  # of its 16 GiB.
+  # By the reading other programs use 28 of the 32 GiB; 24 GiB are available as the run asks.
+  team_reading 28
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 14.0 GiB free for runs before it"
+
+  # With that run gone, another asks with 8 GiB available, then with a budget under its estimate.
+  rm -r "${STATE_DIR:?}"/runs/aaaaaaaaaaaa "${STATE_DIR:?}/runs/pass"
+  run_waiter bbbbbbbbbbbb test:big 5
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 8388608 kB\n' >"$TEAM_MEMINFO"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 6.0 GiB is free for runs now: 8.0 GiB available, 2.0 GiB promised to stacks, the gate, new sessions and the coordinator's side, 0.0 GiB held for 0 live run(s); room comes when a run ends or memory frees"
+
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 25165824 kB\n' >"$TEAM_MEMINFO"
+  echo '{"base_cores": 7.2, "memory_gib": 10}' >"$file"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 8.0 GiB is free for runs now, bound by the team's memory budget: 8.0 GiB of full left; room comes when a run ends or memory frees"
 }
 
 @test "admit --entry: the level's share bounds a run while memory is free" {
@@ -3934,6 +4126,68 @@ pass_small() {
   # A kind with no line among the last 20 test lines no longer sets the room.
   for i in {1..20}; do cost test:node 2000; done
   assert_equal "$(kept_mib)" 2200
+}
+
+@test "with memory_gib the room kept for runs is never under the largest heavy run's estimate, and a live heavy run's hold counts into it once" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  team_reading 8 "T7 builder a1b2c3d4 0.5"
+  kept_mib() {
+    guard_sandbox
+    "$REPO_ROOT/bin/team-capacity" status --json | jq '[.reserved.items[] | select(.kind == "room") | .bytes / 1048576] | add // 0'
+  }
+  figure() { printf '{"memory_gib": %s}\n' "$1" >"$HOME/.config/agent-team/capacity.json"; }
+  # With no heavy cost line the largest heavy run is heavy_gib's 5 GiB, over a test run's 1.5. The
+  # coordinator's side holds 2 GiB of each budget beside it.
+  figure 7.9
+  assert_equal "$(kept_mib)" 5120
+  run_bin -75 team-capacity admit --dry-run --kind session:builder --task T8
+  assert_regex "$output" 'no room for session:builder at full \(90%\): 7\.5 GiB of 7\.9 GiB reserved, a builder needs 0\.5 GiB'
+  figure 8
+  run_bin -0 team-capacity admit --dry-run --kind session:builder --task T8
+  # A live heavy run that holds that much is the room: nothing more is kept beside it, so the same
+  # session fits the same budget, where the room on top of the run would refuse it.
+  run_waiter bbbbbbbbbbbb heavy:tests-run 5
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$(kept_mib)" 0
+  run_bin -0 team-capacity admit --dry-run --kind session:builder --task T8
+  rm -r "${STATE_DIR:?}/runs/bbbbbbbbbbbb"
+  # A learned heavy kind's estimate counts, from the kinds of the last 20 heavy cost lines.
+  cost heavy:tests-run 8000 8000 8000 8000 8000
+  assert_equal "$(kept_mib)" 8800
+  local i
+  for i in {1..20}; do cost heavy:docker-build 2000; done
+  assert_equal "$(kept_mib)" 2200
+  # Without the figure a heavy kind never counts.
+  echo '{}' >"$HOME/.config/agent-team/capacity.json"
+  assert_equal "$(kept_mib)" 1536
+}
+
+@test "plan: with the laptop's memory_gib and nothing learned, one live session is within budget, though admission keeps a second one out for the heavy run's room" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"memory_gib": 7}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  plan_task T7 10:00 builder:a1b2c3d4
+  live a1b2c3d4 T7-builder busy
+  team_reading 8 "T7 builder a1b2c3d4 0.3"
+  age_by 300
+  team_reading 8 "T7 builder a1b2c3d4 0.3"
+  # 0.3 GiB of use, the coordinator's 2 and the 5 kept for a heavy run are over the 7, and no stow
+  # is taken for that room.
+  assert_equal "$(plan_verdict)" '[false,false,7,7.3]'
+  assert_equal "$(plan_steps)" ''
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at full (90%): 7.3 GiB reserved of 7.0 GiB, counting room kept for a heavy run, which nothing stows for: nothing to stop or stow."
+  run_bin -75 team-capacity admit --dry-run --kind session:builder --task T8
+  assert_contains "$output" '7.3 GiB of 7.0 GiB reserved, a builder needs 0.5 GiB'
+  # A use that leaves no room for one test run is over, and its stow frees what that judgement
+  # counts.
+  team_reading 8 "T7 builder a1b2c3d4 6"
+  age_by 300
+  team_reading 8 "T7 builder a1b2c3d4 6"
+  assert_equal "$(plan_verdict)" '[true,true,7,13]'
+  assert_equal "$(plan_steps)" '["stow","T7",7.5]'
 }
 
 @test "the pass keeps the team within its budget: three test runs admitted take the room kept for runs, and plan stows nobody" {
@@ -4672,6 +4926,218 @@ admit_behind_the_lock() {
   assert_contains "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
   assert_equal "$output" ""
   [[ ! -e $STATE_DIR/admitted.json ]]
+}
+
+# ten_cores <idle %> [<steal %>]: the machine's 10 cores, sampled twice five minutes apart, so the
+# newest reading says they were that idle, the host withheld that much of their time, and programs
+# ran on them the rest; the load is then 30, 3 per core.
+ten_cores() {
+  export TEAM_READING_CPUS=10
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  proc_stat 0 0 0 0 0 0 0 0
+  run_bin -0 team-capacity sample
+  age_by 300
+  proc_stat $((30 * (100 - $1 - ${2:-0}))) 0 0 $((30 * $1)) 0 0 0 $((30 * ${2:-0}))
+  run_bin -0 team-capacity sample
+  load_file '0 30.00 0 1/200 4242'
+}
+
+# waits_busy: admit refuses a builder for the cores of ten_cores' machine 5% idle.
+waits_busy() {
+  local CORES_FULL="the machine's cores are full: load 30 on 10 cores over 5 minutes, 3 per core, 5% idle, and new work waits at 1.5 or more"
+  waits builder
+}
+
+@test "cpu: a load that is the team's own queue does not fill the machine: 55% idle admits a new task" {
+  ten_cores 55
+  goes session:builder
+}
+
+@test "cpu: the same load on a machine 5% idle refuses a new task, naming the machine's cores and the idle share" {
+  ten_cores 5
+  waits_busy
+}
+
+@test "cpu: with a load that is the team's own queue, load and status say the team is at its own limit and how idle the machine is" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"base_cores": 4, "ceiling_cores": 4}' >"$HOME/.config/agent-team/capacity.json"
+  ten_cores 55
+  goes session:builder
+  local queued="the team is at its own limit of 4 cores, its work queues there; the machine is 55% idle"
+  run_bin -0 team-capacity load
+  assert_equal "$output" "load 30 on 10 cores over 5 minutes, 3 per core; $queued"
+  run_bin -0 team-level status --stored
+  assert_contains "${lines[0]}" "; load 3 per core; $queued"
+  assert_contains "$output" "  load 30 on 10 cores over 5 minutes, 3 per core; $queued"
+}
+
+@test "cpu: time the host withheld is not idle: 5% idle and 50% withheld fills the machine" {
+  ten_cores 5 50
+  waits_busy
+}
+
+# team_steady <tenths>: allowance_machine's team, read twice five minutes apart, whose coordinator's
+# side (teamd's unit) used <tenths> tenths of a core in between, with nothing else running.
+team_steady() {
+  unit_cpu agent-team-teamd.service 0
+  unit agent-team-teamd.service CPUUsageNSec=0
+  allowance_machine
+  age_by 300
+  unit agent-team-teamd.service CPUUsageNSec=$(($1 * 30 * 1000000000))
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
+# Every admission of a session made <seconds> ago: age_admitted <seconds>
+age_admitted() {
+  local file=${STATE_DIR:?}/admitted.json
+  jq -c --argjson s "$1" 'walk(if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")
+    then fromdateiso8601 - $s | todate else . end)' "$file" >"$file.new"
+  mv "$file.new" "$file"
+}
+
+@test "cpu: a session is refused where the team's steady use leaves no room under its share, and session_share 1 admits it" {
+  team_steady 27
+  base_refuses "the team's base is full: its sessions, containers and coordinator use 2.7 cores, and new sessions stop at 2.8 of the base of 4; room comes when a session ends"
+  # The plan, which the queue list reads, takes the same verdict.
+  run_bin -0 --separate-stderr team-capacity plan --json
+  assert_regex "$(jq -r '.cpu_load | "\(.full): \(.says)"' <<<"$output")" \
+    "^true: the team's base is full: .* new sessions stop at 2\.8 of the base of 4$"
+  run_bin -0 --separate-stderr team-level status --stored
+  assert_regex "${lines[0]}" "; load [0-9.]+ per core; the team's base is full since [0-9:]{5}, so new work waits$"
+  # Work in flight and stacks are asked nothing of the team's base.
+  plan_task T3 10:00 planner:aaaa0031 builder:aaaa0032
+  goes session:reviewer T3
+  goes session:builder T3
+  run_bin -0 --separate-stderr team-capacity admit --kind stack:shop --task T3 --seed-bytes 1048576
+  jq '.session_share = 1' "$HOME/.config/agent-team/capacity.json" >"$BATS_TEST_TMPDIR/capacity.json"
+  mv "$BATS_TEST_TMPDIR/capacity.json" "$HOME/.config/agent-team/capacity.json"
+  goes session:builder
+}
+
+# age_short <run id> <seconds>: what the run has waited for allowance, <seconds> more.
+age_short() {
+  local file=${STATE_DIR:?}/runs/$1/entry.json
+  jq -c --argjson s "$2" '.short_since |= (fromdateiso8601 - $s | todate)' "$file" >"$file.new"
+  mv "$file.new" "$file"
+}
+
+@test "load: a run that has waited 60 minutes for allowance is named, with the refill, the steady use and the tasks to stow, planning first" {
+  plan_task T2 10:00 builder:a1b2c3d4
+  plan_task T5 10:10 planner:b1b2c3d4
+  proc 100 99 512 60 "$HOME/wt/T2"
+  proc 200 99 512 60 "$HOME/wt/T5"
+  sessions "a1b2c3d4 T2-builder 100" "b1b2c3d4 T5-planner 200"
+  team_steady 32
+  level full
+  allowance_record 0.01 -600 '{}' '.burst = {on: true}'
+  live_run bbbbbbbbbbbb 1 1 1
+  run_waiter aaaaaaaaaaaa test:shop:pytest 10
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$(waited_says)" none
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -c '{full, why, open}' <<<"$output")" '{"full":true,"why":"team","open":2}'
+  age_short aaaaaaaaaaaa 3600
+  assert_regex "$(waited_says)" '^a run has waited 60 min for the CPU allowance: run aaaaaaaaaaaa \(test:shop:pytest\) of T7; the last hour refilled 0\.[789][0-9]* core-hours; the steady use is 3\.[12][0-9]* cores \(sessions 0, containers 0, coordinator 3\.[12][0-9]*\) against its share of 2\.8 of the base of 4; the tasks to stow, planning first: T5 \(planning\), T2 \(building\); nothing was stowed$'
+}
+
+@test "load: a run that waits for memory, or for the host's limit, is not waiting for allowance" {
+  allowance_machine
+  level full
+  allowance_record 5 -600 '{}' '.burst = {on: true}'
+  run_entry 111111111111 test:other "$$" 0 '.estimate_bytes = 1000 * 1073741824'
+  run_waiter aaaaaaaaaaaa test:shop:pytest 3600
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for test:shop:pytest: it needs .* is free for runs now'
+  assert_equal "$(jq -r '.short_since // "none"' "$STATE_DIR/runs/aaaaaaaaaaaa/entry.json")" none
+  allowance_record 0 -600 '{}' '.burst = {on: true} | .limited = "2026-01-01T14:05:00Z"'
+  run_waiter bbbbbbbbbbbb test:shop:pytest 3600
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:shop:pytest: the host limits this machine since 14:05'
+  assert_equal "$(jq -r '.short_since // "none"' "$STATE_DIR/runs/bbbbbbbbbbbb/entry.json")" none
+  assert_equal "$(waited_says)" none
+  # The wait a new session has for the limit is dated from the limit.
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -c '[.why, .since]' <<<"$output")" '["allowance","2026-01-01T14:05:00Z"]'
+}
+
+@test "cpu: three runs and a gate run that use 5 cores together leave the team's base room for a session" {
+  gate_daemon 0000aaaa active "/agent.slice/agent-team.slice/no-mistakes-daemon-0000aaaa.service"
+  unit agent-team.slice "ControlGroup=$(user_cgroup agent-team.slice)" CPUUsageNSec=0
+  unit no-mistakes-daemon-0000aaaa.service CPUUsageNSec=0
+  local id
+  for id in r1 r2 r3; do live_run "$id" 1 1 1; done
+  unit_cpu agent-team-teamd.service 0
+  unit agent-team-teamd.service CPUUsageNSec=0
+  allowance_machine
+  age_by 300
+  unit agent-team.slice CPUUsageNSec=$((5 * 300 * 1000000000))
+  unit no-mistakes-daemon-0000aaaa.service CPUUsageNSec=$((300 * 1000000000))
+  unit agent-team-teamd.service CPUUsageNSec=$((300 * 1000000000))
+  run_bin -0 --separate-stderr team-capacity sample
+  goes session:builder
+}
+
+@test "cpu: five sessions asked within a minute, with room for two under the team's share, admit two, until the admissions are 15 minutes old" {
+  team_steady 24
+  local n got=''
+  for n in 1 2 3 4 5; do
+    run_bin --separate-stderr team-capacity admit --kind session:builder
+    got+="$status "
+  done
+  assert_equal "$got" "0 0 75 75 75 "
+  age_admitted 900
+  goes session:builder
+}
+
+@test "cpu: of two sessions asked at once with room for one under the team's share, one alone is admitted" {
+  local at go rc=0
+  at=$(printf %q "$STUB_FIXTURES/at-the-lock")
+  go=$(printf %q "$STUB_FIXTURES/go")
+  team_steady 26
+  # The first to reach for the lock waits there, all it reads before it read, while the second is
+  # admitted.
+  shadow flock "if [[ \$* == '-w 120 '* && ! -e $at ]]; then
+    : >$at; while [[ -e $at && ! -e $go ]]; do sleep 0.1; done; fi"
+  guard_sandbox
+  "$REPO_ROOT/bin/team-capacity" admit --kind session:builder >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  local first=$!
+  echo "$first" >>"$BATS_TEST_TMPDIR/sleepers"
+  wait_for_condition --alive "$first" 30 "the first admission to reach for the lock" test -e "$STUB_FIXTURES/at-the-lock"
+  run_bin -0 team-capacity admit --kind session:builder
+  : >"$STUB_FIXTURES/go"
+  wait "$first" || rc=$?
+  assert_equal 75 "$rc"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/first")" "no room for session:builder: the team's base is full: "
+}
+
+@test "cpu: a session admitted in the last 15 minutes counts as what it has used since, where that is over its estimate" {
+  team_steady 20
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder --task T7
+  age_by 300
+  age_admitted 300
+  sessions "a1b2c3d4 T7-builder 100"
+  proc 100 1 10 300 -
+  unit agent-team-teamd.service CPUUsageNSec=$((1200 * 1000000000))
+  run_bin -0 --separate-stderr team-capacity sample
+  base_refuses "the team's base is full: its sessions, containers and coordinator use 3 cores, and new sessions stop at 2.8 of the base of 4; room comes when a session ends"
+}
+
+@test "cpu: while the limit is the base a new session waits with the spent allowance's sentence, and a reviewer does not" {
+  unit agent-team.slice "ControlGroup=$(user_cgroup agent-team.slice)" CPUUsageNSec=0
+  allowance_machine
+  age_by 300
+  unit agent-team.slice CPUUsageNSec=$((300 * 1000000000))
+  run_bin -0 --separate-stderr team-capacity sample
+  allowance_record 0 0 '{}' '.burst = {on: false, base_since: null, base_seconds: 0, containers: 0, side: 0}'
+  base_refuses "the allowance is spent, so sessions and runs share the base; room comes in about 5 minutes at the present use"
+  run_bin -0 --separate-stderr team-level status --stored
+  assert_regex "${lines[0]}" "; load [0-9.]+ per core; the team is held to its base, so new work waits$"
+  # And it is dated from the look that found the allowance spent.
+  allowance_record 0 0 '{}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity load --json
+  assert_equal "$(jq -c '[.why, .since]' <<<"$output")" '["allowance","2026-01-01T13:00:00Z"]'
+  plan_task T3 10:00 planner:aaaa0031 builder:aaaa0032
+  goes session:reviewer T3
 }
 
 # plan_event <task> <time> <kind> [<jq object of more fields>]: a ledger line of <task> at <time>
@@ -5442,6 +5908,25 @@ cpu_reading() {
   assert_contains "$output" "unexpected argument '--json'"
 }
 
+@test "jobs: with base_cores set, the floor of what the workers are held to by the stored allowance record" {
+  # Spec decision 4's example on 12 cores: base 4, ceiling 9, containers 1, the coordinator's side
+  # 0.5, so the workers have 7.5 cores with allowance and 2.5 without.
+  echo '{"base_cores": 4, "ceiling_cores": 9}' >"$(mkdir -p "$HOME/.config/agent-team" && echo "$_")/capacity.json"
+  cpu_reading 2
+  allowance_record 3 0 '{}' '.burst = {on: true, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$output" 7
+  assert_equal "$stderr" "team-capacity: 7 at once, the floor of the workers' 7.5 cores, manual, full, with the CPU allowance"
+  allowance_record 0 0 '{}' '.burst = {on: false, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$output" 2
+  assert_equal "$stderr" "team-capacity: 2 at once, the floor of the workers' 2.5 cores, manual, full, the CPU allowance spent"
+  # The host's limit holds the workers to the base with allowance left.
+  allowance_record 3 0 '{}' '.limited = 100 | .burst = {on: true, containers: 1, side: 0.5}'
+  run_bin -0 --separate-stderr team-capacity jobs --verbose
+  assert_equal "$stderr" "team-capacity: 2 at once, the floor of the workers' 2.5 cores, manual, full, while the host limits this machine"
+}
+
 # pressure <system>: what memory_pressure prints on a machine whose uname says <system>, which is
 # replaced once the library is sourced.
 pressure() {
@@ -5701,4 +6186,835 @@ LAST="the machine is under critical memory pressure and it was the last admitted
   done
   run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T15
   assert_equal "$stderr" "no room for session:builder at full (90%): 6.0 GiB of 6.2 GiB reserved, a builder needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+}
+
+@test "with memory_gib the coordinator's side, its two sessions' trees and teamd, counts in the reserved memory, at least 2 GiB of it" {
+  sample_machine
+  proc 300 99 1024 10 "$TEAM_HOME"
+  proc 310 300 512 1 "$TEAM_HOME"
+  proc 400 99 512 10 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+  cgroup_memory agent-team-teamd.service 100 0
+  run_bin -0 team-capacity sample
+  coordinator_side() { reserved_items | grep '"coordinator"' || true; }
+  # With no memory_gib nothing is reserved for it, and status has no memory line.
+  assert_equal "$(coordinator_side)" ""
+  assert_equal "$(reserved_split | jq 'has("coordinator")')" false
+  assert_equal "$(reserved_split | jq .bytes)" 2.04
+  run_bin -0 team-capacity status
+  assert_equal "$(grep -c '^memory: ' <<<"$output")" 0
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  # 1536 MiB of the coordinator's tree, 512 of the assistant's and 100 of teamd's unit.
+  assert_equal "$(coordinator_side)" '["coordinator","coordinator",null,2.1]'
+  assert_equal "$(reserved_split | jq .coordinator)" 2.1
+  run_bin -0 team-level status
+  assert_contains "$output" "coordinator's side 2.1 GiB"
+  run_bin -0 team-capacity status
+  # The line counts every reservation: the 2.04 GiB from before and the coordinator's side's 2.1.
+  assert_contains "$output" "memory: 4.1 GiB reserved of a budget of 16.0 GiB"
+  # Under 2 GiB, and unread (a stored reading with no figure), it still holds 2 GiB.
+  team_reading 0
+  assert_equal "$(coordinator_side)" '["coordinator","coordinator",null,2]'
+}
+
+@test "admit --entry: what the coordinator's side holds comes off the memory left for runs, teamd and a tree outside the team's paths too" {
+  sample_machine
+  proc 300 99 3072 10 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300"
+  cgroup_memory agent-team-teamd.service 100 0
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 31457280 kB\n' >"$TEAM_MEMINFO"
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  level full
+  cost test:big 20480 20480 20480 20480 20480
+  run_waiter aaaaaaaaaaaa test:big 5
+  # The budget left for runs, in tenths of a GiB, by a new reading and a new pass.
+  left() {
+    # A sample within a minute of the last takes no new reading.
+    age_by 61
+    run_bin -0 team-capacity sample
+    rm -f "${STATE_DIR:?}/runs/pass"
+    ask 75 aaaaaaaaaaaa
+    [[ $stderr =~ budget:\ ([0-9]+)\.([0-9])\ GiB ]] || return 1
+    echo "${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+  }
+  local before more_teamd outside
+  before=$(left)
+  cgroup_memory agent-team-teamd.service 1124 0
+  more_teamd=$(left)
+  assert_equal $((before - more_teamd)) 10
+  proc 400 99 1024 10 /srv/elsewhere
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+  outside=$(left)
+  assert_equal $((more_teamd - outside)) 10
+}
+
+@test "plan: with memory_gib a team at level none with nothing to stop or stow is within budget, its coordinator's side not held against a budget of nothing" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"memory_gib": 16}' >"$HOME/.config/agent-team/capacity.json"
+  team_reading 8
+  level none
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at none (0%): 0.0 GiB reserved of 0.0 GiB: nothing to stop or stow."
+}
+
+# The workers' slice's cgroup under the sandbox's cgroup root.
+workers_slice() {
+  echo "$TEAM_CGROUP_ROOT/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice"
+}
+
+# A cgroup's CPU counter, in CPU seconds: cgroup_cpu <directory> <seconds>
+cgroup_cpu() {
+  mkdir -p "$1"
+  printf 'usage_usec %s\nuser_usec 0\n' "$(($2 * 1000000))" >"$1/cpu.stat"
+}
+
+# A machine with a base of 4 cores, a ceiling of 8 and an allowance of 5 core-hours, <more> settings
+# merged over them: allowance_machine [<json>]
+allowance_machine() {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  jq -cn --argjson more "${1:-{\}}" '{base_cores: 4, ceiling_cores: 8, allowance_core_hours: 5} + $more' \
+    >"$HOME/.config/agent-team/capacity.json"
+  # The reading that says what to count, so status takes none between a record and its look.
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
+# A reading taken again, which one of the last minute would answer for.
+resample() {
+  rm "$STATE_DIR/readings.jsonl"
+  run_bin -0 --separate-stderr team-capacity sample
+}
+
+# The allowance's record, taken <seconds> ago: allowance_record <left> <seconds> <counters json>
+# [<filter>]
+allowance_record() {
+  mkdir -p "$HOME/.local/state/agent-team/level"
+  jq -cn --argjson left "$1" --argjson ago "$2" --argjson counters "$3" \
+    "{schema: \"allowance/1\", at: (now - \$ago | floor | todate), left: \$left, shrink: 1, limited: null, burst: null,
+      counters: \$counters} | ${4:-.}" >"$HOME/.local/state/agent-team/level/allowance.json"
+}
+
+@test "status: an hour at 6 cores against a base of 4 takes 2 core-hours of the allowance" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 22600
+  allowance_record 5 3600 '{"workers": 1000}'
+  assert_left 3
+}
+
+@test "status: the allowance fills at the base, never over what it may hold" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 11800
+  allowance_record 1 3600 '{"workers": 1000}'
+  assert_left 2
+  allowance_record 4.5 3600 '{"workers": 1000}'
+  assert_left 5
+}
+
+@test "status: use never takes the allowance under a tenth of it, or one interval's overrun" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 100000
+  allowance_record 0 300 '{"workers": 0}'
+  assert_left -0.5
+  allowance_machine '{"ceiling_cores": 8, "base_cores": 2, "allowance_core_hours": 2}'
+  allowance_record 0 300 '{"workers": 0}' '.shrink = 0.25'
+  assert_left -0.5
+  jq -e '.allowance.of == 0.5' <<<"$output" >/dev/null
+}
+
+@test "status: a counter that fell counts whole, a new one counts and one gone is skipped" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  allowance_record 3 0 '{"workers": 7200, "teamd": 500}'
+  assert_left 2
+}
+
+@test "status: a record from ahead of the clock counts as no time" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  allowance_record 3 -7200 '{"workers": 0}'
+  assert_left 2
+}
+
+@test "status: ten hours with the machine off refill the allowance" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 100
+  allowance_record 0 36000 '{"workers": 50000}'
+  assert_left 5
+}
+
+@test "status: with no record, or one cut off, the allowance starts at half" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 3600
+  assert_left 2.5
+  echo '{"schema":"allowance/1","left":4' >"$(mkdir -p "$HOME/.local/state/agent-team/level" && echo "$_")/allowance.json"
+  assert_left 2.5
+  assert_contains "$stderr" "unreadable"
+  run_bin -0 --separate-stderr team-capacity status
+  assert_contains "$output" "allowance: 2.5 of 5 core-hours left above a base of 4 cores"
+}
+
+# A running stub container's process <pid> in the control group <path>: container <name> <pid>
+# <path>
+container() {
+  docker_state containers 'map(if .Name == "/" + $name then .State.Pid = $pid else . end)' \
+    --arg name "$1" --argjson pid "$2"
+  proc "$2" 1 1 0 - "$3"
+}
+
+@test "status: the team's and its gate's containers count by their own control groups, a new one and one gone too" {
+  load_docker
+  docker_stub
+  container conventioner-2-backend-1 501 /system.slice/docker-aaa.scope
+  container nmtest-1895520-frontend-1 502 /user.slice/docker-bbb.scope
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/system.slice/docker-aaa.scope" 3600
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/user.slice/docker-bbb.scope" 4600
+  cgroup_cpu "$(workers_slice)" 0
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "container:/user.slice/docker-bbb.scope": 1000,
+                         "container:/system.slice/docker-gone.scope": 9999}'
+  assert_left 1
+  jq -e '.allowance | .record.counters | keys == ["container:/system.slice/docker-aaa.scope",
+    "container:/user.slice/docker-bbb.scope", "workers"]' <<<"$output" >/dev/null
+}
+
+# The counter of <unit>, in <slice> when it is a service, at <seconds>: unit_cpu <unit> <seconds>
+# [<slice>]
+unit_cpu() {
+  local path
+  path=$(user_cgroup "$1" ${3:+"$3"})
+  unit "$1" "ControlGroup=$path"
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup$path" "$2"
+}
+
+# The coordinator, with a child, and the assistant, at 3600, 1800 and 900 CPU seconds, the
+# coordinator's in the control group <path> when given.
+coordinator_side_processes() {
+  proc 300 99 10 3600 "$TEAM_HOME" "${1:-}"
+  proc 310 300 10 1800 "$TEAM_HOME" "${1:-}"
+  proc 400 99 10 900 "$TEAM_HOME"
+  sessions "c0000001 coordinator 300" "a0000001 assistant 400"
+}
+
+@test "status: teamd's unit and the coordinator's and assistant's process trees count" {
+  coordinator_side_processes
+  unit_cpu agent-team-teamd.service 900
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "teamd": 0, "proc:300": 0, "proc:310": 0, "proc:400": 0}'
+  assert_left 1
+}
+
+@test "status: the lead slice's counter takes the place of its processes' and teamd's" {
+  coordinator_side_processes "$(user_cgroup agent-team-c0000001.scope agent-lead.slice)"
+  unit_cpu agent-lead.slice 6300
+  unit_cpu agent-team-teamd.service 900 agent-lead.slice
+  allowance_machine
+  allowance_record 3 0 '{"workers": 0, "lead": 0, "proc:400": 0}'
+  assert_left 1
+  # No teamd's, and none of the two processes the slice holds; workers, unread here, stays.
+  jq -e '.allowance.record.counters | keys == ["lead", "proc:400", "workers"]' <<<"$output" >/dev/null
+}
+
+# The CPU so far that the sampler of the run <id> last wrote: run_cpu <id> <seconds>
+run_cpu() {
+  echo "1 1 $(($2 * 100))" >"$STATE_DIR/runs/$1/use"
+}
+
+# The cost line of the run <id>: run_cost <id> <cpu seconds> [<seconds ago>]
+run_cost() {
+  jq -cn --arg run "$1" --argjson cpu "$2" --argjson ago "${3:-0}" '{at: (now - $ago | floor | todate), kind: "test:x",
+    peak_bytes: 1, cpu_seconds: $cpu, seconds: 60, measure: "footprint", run: $run}' >>"$STATE_DIR/costs.jsonl"
+}
+
+@test "status on macOS: a run over three looks is charged as it goes, and its whole use once" {
+  as_macos
+  allowance_machine
+  allowance_record 5 0 '{}'
+  run_entry r1 test:x 4242 100
+  run_cpu r1 3600
+  assert_charged 1
+  run_cpu r1 7200
+  assert_charged 1
+  # It ends, and its cost line holds the whole; r2 came and went between two looks, and r0 ended
+  # before the record.
+  exec {RUN_FD}>&-
+  run_cost r1 9000
+  run_cost r2 3600
+  run_cost r0 3600 3600
+  assert_charged 1.5
+  assert_charged 0
+}
+
+@test "status on macOS: teamd's tree and the team's processes outside runs count, a run's and another program's not" {
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  proc 910 900 10 1800 /
+  proc 500 1 10 3600 "$TEAM_HOME"
+  proc 600 1 10 7200 /
+  run_entry r1 test:x 4242 100
+  proc 4242 1 10 7200 "$TEAM_HOME"
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 3
+}
+
+@test "status on macOS: the containers' CPU counts for the time since the last look that the machine was on" {
+  load_docker
+  docker_stub
+  as_macos # after docker_stub, whose uname says Linux
+  docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "600.00%" else "0.00%" end))'
+  allowance_machine
+  allowance_record 3 600 '{}'
+  assert_left 2.667
+  # The machine up for only the last minute of the 400 seconds since the record.
+  export TEAM_BOOT_TIME=$((EPOCHSECONDS - 60))
+  allowance_record 1 400 '{}'
+  assert_left 1.344
+}
+
+@test "status on macOS: a session list or teamd's pid that did not answer charges nothing twice" {
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  coordinator_side_processes
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 2.75
+  jq -c .allowance.record <<<"$output" >"$HOME/.local/state/agent-team/level/allowance.json"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  echo 'not json' >"$STUB_FIXTURES/agents.json"
+  stub_script launchctl <<<'exit 1'
+  resample
+  assert_charged 0
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  resample
+  assert_charged 0
+}
+
+@test "status on macOS: a session list without the coordinator charges nothing twice" {
+  local record="$HOME/.local/state/agent-team/level/allowance.json"
+  as_macos
+  stub_script launchctl <<<'printf "\tpid = 900\n"'
+  proc 900 1 10 1800 /
+  coordinator_side_processes
+  proc 500 99 10 900 "$TEAM_HOME"
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 2.5
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  # A daemon just restarting answers with a list that holds none.
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  resample
+  # A team process stays one: it is not carried over to the coordinator's side.
+  jq -e '.worker_procs == ["proc:500"]' "$STATE_DIR/counted.json" >/dev/null
+  assert_charged 0
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+}
+
+@test "status: a session list without the coordinator charges nothing twice where no slice counts them" {
+  local record="$HOME/.local/state/agent-team/level/allowance.json"
+  coordinator_side_processes
+  unit_cpu agent-team.slice 0
+  allowance_machine
+  allowance_record 5 0 '{}'
+  assert_left 3.25
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$STUB_FIXTURES/agents.json" "$BATS_TEST_TMPDIR/agents.json"
+  # A daemon just restarting answers with a list that holds none.
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+  jq -c .allowance.record <<<"$output" >"$record"
+  cp "$BATS_TEST_TMPDIR/agents.json" "$STUB_FIXTURES/agents.json"
+  resample
+  assert_charged 0
+}
+
+@test "status on macOS: a process that outlives its run is charged only from where the run left it" {
+  as_macos
+  allowance_machine
+  allowance_record 5 0 '{}'
+  run_entry r1 test:x 4242 100
+  proc 4242 1 10 100 "$TEAM_HOME"
+  proc 4243 4242 10 3600 "$TEAM_HOME"
+  run_cpu r1 3700
+  resample
+  assert_charged 1.028
+  exec {RUN_FD}>&-
+  run_cost r1 3700
+  : >"$TEAM_READING_PROCS"
+  proc 4243 1 10 5400 "$TEAM_HOME"
+  resample
+  assert_charged 0.5
+}
+
+@test "status: at level minor the allowance fills at the minor share of a machine whose base is over it" {
+  allowance_machine
+  jq -cn '{ts: (now | floor | todate), mode: "manual", level: "minor", by: "Daniel", machine: "home-pc"}' \
+    >>"$TEAM_HOME/level.jsonl"
+  # 0.3 of the 12 cores is 3.6, under the base of 4.
+  allowance_record 0 3600 '{}'
+  assert_left 3.6
+}
+
+@test "status on macOS: the containers' CPU stands for 10 minutes at most, and Docker hung keeps it" {
+  load_docker
+  docker_stub
+  as_macos # after docker_stub, whose uname says Linux
+  docker_state stats 'map(.CPUPerc = (if .Name == "conventioner-2-mongodb-1" then "600.00%" else "0.00%" end))'
+  allowance_machine
+  # Asleep for 8 hours: 10 minutes of the containers' 6 cores, against 8 hours of the base.
+  allowance_record 0 28800 '{}'
+  assert_left 5
+  docker_down
+  resample
+  allowance_record 3 600 '{}'
+  assert_left 2.667
+}
+
+@test "status: a counter that cannot be read is named" {
+  load_docker
+  docker_stub
+  container conventioner-2-backend-1 501 \
+    /system.slice/docker-0123456789abcdef0123456789abcdef.scope
+  cgroup_cpu "$TEAM_CGROUP_ROOT/sys/fs/cgroup/system.slice/docker-0123456789abcdef0123456789abcdef.scope" 60
+  cgroup_cpu "$(workers_slice)" 0
+  allowance_machine
+  rm -r "${TEAM_CGROUP_ROOT:?}/sys/fs/cgroup/system.slice/docker-0123456789abcdef0123456789abcdef.scope"
+  run_bin -0 --separate-stderr team-capacity status
+  assert_contains "$output" "; could not read the counters of container docker-0123456789ab.scope"
+}
+
+@test "status: the limit goes to the base at no allowance left, and to the ceiling again only from a twentieth of it" {
+  allowance_machine
+  cgroup_cpu "$(workers_slice)" 0
+  # A record from ahead of the clock counts as no time, so left stays as written. A twentieth of the
+  # 5 core-hours is 0.25.
+  local left was want
+  while read -r left was want; do
+    allowance_record "$left" -600 '{"workers": 0}' ".burst = $was"
+    run_bin -0 --separate-stderr team-capacity status --json
+    assert_equal "left $left, was $was: $(jq '.allowance.record.burst.on' <<<"$output")" "left $left, was $was: $want"
+  done <<'DEFCASES'
+0     {"on":true}  false
+-0.1  null         false
+0.24  {"on":false} false
+0.24  {"on":true}  true
+0.25  {"on":false} true
+0.24  null         true
+DEFCASES
+  # off_since is the look from which it has been off, kept while it stays off.
+  allowance_record 0 -600 '{"workers": 0}' '.burst = {on: true}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.off_since == .at' <<<"$output" >/dev/null
+  allowance_record 0.24 -600 '{"workers": 0}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -r .allowance.record.burst.off_since <<<"$output")" 2026-01-01T13:00:00Z
+  allowance_record 0.25 -600 '{"workers": 0}' '.burst = {on: false, off_since: "2026-01-01T13:00:00Z"}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -r .allowance.record.burst.off_since <<<"$output")" null
+  # The seconds at the base add up over the spells: when it turns off the spell's start is kept, and
+  # when it turns on again its length is added.
+  allowance_record 0 -600 '{"workers": 0}' '.burst = {on: true, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.base_since == .at and .burst.base_seconds == 40' <<<"$output" >/dev/null
+  allowance_record 1 -600 '{"workers": 0}' '.burst = {on: false, base_since: (now - 100 | floor | todate), base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record.burst | .base_since == null and .base_seconds >= 140 and .base_seconds < 200' <<<"$output" >/dev/null
+}
+
+@test "status: with base_cores set, runs are admitted to the cores of the ceiling with allowance and of the base once it is spent" {
+  allowance_machine
+  # As the level step left it: containers at 1 core and the coordinator's side at half of one.
+  allowance_record 5 -600 '{}' '.burst = {on: true, containers: 1, side: 0.5}'
+  run -0 --separate-stderr status_cores
+  assert_equal "$output" '{"limit":13,"base":6.5,"budget":8,"stacks":1,"workers":6.5,"overbook":2,"held":0,"free":13,"side":0.5,"ceiling":true}'
+  run_bin -0 team-capacity status
+  assert_contains "$output" "cores: runs hold 0 of 13, 13 free; the limit is 2 times a base of 6.5; the workers have 6.5, from a limit of 8 (the ceiling) less containers at 1 and the coordinator's side at 0.5"
+  allowance_record 0 -600 '{}' '.burst = {on: false, containers: 1, side: 0.5}'
+  run -0 --separate-stderr status_cores
+  assert_equal "$output" '{"limit":5,"base":2.5,"budget":4,"stacks":1,"workers":2.5,"overbook":2,"held":0,"free":5,"side":0.5,"ceiling":false}'
+  run_bin -0 team-capacity status
+  assert_contains "$output" "from a limit of 4 (the base, since the allowance is spent) less containers at 1 and the coordinator's side at 0.5"
+}
+
+@test "status: the seconds at the base count only while the base is under what the ceiling would give at the level" {
+  # A minor share of a hundredth of the machine holds the base and the ceiling alike to min_cores.
+  allowance_machine '{"minor_share": 0.01}'
+  level minor
+  allowance_record 0 -600 '{}' '.burst = {on: true, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq -c '.allowance.record.burst | [.on, .base_since, .base_seconds]' <<<"$output")" '[false,null,40]'
+  # A spell begun at a higher level ends here.
+  allowance_record 0 -600 '{}' '.burst = {on: false, base_since: (now - 100 | floor | todate), base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record.burst | .base_since == null and .base_seconds >= 140 and .base_seconds < 200' <<<"$output" >/dev/null
+  # And one begins when the level rises again with the allowance still spent.
+  level full
+  allowance_record 0 -600 '{}' '.burst = {on: false, base_since: null, base_seconds: 40}'
+  run_bin -0 --separate-stderr team-capacity status --json
+  jq -e '.allowance.record | .burst.base_since == .at and .burst.base_seconds == 40' <<<"$output" >/dev/null
+}
+
+@test "admit --entry: a run is admitted to the cores of the limit the allowance's record holds" {
+  allowance_machine
+  pass_machine
+  cores_cost test:wide 10
+  # A live run of 1 core, so the waiter is not the run that goes alone.
+  run_entry 111111111111 test:other "$$" 0 '.cores = 1'
+  run_waiter aaaaaaaaaaaa test:wide 10
+  allowance_record 0 -600 '{}' '.burst = {on: false}'
+  # Spent, the limit is the base, and the run hears that before the cores it lacks there.
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'waiting for allowance: 0 of 5 core-hours left, '
+  # The ceiling's 16 cores again, of which the 10 fit beside the live run.
+  allowance_record 1 -600 '{}' '.burst = {on: true}'
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+}
+
+# allowance_wait <status> <id> <kind> [<filter>]: a new waiter of <kind> asks, and no run waits or
+# runs beside it.
+allowance_wait() {
+  rm -rf "${STATE_DIR:?}/runs"
+  run_waiter "$2" "$3" 10 "${4:-.}"
+  ask "$1" "$2"
+}
+
+@test "admit --entry: a kind's hold is its seed below 5 cost lines, then its lines' 90th percentile" {
+  allowance_machine
+  level full
+  # 0.4 core-hours a run.
+  local line=1440:3600
+  cpu_cost test:shop:pytest $line $line $line $line
+  allowance_record 0.01 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.02$'
+  allowance_wait 75 aaaaaaaaaaaa heavy:shop
+  assert_regex "$stderr" 'this run needs 0\.15$'
+  cpu_cost test:shop:pytest $line
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.4$'
+}
+
+@test "admit --entry: a kind's hold is read from its last 20 cost lines" {
+  allowance_machine
+  level full
+  local old=14400:3600 small=360:3600 large=1440:3600 n lines=()
+  for n in {1..18}; do lines+=("$small"); done
+  cpu_cost test:shop:pytest $old $old $old "${lines[@]}" $large $large
+  allowance_record 0.05 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.1$'
+}
+
+@test "admit --entry: a hold is at most half the allowance in force, the shrunk one" {
+  allowance_machine
+  level full
+  # 10 core-hours a run, twice the allowance.
+  local line=36000:36000
+  cpu_cost test:shop:pytest $line $line $line $line $line
+  allowance_record 3.75 -600 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  allowance_record 2.4 -600 '{}' '.burst = {on: true}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 2\.5$'
+  allowance_record 1.3 -600 '{}' '.burst = {on: true} | .shrink = 0.5'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  allowance_record 1.2 -600 '{}' '.burst = {on: true} | .shrink = 0.5'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 1\.25$'
+}
+
+run_states() { jq -r .state "$STATE_DIR"/runs/*/entry.json | tr '\n' ' '; }
+
+# team_cores <cores>: the newest reading says the team uses <cores> of the machine's 8.
+team_cores() {
+  jq -c --argjson team "$1" '.cpu = {cpus: 8, seconds: 300, stacks: 0, team: $team, others: 0}' \
+    "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+}
+
+# 0.2 core-hours, as test:shop:pytest's hold.
+hold_a_fifth() { cpu_cost test:shop:pytest 720:3600 720:3600 720:3600 720:3600 720:3600; }
+
+@test "admit --entry: a run is admitted while what is left, less the live holds' unused part, covers its hold" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  allowance_record 0.5 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:pytest 30
+  run_waiter bbbbbbbbbbbb test:shop:pytest 20
+  run_waiter cccccccccccc test:shop:pytest 10
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(run_states)" "admitted admitted waiting "
+  rm "$STATE_DIR/runs/pass"
+  ask 75 cccccccccccc
+  assert_regex "$stderr" '0\.5 of 5 core-hours left, 0\.4 of it held by live runs, this run needs 0\.2$'
+  # Each live run has used half its hold, 0.1 core-hours, so 0.2 of the two holds is left.
+  echo "0 0 36000" >"$STATE_DIR/runs/aaaaaaaaaaaa/use"
+  echo "0 0 36000" >"$STATE_DIR/runs/bbbbbbbbbbbb/use"
+  rm "$STATE_DIR/runs/pass"
+  ask 0 cccccccccccc
+}
+
+@test "admit: after the allowance has run out, no run and no stack starts until a twentieth is back" {
+  allowance_machine
+  level full
+  # A hundredth back: more than the run's 0.02, and the limit is still the base.
+  allowance_record 0.05 -600 '{}' '.burst = {on: false}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" '0\.05 of 5 core-hours left, 0 of it held by live runs, this run needs 0\.02$'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_regex "$stderr" 'waiting for allowance: 0\.05 of 5 core-hours left, .*this stack needs some'
+  # A twentieth back, before the level step has raised the quota and after it.
+  allowance_record 0.25 -600 '{}' '.burst = {on: false}'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'this run needs 0\.02; it starts once the level step raises the quota$'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  allowance_record 0.25 -600 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  run_bin -0 --separate-stderr team-capacity admit --kind stack:shop
+}
+
+@test "admit --entry: a wait for allowance says when it refills, or that none does at the base" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  cpu_cost test:shop:other 1080:3600 1080:3600 1080:3600 1080:3600 1080:3600
+  allowance_record 0.4 -600 '{}' '.burst = {on: true}'
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:other "$$" 0
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  # 0.1 core-hours short at 0.24 cores under the base.
+  team_cores 3.76
+  ask 75 bbbbbbbbbbbb
+  local words='no room for test:shop:pytest: waiting for allowance: 0.4 of 5 core-hours left, 0.3 of it held by live runs, this run needs 0.2'
+  assert_equal "$stderr" "$words; about 25 minutes at the present use"
+  team_cores 4
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "$words; none refills while the team uses its whole base"
+}
+
+@test "admit: a wait that needs more than the whole allowance names no time" {
+  allowance_machine
+  level full
+  hold_a_fifth
+  # 10 core-hours a run, held as half the allowance.
+  local line=36000:36000
+  cpu_cost test:shop:big $line $line $line $line $line
+  allowance_record 5 -600 '{}' '.burst = {on: true}'
+  team_cores 0.1
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:big "$$" 0
+  run_entry bbbbbbbbbbbb test:shop:big "$$" 0
+  run_waiter cccccccccccc test:shop:pytest 10
+  ask 75 cccccccccccc
+  local left='waiting for allowance: 5 of 5 core-hours left, 5 of it held by live runs'
+  local when='it starts once live runs have used or released their holds'
+  assert_equal "$stderr" "no room for test:shop:pytest: $left, this run needs 0.2; $when"
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" "no room for stack:shop: $left, this stack needs some that no run holds; $when"
+}
+
+@test "admit --entry: a run waits for allowance with the base nearly unused" {
+  allowance_machine
+  level full
+  allowance_record 0.01 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:pytest 10
+  team_cores 0.1
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'waiting for allowance: 0\.01 of 5 .*; about 1 minute at the present use$'
+}
+
+@test "admit: the pass judges by the present allowance, not the record's figure" {
+  allowance_machine
+  level full
+  cgroup_cpu "$(workers_slice)" 1000
+  allowance_record 3 0 '{"workers": 1000}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  # 4 core-hours more on the counter than the record counted.
+  cgroup_cpu "$(workers_slice)" 15400
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'waiting for allowance:'
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_regex "$stderr" 'waiting for allowance:'
+}
+
+@test "admit on macOS: the pass charges a run that ended since the record by its cost line" {
+  as_macos
+  allowance_machine
+  level full
+  allowance_record 3 0 '{}' '.burst = {on: true}'
+  allowance_wait 0 aaaaaaaaaaaa test:shop:pytest
+  # A run that came and went since the record, 4 core-hours.
+  run_cost r1 14400
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_regex "$stderr" 'waiting for allowance:'
+}
+
+@test "admit --entry: after 120 seconds nobody passes a waiter short of allowance" {
+  allowance_machine
+  level full
+  cpu_cost test:shop:big 3600:3600 3600:3600 3600:3600 3600:3600 3600:3600
+  allowance_record 0.5 -600 '{}' '.burst = {on: true}'
+  run_waiter aaaaaaaaaaaa test:shop:big 60
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  ask 0 bbbbbbbbbbbb
+  rm -rf "${STATE_DIR:?}/runs"
+  run_waiter aaaaaaaaaaaa test:shop:big 130
+  run_waiter bbbbbbbbbbbb test:shop:pytest 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" 'no room for test:shop:pytest yet: it waits behind run aaaaaaaaaaaa (test:shop:big), which has waited 2 min for 1 core-hour of allowance'
+  assert_equal "$(run_states)" "waiting waiting "
+}
+
+@test "admit --kind stack: a stack waits while nothing is left over the live runs' holds" {
+  allowance_machine
+  level full
+  cpu_cost test:shop:other 1080:3600 1080:3600 1080:3600 1080:3600 1080:3600
+  allowance_record 0.3 -600 '{}' '.burst = {on: true}'
+  rm -rf "${STATE_DIR:?}/runs"
+  run_entry aaaaaaaaaaaa test:shop:other "$$" 0
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" 'no room for stack:shop: waiting for allowance: 0.3 of 5 core-hours left, 0.3 of it held by live runs, this stack needs some that no run holds'
+  allowance_record 0.31 -600 '{}' '.burst = {on: true}'
+  run_bin -0 --separate-stderr team-capacity admit --kind stack:shop
+}
+
+# host_readings <ago>:<steal>:<busy>:<seconds>...: the stored readings, each taken <ago> seconds
+# ago and holding the machine's steal and busy cores over the <seconds> before it.
+host_readings() {
+  local reading
+  for reading in "$@"; do
+    jq -cn --arg reading "$reading" '($reading | split(":") | map(if . == "null" then null else tonumber end)) as [$ago, $steal, $busy, $seconds]
+      | {at: (now - $ago | floor | todate), memory: {total: 1, others: 0},
+         cpu: {cpus: 12, seconds: $seconds, team: 0, stacks: 0, others: 0, steal: $steal, busy: $busy, idle: 0}}'
+  done >"$STATE_DIR/readings.jsonl"
+}
+
+@test "status: limited when steal is a quarter of what was asked and half a core over 4 minutes or more" {
+  allowance_machine
+  allowance_record 5 60 '{}'
+  assert_limited true 0:1:3:300
+  assert_limited false 0:0.99:3.01:300
+  assert_limited true 0:0.5:0.5:300
+  assert_limited false 0:0.49:0.5:300
+  assert_limited true 0:2:1:240
+  assert_limited false 0:2:1:239
+  # The window is the readings back to 4 minutes, and is judged as one.
+  assert_limited true 0:2:1:120 120:0:1:120
+  assert_limited false 0:2:1:120 1200:2:1:120
+  # The time between two readings that neither covers is not part of the window.
+  assert_limited false 0:2:1:61 180:2:1:61
+}
+
+# A limit's record: limited_record <limited since, seconds ago> [<filter>]
+limited_record() {
+  allowance_record 5 60 '{}' ".shrink = 0.75 | .limited = (now - $1 | floor | todate)
+    | .episode = {quiet: 1800, lifted: null, shrunk: true, says: \"seen\"} | ${2:-.}"
+}
+
+# quiet_readings <minutes> [<steal> <busy>]: a reading every 5 minutes over the last <minutes>, the
+# oldest holding <steal> and <busy>, the others no steal.
+quiet_readings() {
+  local ago last=$(($1 * 60 - 300))
+  for ((ago = 0; ago < last; ago += 300)); do
+    printf '%s:0:1:300\n' "$ago"
+  done
+  printf '%s:%s:%s:300\n' "$last" "${2:-0}" "${3:-1}"
+}
+
+@test "status: lifted once every reading of the last 30 minutes is under a tenth steal, or of the longer quiet of the episode" {
+  local readings
+  allowance_machine
+  limited_record 3600
+  mapfile -t readings < <(quiet_readings 25)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30)
+  assert_limited false "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30 0.1 0.9)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 30 0.099 0.901)
+  assert_limited false "${readings[@]}"
+  limited_record 7200 '.episode.quiet = 3600'
+  mapfile -t readings < <(quiet_readings 55)
+  assert_limited true "${readings[@]}"
+  mapfile -t readings < <(quiet_readings 60)
+  assert_limited false "${readings[@]}"
+  # Three quiet minutes spread over half an hour are not 30 quiet minutes.
+  limited_record 3600
+  assert_limited true 0:0:1:60 960:0:1:60 1800:0:1:60
+  # Lifted by the readings but not yet by a level step: the quota is still the base, for the host.
+  mapfile -t readings < <(quiet_readings 30)
+  host_readings "${readings[@]}"
+  run_bin -0 --separate-stderr team-capacity status
+  [[ $output != *'the allowance is spent'* ]]
+  [[ $output == *'the base, while the host limits this machine'* ]]
+}
+
+@test "status: limited, lifted, and limited again after 1 hour, after 7, and after a quiet of 4 hours" {
+  allowance_machine
+  # The same episode: no second shrink, and twice the quiet, 4 hours at most.
+  assert_equal "$(limited_again 1 1800)" "true 3.75 3600 false"
+  assert_equal "$(limited_again 1 3600)" "true 3.75 7200 false"
+  assert_equal "$(limited_again 5 7200)" "true 3.75 14400 false"
+  # Past 6 hours it is a new one.
+  assert_equal "$(limited_again 7 1800)" "true 2.8125 1800 true"
+  assert_equal "$(limited_again 7 14400)" "true 2.8125 1800 true"
+  # Back after a quiet of 4 hours it shrinks again.
+  assert_equal "$(limited_again 1 14400)" "true 2.8125 14400 true"
+}
+
+@test "status: one episode shrinks the allowance once, eight stop at a quarter, and a new figure in the file resets it" {
+  local record shrinks=()
+  allowance_machine
+  allowance_record 5 60 '{}'
+  host_readings 0:2:1:300
+  for _ in 1 2 3 4 5 6 7 8; do
+    run_bin -0 --separate-stderr team-capacity status --json
+    record=$(jq -c .allowance.record <<<"$output")
+    shrinks+=("$(jq .allowance.of <<<"$output")")
+    # The same limit, looked at again, shrinks nothing more.
+    printf '%s\n' "$record" >"$HOME/.local/state/agent-team/level/allowance.json"
+    run_bin -0 --separate-stderr team-capacity status --json
+    assert_equal "$(jq .allowance.of <<<"$output")" "${shrinks[-1]}"
+    jq -c '.limited = null | .episode.lifted = (now - 7 * 3600 | floor | todate)' <<<"$record" \
+      >"$HOME/.local/state/agent-team/level/allowance.json"
+  done
+  assert_equal "${shrinks[*]}" "3.75 2.8125 2.1094 1.582 1.25 1.25 1.25 1.25"
+  jq '.allowance_core_hours = 6' "$HOME/.config/agent-team/capacity.json" >"$BATS_TEST_TMPDIR/capacity.json"
+  cp "$BATS_TEST_TMPDIR/capacity.json" "$HOME/.config/agent-team/capacity.json"
+  host_readings 0:0:1:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq '.allowance.of' <<<"$output")" 6
+}
+
+@test "status: a machine with no steal figure is never limited" {
+  allowance_machine
+  allowance_record 5 60 '{}'
+  host_readings 0:null:3:300 300:null:3:300
+  run_bin -0 --separate-stderr team-capacity status --json
+  assert_equal "$(jq .allowance.limited <<<"$output")" null
+}
+
+@test "admit: no run and no stack starts while the host limits the machine, whatever is left" {
+  allowance_machine
+  level full
+  allowance_record 5 -600 '{}' '.burst = {on: true} | .limited = "2026-01-01T14:05:00Z"'
+  local says='the host limits this machine since 14:05, so nothing heavy starts until it lifts'
+  allowance_wait 75 aaaaaaaaaaaa test:shop:pytest
+  assert_equal "$stderr" "no room for test:shop:pytest: $says"
+  run_bin -75 --separate-stderr team-capacity admit --kind stack:shop
+  assert_equal "$stderr" "no room for stack:shop: $says"
+  # A run that has waited long names no other to wait behind.
+  run_waiter bbbbbbbbbbbb test:shop:pytest 3600
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:shop:pytest: $says"
 }

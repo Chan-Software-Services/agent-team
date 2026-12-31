@@ -15,6 +15,8 @@
 # and a fresh door started, its start in $BATS_TEST_TMPDIR/door-discord.started. Exit 0 once the
 # door is connected; 1 with the reason when discord_stub was not called or the door exits first
 # (the last line of its output); 75 when it never connects.
+# It does all this under flock on $BATS_TEST_TMPDIR/door-discord.lock, so of two at once the second
+# waits for the first and then finds its door.
 # Usage: tests/helpers/door-for-tests
 set -euo pipefail
 
@@ -27,6 +29,9 @@ directory=${BATS_TEST_TMPDIR:?door-for-tests: BATS_TEST_TMPDIR is not set}
 pid_file=$directory/door-discord.pid
 started_file=$directory/door-discord.started
 idle=${DOOR_TEST_IDLE_EXIT:-60}
+# Held until this ends; neither service it starts inherits it.
+exec {lock}>>"$directory/door-discord.lock"
+flock "$lock"
 if [[ -s $pid_file ]] && kill -0 "$(<"$pid_file")" 2>/dev/null; then
   if [[ -s $started_file ]] && ((2 * (EPOCHSECONDS - $(<"$started_file")) < idle)); then
     exit 0
