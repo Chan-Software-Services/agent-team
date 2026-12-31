@@ -1378,6 +1378,8 @@ fn a_note_added_to_a_cause_before_its_approval_is_written_into_its_body() {
 #[test]
 fn a_note_that_an_approved_body_does_not_hold_is_left_pending() {
     let (mut look, [_, second, _, fourth, _]) = two_causes();
+    look.said
+        .insert("one".to_owned(), a_cause_quoting_heading(&fourth));
     look.ledger.expire(&second);
     look.run();
     look.rows = look.rows.replace(
@@ -1393,6 +1395,37 @@ fn a_note_that_an_approved_body_does_not_hold_is_left_pending() {
             format!("left: {fourth}: pending"),
         ]
     );
+}
+
+fn a_cause_quoting_heading(finding: &str) -> String {
+    format!("Make one right.\n\n### {finding}\n\nSee it there.\n")
+}
+
+#[test]
+fn a_note_heading_in_a_causes_own_text_counts_as_no_note_of_its_body() {
+    let (mut look, [first, second, third]) = pair();
+    look.said
+        .insert("one".to_owned(), a_cause_quoting_heading(&third));
+    assert_eq!(left(&look.run()), Vec::<String>::new());
+    for cause in [CAUSE_ONE, CAUSE_TWO] {
+        assert_eq!(look.ledger.state_of(cause), Some(ProposalState::Approved));
+    }
+    for found in [&first, &second, &third] {
+        assert_eq!(look.ledger.finding(found), FindingState::Kept);
+    }
+
+    let (mut expired, [_, second, _]) = pair();
+    expired
+        .said
+        .insert("one".to_owned(), a_cause_quoting_heading(&second));
+    expired.ledger.expire(&second);
+    assert_eq!(left(&expired.run()), [format!("left: {second}: expired")]);
+    for cause in [CAUSE_ONE, CAUSE_TWO] {
+        assert_eq!(
+            expired.ledger.state_of(cause),
+            Some(ProposalState::Approved)
+        );
+    }
 }
 
 #[test]

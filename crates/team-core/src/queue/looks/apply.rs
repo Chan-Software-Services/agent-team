@@ -16,6 +16,7 @@ use crate::replay::Replay;
 
 const LINE_CUT: usize = 120;
 const HARMLESS: &str = "harmless";
+const NOTES: &str = "\n\n## Notes\n";
 const EMPTIED: &str = "its notes were all left";
 
 type Bodies<'held> = &'held dyn Fn(&BodyHash) -> Option<String>;
@@ -152,12 +153,13 @@ impl<'text> Planner<'_, 'text> {
         self.merged(proposal) || unfinished(self.replay, proposal)
     }
 
-    fn held_body(&self, proposal: &ProposalId) -> String {
+    fn held_notes(&self, proposal: &ProposalId) -> String {
         self.replay
             .queue
             .proposals()
             .get(proposal)
             .and_then(|held| (self.held)(&held.body))
+            .and_then(|body| Some(body.rsplit_once(NOTES)?.1.to_owned()))
             .unwrap_or_default()
     }
 
@@ -173,9 +175,9 @@ impl<'text> Planner<'_, 'text> {
         });
         let takes = || match planned.state {
             None | Some(ProposalState::Proposed) => true,
-            Some(ProposalState::Approved) => {
-                self.held_body(&planned.id).contains(&heading(&row.finding))
-            }
+            Some(ProposalState::Approved) => self
+                .held_notes(&planned.id)
+                .contains(&heading(&row.finding)),
             Some(ProposalState::Opened | ProposalState::Dropped | ProposalState::Expired) => false,
         };
         if made {
@@ -282,7 +284,7 @@ impl<'text> Planner<'_, 'text> {
     }
 
     fn body(&self, said: &str, notes: &[&Row<'text>]) -> Result<String, ApplyError> {
-        let mut body = format!("{}\n\n## Notes\n", said.trim_end());
+        let mut body = format!("{}{NOTES}", said.trim_end());
         for row in notes {
             let block = self.note(&row.finding)?.block;
             body.push_str(&format!("{}\n{block}\n", heading(&row.finding)));
@@ -383,7 +385,7 @@ impl<'text> Planner<'_, 'text> {
                 });
                 continue;
             }
-            let held = self.held_body(&proposal);
+            let held = self.held_notes(&proposal);
             let stale = self.rows.iter().any(|row| {
                 let noted = notes.iter().any(|note| note.finding == row.finding);
                 held.contains(&heading(&row.finding)) != noted
