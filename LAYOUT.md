@@ -88,6 +88,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `records`: the team home's paths, which no tracked path matches.
     - `records-push`: `records_push` for `team zone set`, which commits and pushes the named records after `teamd` wrote them, until the records' push moves into the engine.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.
+    - `replaced-runs.sh`: the look for the merge queue's trial runs that still run for a trial commit the queue replaced or dropped, and their cancel, which `team-land` and the `team-ci-wait` it waits through take while a PR is in the queue.
     - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team project` reads for `--find repo` and `--check`.
     - `review-app`: the reviewer App's id and slug, one `id=<n>` and one `slug=<s>` line, a committed constant; with no such file the App is off and `team-merge` merges nothing of agent-team.
     - `review-app-repos`: the repositories beside the team's own whose `agent-review` the reviewer App posts, one `<owner>/<name>` line each, a committed constant read only while `review-app` names the App.
