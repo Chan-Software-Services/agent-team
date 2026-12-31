@@ -11,7 +11,6 @@ You change nothing: the coordinator applies your files.
 
 ## 1. Make the list
 
-Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 Write the list to a file, and read it whole:
 
 ```bash
@@ -90,6 +89,8 @@ Then open the evidence of every drop again yourself, a fork's most of all, and t
 3. Report `done` with `report` `{{task_dir}}/report.md`.
 
 ## Rules
+
+Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 
 - Only read: no `team findings` command but `list`, `numbers` and `look` with `--list` or `--check`, no change to code, a record, a task or a pull request, and no post anywhere.
 - Run no test suite.

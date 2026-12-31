@@ -474,7 +474,7 @@ TOML
   reader -0 --separate-stderr list
   assert_equal "$stderr" ""
   assert_equal "$(tr -s ' ' <<<"${lines[6]}")" "planner opus default high default subagent_model haiku from planner, subagent_effort low from planner"
-  assert_equal "$(tr -s ' ' <<<"${lines[16]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
+  assert_equal "$(tr -s ' ' <<<"${lines[17]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
 }
 
 CASES=(
