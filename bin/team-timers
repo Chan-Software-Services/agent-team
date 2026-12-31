@@ -600,27 +600,26 @@
 # number, with the time of the last line someone attending logged; whether the coordinator step last
 # saw a session named coordinator, and one named assistant, and since which run each has not;
 # whether the capacity step last saw the cores full, since when and in what words; what the CPU
-# allowance's record said of the host's limit after the last level step; the sweep
-# findings it last saw, each with the time of the first look that saw it, or of the last one that
-# found the account out of usage, the time of the run's look, none when the run made none, and the
-# models whose own week that look found used up), heartbeat.log ("<UTC time> <step>: <what
-# happened>", kept to its last 1000 lines once it passes 2000), heartbeat-failures.log (each of its
-# lines that reports a problem, the same line: a failed step, a warning, a failed or refused probe
-# and each run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or
-# timed-out run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a
-# time), withheld-alerts.log (each post's text the content scan withheld, mode 600, teamd's, which
-# the worker, coordinator and assistant settings deny them and the owner reads in their own
-# terminal), offline ({since}: GitHub unreachable since the UTC time, the hold; read by team lease
-# status, the fence hook, the doctor and the session digest; whether #coordinator was told is the
-# offline notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its
-# journal on Linux and in agent-team-teamd.err on macOS). On a headless holder there are also
-# coordinator-restart.json ({last_live_at, last_live: {id, started_at}, missing_since, starts: [{at,
-# kind}], stopped: [<job ids>]}: the last coordinator seen live, the first run with none since, the
-# last 20 starts and the ids of the last 50 jobs the heartbeat stopped; read first by each
-# coordinator step, written at its end and before each claude stop and start; a time from before
-# this boot counts as none, and so does a record that does not read), coordinator-stopped ({at}, the
-# stop marker: claude-coordinator --stop alone writes it) and coordinator-starts.log (the output of
-# what the heartbeat started).
+# allowance's record said of the host's limit after the last level step; the sweep findings it last
+# saw, each with the time of the first look that saw it, or of the last one that found the account
+# out of usage, the time of the run's look, none when the run made none, and the models whose own
+# week that look found used up), heartbeat.log ("<UTC time> <step>: <what happened>", kept to its
+# last 1000 lines once it passes 2000), heartbeat-failures.log (each of its lines that reports a
+# problem, the same line: a failed step, a warning, a failed or refused probe and each run's line of
+# an outage, a lease not checked or not renewed, a failed post, a skipped or timed-out run; kept 30
+# days, the older lines dropped once a run), heartbeat.lock (one run at a time), withheld-alerts.log
+# (each post's text the content scan withheld, mode 600, teamd's, which the worker, coordinator and
+# assistant settings deny them and the owner reads in their own terminal), offline ({since}: GitHub
+# unreachable since the UTC time, the hold; read by team lease status, the fence hook, the doctor
+# and the session digest; whether #coordinator was told is the offline notice's), and on macOS
+# heartbeat.err, the old job's stderr (teamd's stderr is in its journal on Linux and in
+# agent-team-teamd.err on macOS). On a headless holder there are also coordinator-restart.json
+# ({last_live_at, last_live: {id, started_at}, missing_since, starts: [{at, kind}], stopped: [<job
+# ids>]}: the last coordinator seen live, the first run with none since, the last 20 starts and the
+# ids of the last 50 jobs the heartbeat stopped; read first by each coordinator step, written at its
+# end and before each claude stop and start; a time from before this boot counts as none, and so
+# does a record that does not read), coordinator-stopped ({at}, the stop marker: claude-coordinator
+# --stop alone writes it) and coordinator-starts.log (the output of what the heartbeat started).
 # TEAM_TIMERS_CHECKPOINT_SECONDS, TEAM_TIMERS_QUEUE_SECONDS, TEAM_TIMERS_CURRENT_SECONDS,
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_LIMIT_LOOK_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,

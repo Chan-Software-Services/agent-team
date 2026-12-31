@@ -146,10 +146,10 @@ def health_read_fresh($now; $stale):
 # login_refused} and $results the run's result entries, in order: {step, reason (null when it went
 # well), more}, {holding}, {lease_renewed}, {ledger}, {coordinator_live}, {assistant_live}, {cores:
 # {at, full, since, says}}, {host: {at, since, shrunk, says, figure, shrink}} and {findings: {at,
-# list, out_of_usage, models_out}}, the sweep's look at
-# the time at, out_of_usage whether the account was then out of usage (no key reads as false) and
-# models_out as the record holds it (no key reads as []). A step fails in a run when any entry of it
-# failed, with the first failure's reason; a step with no entry did not run and keeps its entry;
+# list, out_of_usage, models_out}}, the sweep's look at the time at, out_of_usage whether the
+# account was then out of usage (no key reads as false) and models_out as the record holds it (no
+# key reads as []). A step fails in a run when any entry of it failed, with the first failure's
+# reason; a step with no entry did not run and keeps its entry;
 # a failure counts once per run however often it is folded, and so does a run with no coordinator or
 # no assistant. A run with no coordinator_live (its session list unreadable, or the step not run)
 # keeps the coordinator as the record has it, and one with no assistant_live the assistant likewise,
@@ -161,10 +161,10 @@ def health_read_fresh($now; $stale):
 # ledger.last_event (one the record does not hold) is ahead of this look (health_ahead), as a clock
 # put back leaves them, so a finding is aged only while it is seen at every run: a failed look, a
 # sleep or such a stamp ahead starts it again, and a long run does not; a new one is dated at the
-# look, and one the look does not hold is dropped, so a
-# finding that comes back starts again. A look with out_of_usage true dates every finding at itself
-# too, so none ages while the account is out of usage and one still there afterwards is aged from
-# the last such look. A run with no look keeps the record's models_out.
+# look, and one the look does not hold is dropped, so a finding that comes back starts again. A look
+# with out_of_usage true dates every finding at itself too, so none ages while the account is out of
+# usage and one still there afterwards is aged from the last such look. A run with no look keeps the
+# record's models_out.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
   | (reduce ($results[] | select(.step)) as $r ({};

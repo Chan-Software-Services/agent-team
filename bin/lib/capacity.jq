@@ -1324,10 +1324,9 @@ def capacity_week($settings; $week; $error):
 
 # The allowance as a start is judged by, from status --json's object <.>: its core-hours left, in
 # force and held by live runs, the CPU base, the team's present cores (null when unread), limited
-# (when the host's limit began, or null) and
-# at_ceiling, whether the limit is the ceiling; null where no allowance holds a start. The limit is
-# the ceiling only when both the record the level step wrote and the present figure say so, and
-# never while the host limits the machine.
+# (when the host's limit began, or null) and at_ceiling, whether the limit is the ceiling; null
+# where no allowance holds a start. The limit is the ceiling only when both the record the level
+# step wrote and the present figure say so, and never while the host limits the machine.
 def allowance_gate:
   . as $c | .allowance // null
   | if . == null then null
@@ -1481,9 +1480,8 @@ def host_limit($s; $record; $host; $now):
 # The CPU allowance now (spec decisions 2, 3 and 6 of the base and burst), or null while
 # capacity.json sets no base_cores or no reading has said what to count: {left, of (the allowance in
 # force), base (the cores it fills at), unread (the counters that could not be read), limited (when
-# the host's limit in force began, or null), record}, the record being
-# what team-level tick writes to level/allowance.json: {schema: "allowance/1", at, left, shrink,
-# limited, episode, figure
+# the host's limit in force began, or null), record}, the record being what team-level tick writes
+# to level/allowance.json: {schema: "allowance/1", at, left, shrink, limited, episode, figure
 # (allowance_core_hours as read), burst, counters}, left in core-hours and counters in CPU seconds,
 # shrink, limited and episode as host_limit gives them. $in: {host (capacity_samples'), record (that
 # file's text, "" with none), counted (the reading's, as capacity_reading gives it), counters

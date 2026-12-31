@@ -129,9 +129,9 @@
 # leave.
 # The CPU rule of a machine with base_cores set, which bin/lib/capacity.jq's burst_cores states:
 # the limit L is ceiling_cores while there is allowance and base_cores once it is spent, or while
-# the host limits the machine (at minor
-# the lower of it and minor_share * C), and the slice, the workers', is held to max(min_cores, L
-# less the containers' and the coordinator's side's mean use between the last two looks of tick).
+# the host limits the machine (at minor the lower of it and minor_share * C), and the slice, the
+# workers', is held to max(min_cores, L less the containers' and the coordinator's side's mean use
+# between the last two looks of tick).
 # Each container is held to max(min_cores, L) on its own. A quota slows work and never stops it.
 # Every subcommand but status refuses on a machine that does not hold the lease. A level.jsonl
 # line that is not a level record is refused, naming its number.
