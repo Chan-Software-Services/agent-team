@@ -70,8 +70,12 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
-6. The machine's resource levels need no question: the defaults in `bin/team-capacity`'s header hold, and only a machine that differs gets a `~/.config/agent-team/capacity.json` (`sops/resources.md`, "The settings").
-   Like the name, that file is this machine's own and never moved; the bootstrap does not write it.
+6. Set the machine's figures, its CPU base and ceiling, its allowance and its memory: show Daniel the column for this machine under "Each machine's figures" in `sops/resources.md`, and on their word write it to `~/.config/agent-team/capacity.json`, keeping any key the file already has, as the laptop's:
+   `{"base_cores": 4.8, "ceiling_cores": 6, "allowance_core_hours": 2, "memory_gib": 7}`
+   For a machine with no column, ask Daniel for the four figures.
+   Then run `~/agent-team/bin/team-capacity status`, which refuses a wrong key or figure, naming each.
+   Like the name, the file is this machine's own and never moved, and the bootstrap does not write it.
+   With no figures the machine keeps the share rules (`sops/resources.md`, "The budget"), and `team-capacity check` warns while `base_cores` is unset.
 
 ### Stage 3: OS packages
 
@@ -368,7 +372,7 @@ What the setup leaves open:
 UI walks and prototyping wait for a host with a screen: `team-ui --capture` and `team-ui --walk start`, the Agent Chrome and the prototyping window all refuse here.
 
 Daniel keeps the VPS set as the home PC is: no disk encryption, and a full `gh` login of theirs as the owner login (in a team account, a sign-in of its own).
-The VPS has a `~/.config/agent-team/capacity.json` of its own, set by Daniel (`sops/resources.md`, "The settings").
+The VPS has figures of its own in its `~/.config/agent-team/capacity.json` (`sops/resources.md`, "Each machine's figures").
 Of the two Docker cleanups the heartbeat can run (`sops/docker.md`, "The heartbeat's steps"), the stack sweep is on there, as it is unless `stack.json` turns it off, and the janitor is off.
 
 ### Known risks

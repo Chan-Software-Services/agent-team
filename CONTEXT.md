@@ -286,6 +286,21 @@ _Avoid_: always-loaded text
 **Topic note**:
 A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
 
+**Base**:
+The CPU, in cores, the whole team may use on a machine all day.
+
+**Allowance**:
+The core-hours the team may use above the base, spent by use over it and refilled by use under it.
+
+**Ceiling**:
+The most cores the team may use at once, allowance or not.
+
+**Heavy work**:
+Tests, compiles, whole checks, gates and Docker stacks, which spend the allowance.
+
+**Host limit**:
+The machine's host giving it less CPU than it asks for, seen as steal.
+
 ### Design
 
 **Architecture review**:
