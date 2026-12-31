@@ -6,9 +6,9 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use team_clock::SystemClock;
 use team_core::sessions;
-use team_harness::harness::Harness;
+use team_harness::harness::{Harness, LaunchSpec};
 use team_harness::listing::{Activity, SessionListing};
-use team_model::error::{Error, HarnessReason};
+use team_model::error::{Error, HarnessReason, PlatformReason, Reason};
 use teamd::api::Observe;
 
 use crate::{Adapter, Streams, json_line, no_adapter, output_failed, own_uid, say, stdin_text};
@@ -77,6 +77,24 @@ fn session_list(text: &str) -> Result<Vec<Value>, Error> {
             Err(Error::from(HarnessReason::SessionListFromStdinNotArray))
         }
     }
+}
+
+pub fn launch(os: &str, limit: Duration, streams: &mut Streams<'_>) -> Result<(), Error> {
+    let harness = adapter(os)?;
+    let spec: LaunchSpec = serde_json::from_str(&stdin_text(streams.stdin)?).map_err(|error| {
+        Error::from(HarnessReason::LaunchFromStdinUnreadable(error.to_string()))
+    })?;
+    let launched = harness.launch(&spec, limit).map_err(|error| {
+        if let Reason::Platform(PlatformReason::CommandTimedOut { .. }) = error.reason {
+            Error::from(HarnessReason::LaunchUnanswered {
+                name: spec.name.clone(),
+                limit,
+            })
+        } else {
+            error
+        }
+    })?;
+    say(streams.stdout, &json_line(&launched))
 }
 
 pub fn activity(os: &str, parse_after: Duration, streams: &mut Streams<'_>) -> Result<(), Error> {

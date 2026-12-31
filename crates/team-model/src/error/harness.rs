@@ -1,4 +1,7 @@
 use std::path::PathBuf;
+use std::time::Duration;
+
+use super::Limit;
 
 reasons! {
     HarnessReason {
@@ -68,6 +71,21 @@ reasons! {
         };
         SessionListFromStdinNotArray => "session_list_from_stdin_not_array", Refused, |formatter| {
             formatter.write_str("the session list on stdin is not a JSON array")
+        };
+        LaunchFromStdinUnreadable(String)
+            as (cause)
+            => "launch_from_stdin_unreadable", Refused, |formatter| {
+            write!(formatter, "the launch on stdin cannot be read: {cause}")
+        };
+        LaunchUnanswered { name: Option<String>, limit: Duration }
+            as { name, limit }
+            => "launch_unanswered", Unavailable, |formatter| {
+            write!(
+                formatter,
+                "the launch gave no answer in {}; look for {} in the session list before launching again",
+                Limit(*limit),
+                name.as_deref().unwrap_or("it")
+            )
         };
     }
 }

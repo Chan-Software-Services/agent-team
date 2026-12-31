@@ -1716,6 +1716,30 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "the session list on stdin is not a JSON array",
         ),
         (
+            Reason::from(HarnessReason::LaunchFromStdinUnreadable("expected value".to_owned())),
+            "launch_from_stdin_unreadable",
+            Class::Refused,
+            "the launch on stdin cannot be read: expected value",
+        ),
+        (
+            Reason::from(HarnessReason::LaunchUnanswered {
+ name: Some("T7-builder".to_owned()),
+ limit: Duration::from_secs(600),
+ }),
+            "launch_unanswered",
+            Class::Unavailable,
+            "the launch gave no answer in 10 minutes; look for T7-builder in the session list before launching again",
+        ),
+        (
+            Reason::from(HarnessReason::LaunchUnanswered {
+ name: None,
+ limit: Duration::from_secs(90),
+ }),
+            "launch_unanswered",
+            Class::Unavailable,
+            "the launch gave no answer in 90s; look for it in the session list before launching again",
+        ),
+        (
             Reason::from(ReportReason::AppendedButMissing("20261204T101500Z-0a1b2c".to_owned())),
             "appended_but_missing",
             Class::Bug,

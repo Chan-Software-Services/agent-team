@@ -1,17 +1,20 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use team_model::error::{Error, PlatformReason};
 
 use crate::listing::{Activity, SessionListing};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Permissions {
     Auto,
     Bypass,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LaunchSpec {
     pub name: Option<String>,
     pub model: Option<String>,
@@ -31,7 +34,7 @@ pub struct LaunchSpec {
     pub prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Launched {
     pub id: Option<String>,
     pub promptless: bool,

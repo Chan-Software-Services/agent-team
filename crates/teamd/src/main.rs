@@ -84,7 +84,7 @@ enum Group {
     Service(ServiceCommand),
     #[command(subcommand, about = "Make the doors' tokens")]
     Door(DoorCommand),
-    #[command(subcommand, about = "Read the harness's sessions")]
+    #[command(subcommand, about = "Start and read the harness's sessions")]
     Session(SessionCommand),
     #[command(subcommand, about = "Read the version control host")]
     Vcs(VcsCommand),
@@ -277,6 +277,19 @@ enum SessionCommand {
         parse_after: u64,
     },
     #[command(
+        about = "Start the session the JSON object on stdin describes and print what started as one JSON line",
+        after_long_help = "Reads one JSON object on stdin, each key optional: name, model, effort, compact_at (tokens), settings, user_settings_only, mcp_config, mcp_only, toolkit_dirs, system_prompt_file, permissions (auto or bypass), channel, restricted, tools, directory, prompt.\nPrints id (null when the harness named none), promptless and untrusted.\nStarts the harness's command with an empty stdin and logs nothing in the ledger.\nRefuses an unknown key, a directory that is missing, a harness that exits with an error and one that gives no answer within --limit, which it ends."
+    )]
+    Launch {
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 600,
+            help = "End a harness command that gives no answer within this long"
+        )]
+        limit: u64,
+    },
+    #[command(
         about = "Print the harness's sessions",
         after_long_help = "Reads the harness's session list.\nWrites nothing but stdout.\nRefuses when the harness cannot be asked."
     )]
@@ -447,6 +460,9 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Clie
             Duration::from_secs(parse_after),
             streams,
         )?),
+        Group::Session(SessionCommand::Launch { limit }) => {
+            Ok(session::launch(os, Duration::from_secs(limit), streams)?)
+        }
         Group::Session(SessionCommand::List { all }) => Ok(session::list(os, all, streams)?),
         Group::Session(SessionCommand::Logs { id }) => Ok(session::logs(os, &id, streams)?),
         Group::Vcs(VcsCommand::Pr { url }) => {
@@ -753,6 +769,7 @@ mod tests {
                 &["teamd", "door", "token", "--door", "discord"],
                 &["teamd", "door", "token", "--door", "discord", "--rotate"],
                 &["teamd", "session", "activity", "--parse-after", "60"],
+                &["teamd", "session", "launch"],
                 &["teamd", "session", "list"],
                 &["teamd", "session", "list", "--all"],
                 &["teamd", "session", "logs", "abc"],

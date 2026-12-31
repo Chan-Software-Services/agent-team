@@ -91,6 +91,14 @@ fn command_failed(command: &str, cause: String) -> Error {
     })
 }
 
+fn compaction_window(tokens: u64) -> String {
+    if tokens > 0 && tokens.is_multiple_of(1000) {
+        format!("{}k", tokens / 1000)
+    } else {
+        tokens.to_string()
+    }
+}
+
 pub fn launch_words(spec: &LaunchSpec) -> Result<Vec<String>, Error> {
     let mut words = vec!["--bg".to_owned()];
     let flag = |words: &mut Vec<String>, name: &str| words.push(name.to_owned());
@@ -104,22 +112,13 @@ pub fn launch_words(spec: &LaunchSpec) -> Result<Vec<String>, Error> {
         flag(&mut words, "--restricted");
     }
     valued(&mut words, "--tools", spec.tools.as_deref());
+    if spec.user_settings_only {
+        valued(&mut words, "--setting-sources", Some("user"));
+    }
     if spec.mcp_only {
         flag(&mut words, "--strict-mcp-config");
     }
     valued(&mut words, "--mcp-config", spec.mcp_config.as_deref());
-    valued(&mut words, "--name", spec.name.as_deref());
-    valued(&mut words, "--model", spec.model.as_deref());
-    valued(&mut words, "--effort", spec.effort.as_deref());
-    valued(
-        &mut words,
-        "--autocompact",
-        spec.compact_at.map(|at| at.to_string()).as_deref(),
-    );
-    valued(&mut words, "--settings", spec.settings.as_deref());
-    if spec.user_settings_only {
-        valued(&mut words, "--setting-sources", Some("user"));
-    }
     for directory in &spec.toolkit_dirs {
         valued(
             &mut words,
@@ -127,6 +126,7 @@ pub fn launch_words(spec: &LaunchSpec) -> Result<Vec<String>, Error> {
             Some(&directory.to_string_lossy()),
         );
     }
+    valued(&mut words, "--settings", spec.settings.as_deref());
     valued(
         &mut words,
         "--append-system-prompt-file",
@@ -141,6 +141,14 @@ pub fn launch_words(spec: &LaunchSpec) -> Result<Vec<String>, Error> {
         None => {}
     }
     valued(&mut words, "--channels", spec.channel.as_deref());
+    valued(&mut words, "--model", spec.model.as_deref());
+    valued(&mut words, "--effort", spec.effort.as_deref());
+    valued(
+        &mut words,
+        "--autocompact",
+        spec.compact_at.map(compaction_window).as_deref(),
+    );
+    valued(&mut words, "--name", spec.name.as_deref());
     if let Some(prompt) = &spec.prompt {
         let last_option = words.iter().rev().nth(1).map(String::as_str);
         if last_option.is_some_and(|option| MANY_VALUED.contains(&option)) {

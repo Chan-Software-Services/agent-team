@@ -2047,6 +2047,8 @@
             "job_lost",
             "job_not_an_object",
             "launch_directory_missing",
+            "launch_from_stdin_unreadable",
+            "launch_unanswered",
             "lease_epoch_unwritten",
             "lease_fenced",
             "lease_held",

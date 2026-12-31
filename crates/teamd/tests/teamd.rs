@@ -333,3 +333,130 @@ esac
         "agents --json\nagents --json --all\nlogs 4d5e6f70\nlogs 0badc0de\n"
     );
 }
+
+const LAUNCHING_CLAUDE: &str = r#"#!/bin/bash
+[ "$1" = probe ] && exit 0
+printf '%s\n' "$PWD" "$@" >"${0%/*}/../launched"
+read -r typed && echo "stdin: $typed" >>"${0%/*}/../launched"
+case "${!#}" in
+  hang) sleep 60 ;;
+  fail) printf 'warning: odd\nError: no such model\n' >&2; exit 3 ;;
+  unasked) echo 'backgrounded · 4d5e6f70 · T7-builder (send a prompt to start)' ;;
+  untrusted) echo 'Workspace not trusted' >&2; exit 1 ;;
+  *) echo 'backgrounded · 4d5e6f70 · T7-builder' ;;
+esac
+"#;
+
+#[test]
+fn session_launch_starts_the_session_stdin_names_and_prints_what_started() {
+    let home = Home::new();
+    let path = stubbed(&home, "claude", LAUNCHING_CLAUDE);
+    let environment = [("PATH", path.as_str())];
+    let directory = home.root().display().to_string();
+    let launch = |prompt: &str| {
+        json!({
+            "name": "T7-builder",
+            "model": "opus",
+            "effort": "high",
+            "compact_at": 120_000,
+            "settings": "/s.json",
+            "user_settings_only": true,
+            "mcp_config": "/m.json",
+            "mcp_only": true,
+            "toolkit_dirs": ["/k1", "/k 2"],
+            "system_prompt_file": "/role.md",
+            "permissions": "auto",
+            "directory": directory,
+            "prompt": prompt,
+        })
+        .to_string()
+    };
+    let answer = |id: Option<&str>, promptless: bool, untrusted: bool| {
+        let id = id.map_or("null".to_owned(), |id| format!("\"{id}\""));
+        (
+            Some(0),
+            format!("{{\"id\":{id},\"promptless\":{promptless},\"untrusted\":{untrusted}}}\n"),
+            String::new(),
+        )
+    };
+    for (prompt, answered) in [
+        ("Read your brief", answer(Some("4d5e6f70"), false, false)),
+        ("unasked", answer(Some("4d5e6f70"), true, false)),
+        ("untrusted", answer(None, false, true)),
+    ] {
+        assert_eq!(
+            said(&home.teamd(&["session", "launch"], &launch(prompt), &environment)),
+            answered
+        );
+        assert_eq!(
+            fs::read_to_string(home.root().join("launched")).expect("the stub's words"),
+            format!(
+                "{directory}\n--bg\n--setting-sources\nuser\n--strict-mcp-config\n--mcp-config\n/m.json\n--plugin-dir\n/k1\n--plugin-dir\n/k 2\n--settings\n/s.json\n--append-system-prompt-file\n/role.md\n--permission-mode\nauto\n--model\nopus\n--effort\nhigh\n--autocompact\n120k\n--name\nT7-builder\n{prompt}\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn session_launch_refuses_in_one_line_what_it_cannot_start() {
+    let home = Home::new();
+    let path = stubbed(&home, "claude", LAUNCHING_CLAUDE);
+    let environment = [("PATH", path.as_str())];
+    let launched = home.root().join("launched");
+    let missing = home.root().join("nowhere");
+    for (stdin, line) in [
+        (
+            json!({"name": "n", "colour": "red"}).to_string(),
+            "the launch on stdin cannot be read: unknown field `colour`".to_owned(),
+        ),
+        (
+            json!({"permissions": "all"}).to_string(),
+            "the launch on stdin cannot be read: unknown variant `all`".to_owned(),
+        ),
+        (
+            "not json".to_owned(),
+            "the launch on stdin cannot be read: expected ident".to_owned(),
+        ),
+        (
+            json!({"name": "n", "directory": missing}).to_string(),
+            format!(
+                "cannot launch a session in {}: it is not a directory",
+                missing.display()
+            ),
+        ),
+    ] {
+        let (code, stdout, stderr) =
+            said(&home.teamd(&["session", "launch"], &stdin, &environment));
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stdin}");
+        assert!(stderr.starts_with(&line), "{stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        assert!(!launched.exists(), "{stdin}");
+    }
+    let failing = json!({"name": "n", "prompt": "fail"}).to_string();
+    let (_, stdout, stderr) = said(&home.teamd(&["session", "launch"], &failing, &environment));
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str()),
+        ("", "claude --bg failed: exit 3: Error: no such model\n")
+    );
+}
+
+#[test]
+fn session_launch_ends_a_harness_that_gives_no_answer_and_names_the_session_to_look_for() {
+    let home = Home::new();
+    let path = stubbed(&home, "claude", LAUNCHING_CLAUDE);
+    let environment = [("PATH", path.as_str())];
+    let hanging = json!({"name": "T7-builder", "prompt": "hang"}).to_string();
+    assert_eq!(
+        said(&home.teamd(
+            &["session", "launch", "--limit", "1"],
+            &hanging,
+            &environment
+        )),
+        (
+            Some(75),
+            String::new(),
+            "the launch gave no answer in 1s; look for T7-builder in the session list before launching again\n"
+                .to_owned()
+        )
+    );
+}

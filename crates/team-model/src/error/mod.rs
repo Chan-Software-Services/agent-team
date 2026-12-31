@@ -186,6 +186,19 @@ impl fmt::Display for Wait {
     }
 }
 
+struct Limit(Duration);
+
+impl fmt::Display for Limit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let seconds = self.0.as_secs();
+        if self.0.subsec_nanos() == 0 && seconds >= 120 && seconds.is_multiple_of(60) {
+            write!(formatter, "{} minutes", seconds / 60)
+        } else {
+            Wait(self.0).fmt(formatter)
+        }
+    }
+}
+
 fn write_last_look(formatter: &mut fmt::Formatter<'_>, socket: &LastLook) -> fmt::Result {
     match socket {
         LastLook::NotRunning => Ok(()),

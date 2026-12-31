@@ -333,43 +333,49 @@ fn a_launch_passes_every_option_in_one_fixed_order_and_the_prompt_last() {
             "--restricted",
             "--tools",
             "Read,Bash",
+            "--setting-sources",
+            "user",
             "--strict-mcp-config",
             "--mcp-config",
             "/m.json",
-            "--name",
-            "T7-builder",
-            "--model",
-            "opus",
-            "--effort",
-            "high",
-            "--autocompact",
-            "400000",
-            "--settings",
-            "/s.json",
-            "--setting-sources",
-            "user",
             "--plugin-dir",
             "/k1",
             "--plugin-dir",
             "/k 2",
+            "--settings",
+            "/s.json",
             "--append-system-prompt-file",
             "/role.md",
             "--permission-mode",
             "auto",
             "--channels",
             "plugin:discord",
+            "--model",
+            "opus",
+            "--effort",
+            "high",
+            "--autocompact",
+            "400k",
+            "--name",
+            "T7-builder",
             "Read your brief at /x.md",
         ])
     );
     assert!(stub.ran_in_work(), "claude ran in {}", stub.cwd().display());
     stub.launch(LaunchSpec {
         permissions: Some(Permissions::Bypass),
+        compact_at: Some(120_500),
         ..LaunchSpec::default()
     })
     .expect("the launch");
     assert_eq!(
         stub.argv(),
-        words(&["--bg", "--dangerously-skip-permissions"])
+        words(&[
+            "--bg",
+            "--dangerously-skip-permissions",
+            "--autocompact",
+            "120500"
+        ])
     );
 }
 
