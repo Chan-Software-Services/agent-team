@@ -28,4 +28,5 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
+Draw a question of looks by the `draw-options` skill before you ask it (when your session has no such skill, report `need-toolkit` `look`): write it to `{{worktree}}/{{task_dir}}/questions-<round>.md`, each question a line that opens `**Q<n>**`, its pictures all in one line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question, each look named by the skill's "Letters" and that name large on its picture, and report a `question` with `text` that path.
 Never the em dash; refer to Daniel with they/them.

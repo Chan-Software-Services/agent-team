@@ -107,6 +107,24 @@ service_pid() {
   [[ $(home_files) == *probe.json* ]]
 }
 
+@test "with TEAMD_TEST_PROBE=watched a lease command's old probe is as fresh as a watch keeps it, and a fresh one is left as it is" {
+  local probe=$HOME/.local/state/agent-team/probe.json age fresh
+  hold_lease >/dev/null
+  fresh=$(<"$probe")
+  export TEAMD_TEST_PROBE=watched
+  run_bin -0 team owe add - "a look" --where ledger.jsonl --until "task T9 closed"
+  assert_equal "$(<"$probe")" "$fresh"
+
+  jq -c '.checked_at = "2026-10-22T14:00:00Z"' "$probe" >"$probe.old"
+  mv "$probe.old" "$probe"
+  TEAMD_TEST_PROBE='' run_bin -1 team owe add - "a second look" --where ledger.jsonl --until "task T9 closed"
+  assert_contains "$output" "over 180 seconds ago"
+  run_bin -0 team owe add - "a second look" --where ledger.jsonl --until "task T9 closed"
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+  assert_equal "$(jq -c 'del(.checked_at)' "$probe")" "$(jq -c 'del(.checked_at)' <<<"$fresh")"
+}
+
 @test "two team homes in one test get two services, each appending to its own ledger" {
   thread T1
   local first second
@@ -263,12 +281,12 @@ slow_stop_test() {
 }
 
 @test "a service that cannot start is said with its log's last line and its exit, nothing appended" {
-  echo '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation","v":4}' >"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation","v":6}' >"$TEAM_HOME/ledger.jsonl"
   run --separate-stderr "$TEAM_TEAMD" ledger append --writer team-thread \
     <<<'{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" 75
   assert_equal "$output" ""
-  assert_equal "$stderr" "line 1 is schema version 4, newer than this team-model's 3: build the current teamd"
+  assert_equal "$stderr" "line 1 is schema version 6, newer than this team-model's 5: build the current teamd"
   run service_pid
   assert_equal "$status" 1
 }

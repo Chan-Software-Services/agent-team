@@ -99,13 +99,49 @@ job() {
       | {name: .value[:$i], status: "completed", number: (.key + 1), conclusion: .value[$i + 1:]}]}' --args "$@")"
 }
 
+# merge_run <id> <pr> <head> [<jq filter>]: a run of a trial commit of dev's queue on <head>, as the
+# list of merge_group runs shows it: its first attempt, in progress, but as the filter changes it.
+merge_run() {
+  jq -cn --argjson id "$1" --arg pr "$2" --arg head "$3" '{id: $id, event: "merge_group", status: "in_progress",
+    run_attempt: 1, head_branch: "gh-readonly-queue/dev/pr-\($pr)-\("b" * 40)", head_sha: $head}' | jq -c "${4:-.}"
+}
+
+# merge_runs <look> <run>...: the runs of the merge_group event from <look> on (none, unless
+# planned).
+merge_runs() {
+  local look=$1
+  shift
+  answer "$look" merge-runs "$(jq -cs '{total_count: length, workflow_runs: .}' <<<"$*")"
+}
+
+# queued <look> [<head>...]: dev's merge queue from <look> on, as the read of the replaced runs gets
+# it: an entry on each head ("none": one with no trial commit yet). Each head asked about compares
+# with dev as behind it if ON_BASE names it, identical if AT_BASE does, ahead if AHEAD does, else
+# diverged.
+queued() {
+  local look=$1
+  shift
+  answer "$look" queue "$(jq -cn --arg behind "${ON_BASE:-}" --arg identical "${AT_BASE:-}" --arg ahead "${AHEAD:-}" '
+    def named($head; $as): $head | split(" ") | map({(.): $as}) | add // {};
+    {compared: (named($behind; "BEHIND") + named($identical; "IDENTICAL") + named($ahead; "AHEAD")),
+      data: {repository: {mergeQueue: {entries: {pageInfo: {hasNextPage: false},
+        nodes: [$ARGS.positional[] | {headCommit: (if . == "none" then null else {oid: .} end)}]}}}}}' --args "$@")"
+}
+
+# The cancels sent, each "<look> <run id>".
+cancels() {
+  cat "$GH_DIR/cancels" 2>/dev/null || true
+}
+
 # gh answers team-land's read of the PR and team-ci-wait's read of its entry (one answer, pr), an
 # enqueue (enqueue, its variables kept in $GH_DIR/enqueues), a dequeue (dequeue, its variables kept
 # in $GH_DIR/dequeues), a trial commit's check runs, no status, its workflow runs (none, unless
-# trial_runs planned some), a job, team-ci-wait's read of dev's rules (branch, rules and
-# ruleset-<id>: setup's unprotected dev, else planned by rules_require; with none planned the read
-# fails, and team-ci-wait holds the registry's checks alone), and a status POST, each from the
-# latest answer at or before the current look;
+# trial_runs planned some), the runs of the merge_group event (merge-runs: none, unless planned),
+# the read of the queue for them (queue, the comparisons with dev made from queued's answer), a
+# run's cancel (cancel-<id>: accepted, unless planned; each kept in $GH_DIR/cancels), a job,
+# team-ci-wait's read of dev's rules (branch, rules and ruleset-<id>: setup's unprotected dev, else
+# planned by rules_require; with none planned the read fails, and team-ci-wait holds the registry's
+# checks alone), and a status POST, each from the latest answer at or before the current look;
 # team-ci-wait's REST reads (gh api -i, through bin/lib/github-api.sh) in gh api -i's form through
 # tests/helpers/github-api.bash. Each call is one line of $GH_DIR/calls, with -i and an -H header
 # left out. Anything unplanned fails.
@@ -142,9 +178,22 @@ case "$1 $2" in
       what=dequeue
       [[ $4 == *"dequeuePullRequest(input: {id: \$pr})"* ]] || { echo "not the planned mutation" >&2; exit 1; }
       printf '%s\n' "${*:5}" >>"$GH_DIR/dequeues"
+    elif [[ $4 == *"mergeQueue(branch:"* ]]; then
+      what=queue
     fi
     ;;
   "api --method") echo '{"state": "success"}'; exit 0 ;;
+  "api repos/owner/proj/actions/runs/"*"/cancel")
+    [[ $3 == --method && $4 == POST ]] || { echo "not the planned method" >&2; exit 1; }
+    id=${2%/cancel} id=${id##*/}
+    printf '%s %s\n' "$n" "$id" >>"$GH_DIR/cancels"
+    what=cancel-$id
+    compgen -G "$GH_DIR/$what.*" >/dev/null || answer '{}'
+    ;;
+  "api repos/owner/proj/actions/runs?event=merge_group&per_page=100")
+    what=merge-runs
+    compgen -G "$GH_DIR/$what.*" >/dev/null || answer '{"total_count": 0, "workflow_runs": []}'
+    ;;
   "api repos/owner/proj/commits/"*"/check-runs?filter=latest&per_page=100")
     sha=${2#repos/owner/proj/commits/}
     what=checks-${sha:0:7}
@@ -170,6 +219,11 @@ case $body in
   fail) echo "error connecting to api.github.com" >&2; exit 1 ;;
   refuse:*) echo '{"errors": []}'; echo "gh:${body#refuse:}" >&2; exit 1 ;;
 esac
+if [[ $what == queue ]]; then
+  body=$(jq -c --arg q "$4" '.compared as $compared | if $compared == null then . else del(.compared)
+    | .data.repository.ref = ([$q | scan("(h[0-9]+): compare\\(headRef: \"([0-9a-f]{40})\"\\)")]
+      | map({(.[0]): {status: ($compared[.[1]] // "DIVERGED")}}) | add) end' <<<"$body")
+fi
 answer "$body"
 EOF
 }
@@ -231,6 +285,21 @@ end_json() {
   assert_equal "$(jq -r '[.schema, .url, .head, (keys | join(" "))] | join(" ")' <<<"$last")" \
     "team-land/1 $url $head failed head merge outcome reason schema url"
   jq -c '[.outcome, .merge, .reason, .failed]' <<<"$last"
+}
+
+# The reads of the looks for replaced runs, in order: "list" and "queue".
+looks() {
+  sed -n 's/^api repos\/owner\/proj\/actions\/runs?event=merge_group.*/list/p; s/^api graphql ref=refs\/heads\/dev$/queue/p' "$GH_DIR/calls"
+}
+
+# land_on_looks <last look>: a landing whose PR waits with no trial commit of its own, so the looks
+# are its alone, one a turn, until it shows as merged at <last look>.
+land_on_looks() {
+  pr_at 0 OPEN none
+  pr_at "$1" MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
 }
 
 @test "a PR in no queue is enqueued at its head, agent-review posted on its trial commit, and it ends merged with the merge commit" {
@@ -1070,6 +1139,165 @@ SH
   run_bin team-land "$url" "$head"
   assert_equal "$status" 1
   assert_equal "$(end_json)" "[\"refused\",null,\"$url was merged at 6f6f6f6, not at the head a1b2c3d this run lands: check it on GitHub\",[]]"
+}
+
+@test "through the real team-ci-wait, a replaced trial run is cancelled after two looks, and not after one, and only once" {
+  pr_at 0 OPEN "$t2"
+  trial_checks 0 "$t2" "$(check_run test in_progress)"
+  merge_runs 0 "$(merge_run 11 5 "$t1")" "$(merge_run 12 5 "$t2")"
+  queued 0 "$t2"
+  pr_at 4 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(cancels)" "1 11"
+  assert_contains "$output" "cancelled the trial run 11 of #5: the merge queue replaced its trial commit 5e5e5e5"
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  run_bin team-ci-wait --cancel-replaced "$BATS_TEST_TMPDIR/replaced.json" "$url"
+  assert_equal "$status" 2
+  assert_contains "$output" "--cancel-replaced goes with a wait on a --merge-group trial commit"
+}
+
+@test "a live entry's run is never cancelled, also when its entry shows only after a look that listed it" {
+  merge_runs 0 "$(merge_run 12 5 "$t2")"
+  queued 0 none
+  queued 1 none "$t2"
+  land_on_looks 5
+  assert_equal "$(cancels)" ""
+  # Each look lists the runs before it reads the queue.
+  assert_equal "$(looks | head -n 4 | tr '\n' ' ')" "list queue list queue "
+}
+
+# A head that landed is behind the base's tip, or is the tip. A dropped commit built on the tip is
+# ahead of it.
+@test "a run whose head is on the base is left alone, its tip included, and one ahead of it is cancelled" {
+  local tip=1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f ahead=2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a
+  merge_runs 0 "$(merge_run 11 5 "$t1")" "$(merge_run 13 4 "$merge")" "$(merge_run 15 3 "$tip")" \
+    "$(merge_run 16 2 "$ahead")"
+  ON_BASE=$merge AT_BASE=$tip AHEAD=$ahead queued 0 "$t2"
+  land_on_looks 3
+  assert_equal "$(cancels)" $'1 11\n1 16'
+}
+
+@test "a run found replaced, then live, waits two looks again" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  queued 1 "$t1"
+  queued 2 "$t2"
+  land_on_looks 5
+  assert_equal "$(cancels)" "3 11"
+}
+
+@test "a cancel GitHub's rate limit refused is sent again by a later look" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  answer 0 cancel-11 "refuse: You have exceeded a secondary rate limit. (HTTP 403)"
+  answer 2 cancel-11 '{}'
+  land_on_looks 10
+  assert_equal "$(cancels | cut -d' ' -f2 | tr '\n' ' ')" "11 11 "
+  assert_equal "$(grep -c "could not be cancelled" <<<"$output")" 0
+  assert_equal "$(grep -c "cancelled the trial run 11 of #5" <<<"$output")" 1
+}
+
+@test "a run of another base's queue, one of another event and one that ended are left alone" {
+  merge_runs 0 "$(merge_run 11 5 "$t1" '.head_branch |= sub("/dev/"; "/dev/next/")')" \
+    "$(merge_run 13 5 "$t1" '.event = "pull_request"')" \
+    "$(merge_run 14 5 "$t1" '.status = "completed"')" \
+    "$(merge_run 15 5 "$t1" '.status = "queued"')"
+  queued 0 "$t2"
+  land_on_looks 3
+  assert_equal "$(cancels)" "1 15"
+}
+
+@test "with no trial run live, a look lists the runs and reads nothing more" {
+  merge_runs 0 "$(merge_run 14 5 "$t1" '.status = "completed"')"
+  land_on_looks 3
+  assert_equal "$(looks | tr '\n' ' ')" "list list list "
+}
+
+@test "a failed list leaves the landing's outcome as it was" {
+  answer 0 merge-runs fail
+  land_on_looks 3
+  assert_equal "$(cancels)" ""
+  assert_equal "$(grep -c "the merge queue's runs cannot be read: .*error connecting.*; no run is cancelled" <<<"$output")" 1
+}
+
+@test "a failed or partial read of the queue cancels nothing, and the two looks start again" {
+  local look=1 bad whole='"entries": {"pageInfo": {"hasNextPage": false}, "nodes": []}'
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  # A good look between each two bad ones: none of them is the second of two in a row.
+  for bad in fail \
+    "{\"errors\": [{\"message\": \"x\"}], \"data\": {\"repository\": {\"mergeQueue\": {$whole}, \"ref\": {\"h0\": {\"status\": \"DIVERGED\"}}}}}" \
+    '{"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": true}, "nodes": []}}, "ref": {"h0": {"status": "DIVERGED"}}}}}' \
+    '{"data": {"repository": {"mergeQueue": null, "ref": {"h0": {"status": "DIVERGED"}}}}}' \
+    "{\"data\": {\"repository\": {\"mergeQueue\": {$whole}, \"ref\": null}}}" \
+    "{\"data\": {\"repository\": {\"mergeQueue\": {$whole}, \"ref\": {}}}}" \
+    '{}'; do
+    answer "$look" queue "$bad"
+    queued $((look + 1)) "$t2"
+    look=$((look + 2))
+  done
+  land_on_looks $((look + 2))
+  assert_equal "$(cancels)" "$look 11"
+  assert_equal "$(grep -c "the merge queue of dev cannot be read: .*; no run is cancelled" <<<"$output")" 1
+  assert_equal "$(grep -c "the merge queue of dev was not read whole; no run is cancelled" <<<"$output")" 6
+}
+
+@test "a refused cancel leaves the outcome as it was, is said once and is not sent again" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  answer 0 cancel-11 "refuse: Cannot cancel a workflow run that is completed. (HTTP 409)"
+  land_on_looks 5
+  assert_equal "$(cancels)" "1 11"
+  assert_equal "$(grep -c "the replaced trial run 11 of #5 could not be cancelled: .*(HTTP 409)" <<<"$output")" 1
+}
+
+@test "a rerun attempt is cancelled again" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  merge_runs 3 "$(merge_run 11 5 "$t1" '.run_attempt = 2')"
+  queued 0 "$t2"
+  land_on_looks 7
+  assert_equal "$(cancels)" $'1 11\n4 11'
+}
+
+# A dropped connection, a server's error, a timeout and a throttle say nothing of the run.
+@test "a cancel that failed for a passing reason is sent again by a later look, its failure said once" {
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  answer 0 cancel-11 fail
+  answer 2 cancel-11 "refuse: Server Error (HTTP 502)"
+  answer 3 cancel-11 "refuse: Request Timeout (HTTP 408)"
+  answer 4 cancel-11 "refuse: Too Many Requests (HTTP 429)"
+  answer 5 cancel-11 '{}'
+  land_on_looks 10
+  assert_equal "$(cancels | tr '\n' ',')" "1 11,2 11,3 11,4 11,5 11,"
+  assert_equal "$(grep -c "could not be cancelled" <<<"$output")" 1
+  assert_equal "$(grep -c "cancelled the trial run 11 of #5" <<<"$output")" 1
+}
+
+@test "two looks at once do not cancel" {
+  # The looks move on, the clock does not.
+  stub_script sleep <<SLEEP
+echo \$((\$(cat "$GH_DIR/look") + 1)) >"$GH_DIR/look"
+SLEEP
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t2"
+  land_on_looks 3
+  assert_equal "$(cancels)" ""
+}
+
+@test "a dropped PR's trial run is cancelled before the landing ends" {
+  ci_wait_ends
+  pr_at 0 OPEN "$t1"
+  pr_at 2 OPEN '' RMQE_new "failed checks"
+  merge_runs 0 "$(merge_run 11 5 "$t1")"
+  queued 0 "$t1"
+  queued 2 none
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 1
+  assert_contains "$(end_json)" '["dequeued",null,"failed checks'
+  assert_equal "$(cancels)" "3 11"
+  assert_equal "$(ended_at)" 3
 }
 
 @test "with the real team-review-status, a trial commit that is the reviewed head merged cleanly gets the status and the PR lands; one that is not gets none and leaves the queue" {

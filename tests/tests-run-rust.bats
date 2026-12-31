@@ -602,7 +602,7 @@ rust: cargo fmt --all --check"
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json CONTEXT.md docs/rust-core.md docs/adr/0001-x.md tests/run \
     bin/team-level bin/team-tickets bin/lib/upcast.jq bin/lib/content-scan bin/lib/discord-channels bin/lib/post-checks \
-    bin/lib/worker-login bin/lib/tools.lock roles/new.md; do
+    bin/lib/worker-login bin/lib/tools.lock roles/new.md bin/lib/capacity.jq bin/lib/stack.jq; do
     mkdir -p "$copy/$(dirname "$path")"
     # The script the run is, a shell library it sources and a Python module keep their text and gain
     # a comment line.
@@ -639,6 +639,7 @@ rust: cargo fmt --all --check"
 CONTEXT.md
 Cargo.lock
 Cargo.toml
+bin/lib/capacity.jq
 bin/lib/command_text.py
 bin/lib/content-scan
 bin/lib/discord-channels
@@ -652,6 +653,7 @@ bin/lib/platform.sh
 bin/lib/post-checks
 bin/lib/repo-moves.json
 bin/lib/sccache-server.sh
+bin/lib/stack.jq
 bin/lib/stall-limits.json
 bin/lib/team.sh
 bin/lib/teamd.sh

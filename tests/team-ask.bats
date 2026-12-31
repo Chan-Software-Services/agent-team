@@ -5,6 +5,7 @@
 # batch, the asked parking the task by itself, and nothing but the claim when a post fails.
 
 load helpers/common
+load helpers/consult
 load helpers/inbox
 
 setup() {
@@ -95,7 +96,7 @@ surfaced() {
 
 @test "--tickets logs the ask with the tickets it holds, which parks the task only once none of its work is unfinished" {
   run_bin -0 team ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets 03,04
-  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1561000000000001001"}}'
+  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"},"tickets":["03","04"]}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
@@ -129,7 +130,7 @@ surfaced() {
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
-@test "--script hashes the script first, ends the question with its path, its sha256 and the yes rule, and logs one asked with both" {
+@test "--script hashes the script first, ends the question with its path, its sha256 and what runs it, and logs one asked with both" {
   mkdir -p "$TEAM_HOME/tasks/T7/scripts"
   printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fix.sh"
   ln -s "$TEAM_HOME/tasks/T7/scripts/fix.sh" "$BATS_TEST_TMPDIR/link.sh"
@@ -142,11 +143,11 @@ Five tries a minute, or ten an hour.
 
 Script: $path
 sha256: $hash
-It runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
+It runs only on a reply in Discord that plainly approves it, such as \"yes\", \"approved\" or \"do it as recommended\", or, by its number on the waiting list, \"<number> yes\"."
   assert_equal "$(logged | jq -c 'select(.event == "asked")')" \
     "$(jq -cn --arg path "$path" --arg hash "$hash" '{task: "T7", event: "asked", id: "fix",
-      text: "Which of the two sign-in limits stays?", script: $path, sha256: $hash,
-      message: {door: "discord", id: "1561000000000001001"}}')"
+      text: "Which of the two sign-in limits stays?",
+      message: {door: "discord", id: "1561000000000001001"}, script: $path, sha256: $hash}')"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -174,6 +175,25 @@ asked"
   assert_equal "$(discord_posts)" "$before"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
+}
+
+@test "--script refuses a question that recommends anything but running it, posting and logging nothing, and takes one that recommends running it" {
+  mkdir -p "$TEAM_HOME/tasks/T7/scripts"
+  printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fix.sh"
+  local script=$TEAM_HOME/tasks/T7/scripts/fix.sh recommended
+  for recommended in 'Recommended: (a), since it is cheaper' 'Recommended: wait for the release' \
+    'Recommended: run it after the release' '**Recommended:** wait for the release'; do
+    printf 'Run the fix?\n%s\n' "$recommended" >"$BATS_TEST_TMPDIR/r.md"
+    run_bin -1 team ask T7 fix --file "$BATS_TEST_TMPDIR/r.md" --script "$script"
+    assert_equal "$output" "a script's ask recommends running it: write its Recommended: line as \"run it, since <why>\", or ask what else it holds in an ask of its own"
+  done
+  assert_equal "$(discord_posts)" ""
+  assert_equal "$(logged)" ""
+  local ref
+  ref=$(recorded_consult)
+  printf 'Run the fix?\nRecommended: run it, since it only reads\nConsult: %s recommends A\n' "$ref" >"$BATS_TEST_TMPDIR/r.md"
+  run_bin -0 team ask T7 fix --file "$BATS_TEST_TMPDIR/r.md" --script "$script"
+  assert_equal "$(logged | jq -r 'select(.event == "asked") | .id')" fix
 }
 
 @test "the ask writes no waiting.md, which teamd keeps, so one that cannot be written leaves the ask standing and unsaid" {

@@ -2,6 +2,8 @@
 
 mod common;
 mod home;
+#[path = "home/ports.rs"]
+mod ports;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -12,82 +14,25 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use home::{
-    END_WAIT, Engine, Home, MACHINE, NOW, answer, executable, lease_on_origin, now, posted, until,
+    END_WAIT, Engine, Home, MACHINE, NOW, answer, executable, lease_on_origin, now, posted, ran,
+    until,
 };
 use serde_json::json;
 use team_api::client::{Client, Events};
 use team_api::wire::{AppendRequest, StreamFrame};
 use team_clock::SystemClock;
-use team_core::lease::Ports;
 use team_harness::fake::FakeHarness;
 use team_model::chain;
 use team_model::lease::{Anchor, Lease, LocalLease, PROBE, Probe, RECORD, State, Time};
-use team_platform::fake::FakePlatform;
-use team_vcs::fake::{FakeVcs, ScriptedGithub};
-use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordWrite};
+use team_vcs::fake::FakeVcs;
+use team_vcs::types::{Record, RecordWrite};
 use team_vcs::vcs::Vcs as _;
-use teamd::api::SharedClock;
 use teamd::background::{Asked, Background};
-use teamd::lease::{LeasePorts, PortsFactory};
 
 const WAIT: Duration = Duration::from_secs(20);
 const BLOCKED_AFTER: Duration = Duration::from_millis(300);
 const APPENDS: usize = 50;
 const BEATS: usize = 5;
-
-struct Fakes {
-    platform: Arc<FakePlatform>,
-    vcs: Arc<FakeVcs>,
-    clock: SharedClock,
-    harness: Arc<FakeHarness>,
-}
-
-impl LeasePorts for Fakes {
-    fn ports(&self) -> Ports<'_> {
-        Ports {
-            platform: self.platform.as_ref(),
-            vcs: self.vcs.as_ref(),
-            clock: self.clock.as_ref(),
-            harness: self.harness.as_ref(),
-        }
-    }
-}
-
-fn lease_ports(
-    platform: &Arc<FakePlatform>,
-    vcs: &Arc<FakeVcs>,
-    clock: SharedClock,
-) -> PortsFactory {
-    let platform = Arc::clone(platform);
-    let vcs = Arc::clone(vcs);
-    let harness = Arc::new(FakeHarness::with_sessions(Vec::new()));
-    Arc::new(move || {
-        Ok(Box::new(Fakes {
-            platform: Arc::clone(&platform),
-            vcs: Arc::clone(&vcs),
-            clock: Arc::clone(&clock),
-            harness: Arc::clone(&harness),
-        }) as Box<dyn LeasePorts>)
-    })
-}
-
-fn github() -> FakeVcs {
-    FakeVcs::new(ScriptedGithub {
-        capabilities: Default::default(),
-        prs: Vec::new(),
-        reachable: true,
-        rate_limit: RateLimit {
-            limit: 5000,
-            remaining: 5000,
-            used: 0,
-            reset: 0,
-        },
-        login: Login {
-            name: "worker".to_owned(),
-            kind: LoginKind::Worker,
-        },
-    })
-}
 
 fn held(anchor: Anchor) -> Lease {
     Lease {
@@ -132,7 +77,7 @@ fn the_watch_read(home: &Home, lease: &Lease) -> bool {
 }
 
 fn serve_every_job(home: &Home) -> Engine {
-    let origin = Arc::new(github());
+    let origin = Arc::new(FakeVcs::new(ports::github()));
     let lease = held_from_now();
     let Ok(RecordWrite::Written(tip)) = origin.write_record(
         &home.records(),
@@ -153,25 +98,15 @@ fn serve_every_job(home: &Home) -> Engine {
         &tip,
         lease.taken_at.as_deref().expect("taken"),
     );
-    let ports = lease_ports(home.platform(), &origin, Arc::new(SystemClock));
+    let ports = ports::lease_ports(home.platform(), &origin, Arc::new(SystemClock));
     let engine = home.serve_with(&[], |parts| {
         parts.asked = Asked::AllBut(BTreeSet::new());
         parts.lease = ports;
-        parts.vcs = Arc::new(|| Ok(Box::new(github())));
+        parts.vcs = Arc::new(|| Ok(Box::new(FakeVcs::new(ports::github()))));
         parts.harness = Arc::new(|| Ok(Box::new(FakeHarness::new())));
     });
     until(WAIT, || the_watch_read(home, &lease));
     engine
-}
-
-fn ran(number: usize) -> AppendRequest {
-    AppendRequest {
-        writer: "team-run-approved".to_owned(),
-        event: json!({"ts": NOW, "task": "T1", "event": "ran", "id": format!("a{number}"),
-            "exit": 0}),
-        wait_seconds: Some(5),
-        key: None,
-    }
 }
 
 fn assert_whole_with_each_append_once(home: &Home, appends: usize) {
@@ -208,7 +143,9 @@ fn each_accepted_append_is_once_in_a_whole_ledger_while_beats_run_every_job() {
     let writer = thread::spawn(move || {
         let mut appends = 0;
         while appends < APPENDS || !beats_done.load(Ordering::SeqCst) {
-            client.append(&ran(appends)).expect("the append");
+            client
+                .append(&ran(&format!("a{appends}"), NOW))
+                .expect("the append");
             appends += 1;
             appended
                 .send(appends)
@@ -281,9 +218,7 @@ fn a_notice_that_stays_open_over_three_beats_is_posted_once() {
             "effect": "door-post", "target": "1001", "key": format!("reply-{task}/1")});
         home.append_outside(&claim.to_string());
     }
-    let library = home.code().join("bin/lib");
-    fs::create_dir_all(&library).expect("the scanner's directory");
-    executable(&library.join("content-scan"), "#!/bin/sh\nexit 0\n");
+    home.accept_every_scan();
     let engine = serve_every_job(&home);
     let (door, events) = engine.door();
     let (posts, answerer) = answering(door, events);
@@ -351,7 +286,10 @@ fn the_program_with_every_job_on_appends_and_stops_on_term_with_a_whole_ledger()
         timers_ran.exists() && the_watch_read(&home, &lease)
     });
 
-    program.client().append(&ran(0)).expect("the append");
+    program
+        .client()
+        .append(&ran("a0", NOW))
+        .expect("the append");
     service.signal("TERM");
     let status = service.wait(END_WAIT);
 
@@ -375,9 +313,9 @@ fn the_lease_watch_keeps_a_probe_written_while_it_cannot_read_origin() {
     common::write_probe(&state, &probe(unextended));
     let watch_write = home.platform().hold_next_replace(&state.join(PROBE));
 
-    let origin = Arc::new(github());
+    let origin = Arc::new(FakeVcs::new(ports::github()));
     origin.set_reachable(false);
-    let ports = lease_ports(home.platform(), &origin, home.clock());
+    let ports = ports::lease_ports(home.platform(), &origin, home.clock());
     let engine = home.serve_with(&[Background::LeaseWatch], |parts| parts.lease = ports);
     assert!(
         watch_write.reached(WAIT),
@@ -395,5 +333,5 @@ fn the_lease_watch_keeps_a_probe_written_while_it_cannot_read_origin() {
     writer.join().expect("the probe's writer ends");
     drop(common::lock_lease(&state));
 
-    engine.client().append(&ran(1)).expect("the append");
+    engine.client().append(&ran("a1", NOW)).expect("the append");
 }

@@ -120,7 +120,7 @@ release_lock() {
   assert_equal "$output$stderr" ""
   # The ledger's new line is the spooled event exactly, its time included, then teamd's chain.
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .writer, .prev)')" "$spooled"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-3:], .writer, .v]')" '[["writer","v","prev"],"team-thread",3]'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-3:], .writer, .v]')" '[["writer","v","prev"],"team-thread",5]'
   assert_equal "$(relay_files)" ""
 
   confined_log -0 team-ui "$(line x T7 walk-message 902 | jq -c .event)"

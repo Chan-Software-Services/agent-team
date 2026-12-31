@@ -68,6 +68,33 @@ each out, then commit again:
   [[ $stderr != *ann.lee* && $stderr != *"$other"* && $output == "" ]]
 }
 
+# Each added line is read whatever its bytes, in a UTF-8 locale.
+@test "code: an added line is read whatever its bytes" {
+  printf 'caf\xe9 ann@%s\n' "$other" >latin.txt
+  printf '%9000s\nnul \0 bo@%s\n' '' "$other" >late.txt
+  git add latin.txt late.txt
+  commit
+  LC_ALL=C.UTF-8 check -1 code "$base" HEAD
+  assert_equal "$stderr" "data-check: refused: late.txt, latin.txt add a real email address, \
+an image or a package tree, which the code repository never takes: a test or doc uses an address \
+at example.com or example.invalid, and an image or a node_modules/ directory stays out of git; take \
+each out, then commit again:
+  late.txt: 1 email address outside the fixture domains
+  latin.txt: 1 email address outside the fixture domains"
+}
+
+@test "records: an added line is read whatever its bytes" {
+  printf 'caf\xe9 ann@%s\n' "$provider" >latin.txt
+  printf '%9000s\nnul \0 bo@%s\n' '' "$provider" >late.txt
+  git add latin.txt late.txt
+  LC_ALL=C.UTF-8 check -1 records
+  assert_equal "$stderr" "data-check: refused: late.txt, latin.txt add an email address at a public \
+provider or an image, which the records never take: other people's addresses and screenshots stay \
+out of git; take each out, then commit again:
+  late.txt: 1 email address at a public provider
+  latin.txt: 1 email address at a public provider"
+}
+
 @test "code: any image is refused, by its first bytes or its extension; a deleted one is not" {
   put_png docs/shot.dat
   put docs/logo.svg '<svg xmlns="http://www.w3.org/2000/svg"/>'
@@ -210,6 +237,13 @@ screenshots stay out of git; take each out, then commit again:
   ledger.jsonl: 2 email addresses at a public provider
   tasks/T1/plan.md: 1 email address at a public provider"
   [[ $stderr != *applicant* ]]
+}
+
+@test "records: a file of one very long line is searched in seconds" {
+  one_long_line "bo@example.com" "ann.applicant@$provider" >ledger.jsonl
+  git add ledger.jsonl
+  run -1 --separate-stderr timeout 30 "$REPO_ROOT/bin/lib/data-check" records
+  assert_contains "$stderr" "ledger.jsonl: 1 email address at a public provider"
 }
 
 @test "records: a refusal of more than three paths names three in its first line, then how many more" {

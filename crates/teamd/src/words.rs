@@ -9,16 +9,14 @@ use team_api::wire::{
 use team_core::fence::{self, Holds};
 use team_core::{items, ledger, words};
 use team_model::authority::WordKind;
-use team_model::canonical::RepoMoves;
 use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
 use team_model::error::{Error, WordReason};
 use team_model::event::{
-    ArchitectureSchedule, InterviewConversation, MergeApproved, MergeDefaultRestored,
-    MergeDelegated, PlanApproved, Pr, Resumed, RetroSchedule, Review,
+    ArchitectureSchedule, EventKind, InterviewConversation, MergeDefaultRestored, NewEvent,
+    PlanApproved, Resumed, RetroSchedule, WordConfirmed, WordDeferred, WordVoided,
 };
 use team_model::ids::{ActKey, DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
-use team_model::lifecycle::same_head;
 use team_model::verify::{
     self, Bound, Place, PlaceRule, ReadKind, Role, Since, SourceRead, Stage, Verified, WordContext,
 };
@@ -217,11 +215,16 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     if request.line.get(ACT_KEY_FIELD.0).is_some() {
         return Err(refused("act_key is teamd's to write"));
     }
-    let Value::Object(mut line) = ledger::written(request.line, "teamd")? else {
-        return Err(refused(
-            "team word log takes one ledger line, a JSON object",
-        ));
-    };
+    if let Some(spec) = request
+        .line
+        .get("event")
+        .and_then(Value::as_str)
+        .and_then(|event| CONTRACT.kind(event))
+        && let Some(retired) = spec.retired
+    {
+        return Err(refused(&format!("{} is retired by {retired}", spec.name)));
+    }
+    let mut line = ledger::read_value(request.line, "teamd")?.object()?;
     let event = text(&line, "event").unwrap_or_default().to_owned();
     let task = task_of(text(&line, "task").unwrap_or_default(), refused)?;
     let message = line.get("message").map(items::door_id).unwrap_or_default();
@@ -261,7 +264,7 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     line.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
     let batched = append_all(
         &shared,
-        vec![Value::Object(line).to_string()],
+        vec![ledger::read_value(Value::Object(line), "teamd")?],
         Some(act.as_str()),
     )
     .await?;
@@ -300,7 +303,6 @@ fn granting(
     events: &[Value],
 ) -> Result<(ReadKind, Vec<DoorRef>, Option<Since>), Error> {
     match event {
-        MergeApproved::KIND => Ok((ReadKind::Merge, Vec::new(), head_logged(line, events)?)),
         PlanApproved::KIND => {
             if text(line, "by") != Some("Daniel") {
                 return Err(refused(
@@ -332,61 +334,14 @@ fn granting(
             }
             Ok((ReadKind::Restore, vec![DoorRef::discord(channel)?], None))
         }
-        MergeDelegated::KIND => {
-            let channel = line.get("channel").map(items::door_id).unwrap_or_default();
-            if !discord_id(&channel) {
-                return Err(refused(&format!(
-                    "merge-delegated names channel '{channel}', which is not a Discord channel id"
-                )));
-            }
-            Ok((ReadKind::Delegate, Vec::new(), None))
-        }
         Resumed::KIND => Ok((ReadKind::Lift, Vec::new(), None)),
         RetroSchedule::KIND | ArchitectureSchedule::KIND => {
             Ok((ReadKind::Schedule, Vec::new(), None))
         }
         _ => Err(refused(&format!(
-            "{event} is not a word of Daniel's team word log reads back; the granting words are merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule and architecture-schedule"
+            "{event} is not a word of Daniel's team word log reads back; the granting words are Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule and architecture-schedule"
         ))),
     }
-}
-
-fn head_logged(line: &Map<String, Value>, events: &[Value]) -> Result<Option<Since>, Error> {
-    let moves = RepoMoves::embedded();
-    let Some(url) = text(line, "url") else {
-        return Ok(None);
-    };
-    let url = moves.canonical_url(url.trim_end_matches('/'));
-    let head = line.get("head").cloned().unwrap_or(Value::Null);
-    let same_url = |event: &Value| {
-        event
-            .get("url")
-            .and_then(Value::as_str)
-            .is_some_and(|known| moves.canonical_url(known.trim_end_matches('/')) == url)
-    };
-    let Some(first) = events
-        .iter()
-        .position(|event| text_of(event, "event") == Some(Pr::KIND) && same_url(event))
-    else {
-        return Ok(None);
-    };
-    let logged = events.iter().skip(first).find(|event| {
-        let kind = text_of(event, "event");
-        ((kind == Some(Pr::KIND) && same_url(event)) || kind == Some(Review::KIND))
-            && event
-                .get("head")
-                .is_some_and(|logged| same_head(logged, &head))
-    });
-    let Some(logged) = logged else {
-        return Ok(None);
-    };
-    let at = text_of(logged, "ts").unwrap_or_default();
-    let kind = text_of(logged, "event").unwrap_or_default();
-    let head = head.as_str().unwrap_or_default();
-    Ok(Some(Since {
-        bound: Bound::At(Ts::new(at)?),
-        what: format!("the {kind} event that first logged head {head} at {at}"),
-    }))
 }
 
 pub async fn rechecking(
@@ -430,7 +385,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
             let text = held.present(platform)?;
             let current = words::Words::caught_up(&replayed, folded, &text);
             let mut found = words::Found::default();
-            if which == Recheck::Deferred && !current.any_deferred() {
+            if which == Recheck::Deferred && current.deferred().next().is_none() {
                 return Ok(Some((found, current)));
             }
             for task in text.tasks() {
@@ -474,7 +429,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
         };
         if let Err(error) = current.next(&word.word, input) {
             tracing::warn!("the re-check of word {} logs nothing: {error}", word.word);
-        } else if let Err(error) = append_all(shared, vec![line.to_string()], None).await {
+        } else if let Err(error) = append_all(shared, vec![line], None).await {
             tracing::warn!("the re-check of word {} wrote nothing: {error}", word.word);
         }
     }
@@ -496,7 +451,7 @@ pub(crate) async fn wait_for_door(shared: &Shared) {
     }
 }
 
-async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Value)> {
+async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, NewEvent)> {
     let rules = word.kind.own_rules(None);
     let doors = doors_of(&rules, &word.conversations, None);
     let what = format!("the re-check of message {}", word.message.id());
@@ -525,26 +480,33 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Va
         since: None,
         places: rules,
     };
-    let mut stamp = Map::new();
-    stamp.insert("ts".to_owned(), json!(now()));
-    stamp.insert("task".to_owned(), json!(word.task.as_str()));
-    stamp.insert("word".to_owned(), json!(word.word.as_str()));
-    let with = |input: WordInput, event: &str, reason: Option<&str>| {
-        let mut line = stamp.clone();
-        line.insert("event".to_owned(), json!(event));
-        if let Some(reason) = reason {
-            line.insert("reason".to_owned(), json!(reason));
-        }
-        Some((input, Value::Object(line)))
-    };
+    let with =
+        |input: WordInput, kind: EventKind| Some((input, NewEvent::new(&now(), &word.task, kind)));
     match verify::verify_read(word.kind, &read, &context) {
-        Ok(_) => (word.state == WordState::Deferred)
-            .then(|| with(WordInput::Confirm, "word-confirmed", None))?,
+        Ok(_) => (word.state == WordState::Deferred).then(|| {
+            let confirmed = WordConfirmed {
+                word: word.word.clone(),
+                note: None,
+            };
+            with(WordInput::Confirm, confirmed.into())
+        })?,
         Err(refusal) => match refusal.void() {
-            Some(reason) => with(WordInput::Void, "word-voided", Some(reason.as_str())),
+            Some(reason) => {
+                let voided = WordVoided {
+                    word: word.word.clone(),
+                    reason,
+                    note: None,
+                };
+                with(WordInput::Void, voided.into())
+            }
             None => match &read {
                 SourceRead::Unreachable { reason } if word.state == WordState::Logged => {
-                    with(WordInput::Defer, "word-deferred", Some(reason))
+                    let deferred = WordDeferred {
+                        word: word.word.clone(),
+                        reason: reason.clone(),
+                        note: None,
+                    };
+                    with(WordInput::Defer, deferred.into())
                 }
                 SourceRead::Unreachable { .. }
                 | SourceRead::Found { .. }

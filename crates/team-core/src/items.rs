@@ -1,6 +1,7 @@
 pub mod inbox;
 pub mod notices;
 pub mod owes;
+pub mod pictures;
 pub mod todos;
 
 use std::collections::BTreeSet;
@@ -77,7 +78,7 @@ impl Items {
 
 pub const PING_LINE: usize = 200;
 
-const SCRIPT_RULE: &str = "It runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\".";
+const SCRIPT_RULE: &str = "It runs only on a reply in Discord that plainly approves it, such as \"yes\", \"approved\" or \"do it as recommended\", or, by its number on the waiting list, \"<number> yes\".";
 
 #[must_use]
 pub fn question_text(raw: &str) -> String {
@@ -161,6 +162,20 @@ pub fn numbered_parts(text: &str) -> Vec<Part> {
         }
     }
     parts
+}
+
+#[must_use]
+pub fn text_before_parts(line: &str) -> String {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let mut before = String::new();
+    for (piece, separator) in split_parts(&unbulleted(line)) {
+        before.push_str(&separator);
+        if part(&piece).is_some() {
+            break;
+        }
+        before.push_str(&piece);
+    }
+    before
 }
 
 fn unbulleted(line: &str) -> String {

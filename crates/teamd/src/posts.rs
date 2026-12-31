@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use team_api::door::{
     self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorChannel,
     DoorFailure, DoorFailureClass, DoorJobType, DoorMentions, DoorPlace, PostJob, RetractJob,
@@ -24,7 +24,11 @@ use team_core::{door_act, effects};
 use team_model::authority::Principal;
 use team_model::effect::{EffectKey, EffectKind, EffectState, Effects};
 use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
-use team_model::ids::{CallId, DoorKind, DoorRef, TaskId};
+use team_model::event::{
+    AttachmentPosted, AttachmentPostedConversationKind, AttachmentRetracted,
+    AttachmentRetractedConversationKind, Conversation, EventKind, InterviewConversation, NewEvent,
+};
+use team_model::ids::{CallId, DoorKind, DoorRef, TaskId, Ts};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
 use team_platform::socket::Hangup;
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -49,7 +53,7 @@ struct Place {
     task: TaskId,
     door: DoorPlace,
     target: String,
-    kind: Option<&'static str>,
+    kind: Option<AttachmentPostedConversationKind>,
     conversation: Option<DoorRef>,
 }
 
@@ -117,6 +121,7 @@ async fn release_line(shared: &Arc<Shared>, request: &PostRequest) -> Result<Pos
         mentions: DoorMentions::Users,
         mention_owner: false,
         flags: 0,
+        followed_by: Vec::new(),
     };
     let answer = run_within(shared, what, job, DEADLINE).await?;
     let references = answer.messages.clone();
@@ -200,6 +205,7 @@ async fn send(
         mentions: DoorMentions::Users,
         mention_owner: false,
         flags: 0,
+        followed_by: Vec::new(),
     };
     let deadline = StagedAttachment::deadline(&attachments);
     let answered = run_within(shared, &what, job, deadline).await;
@@ -225,24 +231,20 @@ async fn send(
         &effect,
         &settle,
         &references,
-        &now(),
+        now().as_str(),
     )?];
     if let (Some(answer), Some(kind), Some(conversation)) =
         (&answer, place.kind, &place.conversation)
     {
         for attached in &answer.attachments {
-            lines.push(
-                json!({
-                    "ts": now(),
-                    "task": place.task.as_str(),
-                    "event": "attachment-posted",
-                    "conversation_kind": kind,
-                    "conversation": conversation,
-                    "message": attached.message,
-                    "file": attached.name,
-                })
-                .to_string(),
-            );
+            let posted = AttachmentPosted {
+                conversation_kind: kind,
+                conversation: conversation.clone(),
+                message: attached.message.clone(),
+                file: attached.name.clone(),
+                note: None,
+            };
+            lines.push(NewEvent::new(&now(), &place.task, posted));
         }
     }
     append_all(shared, lines, None).await?;
@@ -302,7 +304,7 @@ pub(crate) async fn claim_once(
     task: &TaskId,
     effect: &EffectKey,
 ) -> Result<Option<Token>, Error> {
-    let Ok(claimed) = effects::claim(effects, task.as_str(), effect, &now()) else {
+    let Ok(claimed) = effects::claim(effects, task.as_str(), effect, now().as_str()) else {
         return Ok(None);
     };
     let acting = shared.acting.begin()?;
@@ -433,16 +435,15 @@ async fn retract(
         }) => Err(door_refused(&what, &failure)),
         Err(error) => Err(teamd_failed(error)),
     };
-    let retracted = json!({
-        "ts": now(),
-        "task": task.as_str(),
-        "event": "attachment-retracted",
-        "conversation_kind": "interview",
-        "conversation": conversation,
-        "message": reference,
-    });
+    let retracted = AttachmentRetracted {
+        conversation_kind: AttachmentRetractedConversationKind::Interview,
+        conversation,
+        message: reference,
+        note: None,
+    };
+    let retracted = NewEvent::new(&now(), &task, retracted);
     acted
-        .settled(shared, answered.map(|()| ((), Some(retracted.to_string()))))
+        .settled(shared, answered.map(|()| ((), Some(retracted))))
         .await?;
     Ok(PostAnswer {
         post: String::new(),
@@ -466,7 +467,7 @@ impl Acted {
         hangup: Option<Arc<Hangup>>,
     ) -> Result<Acted, Error> {
         let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
-        let claimed = effects::claim(&mut effects, task.as_str(), &key, &now())?;
+        let claimed = effects::claim(&mut effects, task.as_str(), &key, now().as_str())?;
         let acting = claim_for(shared, claimed, hangup).await?;
         Ok(Acted {
             task,
@@ -479,7 +480,7 @@ impl Acted {
     async fn settled<T>(
         mut self,
         shared: &Shared,
-        outcome: Result<(T, Option<String>), (String, Error)>,
+        outcome: Result<(T, Option<NewEvent>), (String, Error)>,
     ) -> Result<T, Error> {
         let (settle, logged, result) = match outcome {
             Ok((value, logged)) => (effects::Settle::Done, logged, Ok(value)),
@@ -490,7 +491,7 @@ impl Acted {
             self.task.as_str(),
             &self.key,
             &settle,
-            &now(),
+            now().as_str(),
         )?];
         lines.extend(logged);
         append_all(shared, lines, None).await?;
@@ -506,6 +507,8 @@ fn teamd_failed(error: Error) -> (String, Error) {
     (error.to_string(), error)
 }
 
+type OpenedAs = fn(DoorRef) -> EventKind;
+
 pub async fn open(
     shared: Arc<Shared>,
     request: ConversationOpenRequest,
@@ -517,7 +520,7 @@ pub async fn open(
             "a conversation's name is one line that is not blank".to_owned(),
         )));
     }
-    let (task, parent, event) = match request.kind {
+    let (task, parent, event): (_, _, Option<OpenedAs>) = match request.kind {
         ConversationKind::Assistant => {
             if request.task.is_some() {
                 return Err(conversation_refused(
@@ -529,17 +532,17 @@ pub async fn open(
         ConversationKind::Task => (
             Some(task_of(request.task.as_deref())?),
             DoorChannel::Coordinator,
-            Some("conversation"),
+            Some(task_conversation),
         ),
         ConversationKind::Interview => (
             Some(task_of(request.task.as_deref())?),
             DoorChannel::Interview,
-            Some("interview-conversation"),
+            Some(interview_conversation),
         ),
         ConversationKind::Topic => (
             Some(task_of(request.task.as_deref())?),
             DoorChannel::Topic,
-            Some("interview-conversation"),
+            Some(interview_conversation),
         ),
     };
     if request.from.is_some() && request.kind != ConversationKind::Assistant {
@@ -638,15 +641,10 @@ pub async fn open(
         Err(error) => Err(teamd_failed(error)),
     };
     let logged = |conversation: DoorRef| {
-        let line = task.as_ref().zip(event).map(|(task, event)| {
-            json!({
-                "ts": now(),
-                "task": task.as_str(),
-                "event": event,
-                "conversation": conversation,
-            })
-            .to_string()
-        });
+        let line = task
+            .as_ref()
+            .zip(event)
+            .map(|(task, event)| NewEvent::new(&now(), task, event(conversation.clone())));
         (conversation, line)
     };
     let conversation = acted.settled(&shared, opened.map(logged)).await?;
@@ -690,6 +688,20 @@ fn door_reference(id: &str, what: &str, refused: fn(&str) -> Error) -> Result<Do
         return Err(refused(&format!("{id} is no Discord {what} id")));
     }
     DoorRef::discord(id)
+}
+
+fn task_conversation(conversation: DoorRef) -> EventKind {
+    EventKind::from(Conversation {
+        conversation,
+        note: None,
+    })
+}
+
+fn interview_conversation(conversation: DoorRef) -> EventKind {
+    EventKind::from(InterviewConversation {
+        conversation,
+        note: None,
+    })
 }
 
 fn kind_word(kind: ConversationKind) -> &'static str {
@@ -739,7 +751,7 @@ async fn place(shared: &Shared, request: &PostRequest, task: TaskId) -> Result<P
             let (conversation, kind, missing) = if request.to == PostTo::Task {
                 (
                     known.and_then(|known| known.conversation),
-                    "task",
+                    AttachmentPostedConversationKind::Task,
                     format!(
                         "{task} has no Discord thread in the ledger; team conversation open {task} opens one"
                     ),
@@ -747,7 +759,7 @@ async fn place(shared: &Shared, request: &PostRequest, task: TaskId) -> Result<P
             } else {
                 (
                     known.and_then(|known| known.interview),
-                    "interview",
+                    AttachmentPostedConversationKind::Interview,
                     format!(
                         "{task} has no interview thread in the ledger; team conversation open {task} --interview opens one"
                     ),
@@ -988,7 +1000,7 @@ pub async fn conversations(
 
 async fn append_one(
     shared: &Shared,
-    event: String,
+    event: NewEvent,
     hangup: Option<Arc<Hangup>>,
 ) -> Result<(), Error> {
     let (reply, answered) = oneshot::channel();
@@ -1011,13 +1023,13 @@ async fn append_one(
     answered.await.map_err(|_| stopped())?.map(|_| ())
 }
 
-pub(crate) async fn claim(shared: &Shared, event: String) -> Result<Token, Error> {
+pub(crate) async fn claim(shared: &Shared, event: NewEvent) -> Result<Token, Error> {
     claim_for(shared, event, None).await
 }
 
 async fn claim_for(
     shared: &Shared,
-    event: String,
+    event: NewEvent,
     hangup: Option<Arc<Hangup>>,
 ) -> Result<Token, Error> {
     let acting = shared.acting.begin()?;
@@ -1025,7 +1037,7 @@ async fn claim_for(
     Ok(acting)
 }
 
-pub(crate) async fn claim_all(shared: &Shared, events: Vec<String>) -> Result<Token, Error> {
+pub(crate) async fn claim_all(shared: &Shared, events: Vec<NewEvent>) -> Result<Token, Error> {
     let acting = shared.acting.begin()?;
     append_all(shared, events, None).await?;
     Ok(acting)
@@ -1033,7 +1045,7 @@ pub(crate) async fn claim_all(shared: &Shared, events: Vec<String>) -> Result<To
 
 pub(crate) async fn append_all(
     shared: &Shared,
-    events: Vec<String>,
+    events: Vec<NewEvent>,
     key: Option<&str>,
 ) -> Result<Batched, Error> {
     let (reply, answered) = oneshot::channel();
@@ -1056,8 +1068,8 @@ pub(crate) async fn append_all(
     answered.await.map_err(|_| stopped())?
 }
 
-pub(crate) fn now() -> String {
-    format!("{:.0}", SystemClock.now())
+pub(crate) fn now() -> Ts {
+    Ts::at_second(SystemClock.now().as_second())
 }
 
 pub(crate) fn random_hex() -> Result<String, Error> {

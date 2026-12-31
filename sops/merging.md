@@ -18,9 +18,10 @@ Every gate holds, or the PR does not merge:
   For an approval of Daniel's, their message was sent no earlier than the ask it answers and reads back from Discord, in the task's thread or `#coordinator`, from an author in `allowFrom`.
   A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope.
 - **The PR is the approved change**: it comes from the task's own branch for the project, GitHub's paged list of its files reads in full, and every changed path, a rename's old path too, is within the approval's `scope` when it has one, or confirmed by the review that stands for the head ("A file outside the scope").
-- **The review holds**: the latest review of the exact head is a pass that logged its `guarded` list and its finding counts and counted no blocking, correctness, security or real-data finding.
+- **The review holds**: the latest review of the exact head that is no guard review is a pass that logged its `guarded` list and its finding counts and counted no blocking, correctness, security or real-data finding.
   Only a review logged since the PR's first `pr` event counts, so a head reviewed before its PR opened, as where a gate pushes it and opens the PR, still owes the PR's review.
-  A head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it.
+  A head `team-catch-up` made (its `caught-up` event) and no review names stands on the reviews of the head it was made from, a guard review's too, once git shows it adds only clean merges of the base to it; a guard review of that new head alone leaves the first review on the head it was made from.
+- **A guard review holds too**, for a guarded change: the latest guard review of the head is a pass that logged its finding counts and counted no serious finding either ("The guard review").
 - **Every proof holds**, for a task whose deliverable is `pr-with-proof` or whose PR changes a `docs/proofs/*.md` file: each passes `proof_check` in `bin/lib/team.sh`, with an audit that is neither split nor reversed (`stronger: neither` or `negation`).
 - **The reviewer App's check is pinned**, on agent-team and on a project `bin/lib/review-app-repos` lists: the base's rules require `agent-review` from the App ("agent-team behind the reviewer App", "Other projects behind the reviewer App").
   On agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by name, by its path being the code checkout, or by its repo being the code checkout's origin), the App must also be on: while it is off the one reason is "the team's own project merges unattended only behind the reviewer App's check, which is not set up".
@@ -30,12 +31,13 @@ Every gate holds, or the PR does not merge:
 - **The project's local checks pass** on the head, through `team-checks`.
 - **No running session loses a hook**, for the team's own code ("A hooked file that moves").
 
-A guarded path or a guarded area the review names is no gate: the merge's post names the guarded paths to Daniel, at most five and how many more, or else the review's areas ("The paths a merge post names").
+The merge's post names the guarded paths to Daniel, at most five and how many more, or else the review's areas ("The guarded paths").
 
 `merge_gates` in `bin/lib/ledger.jq` derives the gates the ledger shows, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state` and `team-sweep`.
 The readers judge on the ledger (`team-state` adding GitHub's branch and files, `team-next` the proofs' audits), so they can offer a merge that `team-merge` then refuses for what only it can see.
-When the ledger shows the gates holding for the PR at its head and `team-merge` refuses it for a reason that can be told now (the scope, the plan's files, the branch, a catch-up head, the reviewer App's pin, a proof audit or a giving back that does not read back), it appends `merge-word-refused` (`word` `default`, the event's name kept from the time of the words) once for the head, and again only when the reasons differ, so every reader stops offering the PR and `team-sweep` raises `merge-held` for it.
-A new head ends that refusal, as does a later `plan-approved` or `branch-renamed` of the task, a later passing `review` of that head, or a `merge-default-restored` covering the PR (`merge_refusal` in `bin/lib/ledger.jq`).
+When the ledger shows the gates holding for the PR at its head and `team-merge` refuses it for a reason that can be told now (the scope, the plan's files, the branch, a guarded path the review did not name with no guard review passed, a catch-up head, the reviewer App's pin, a proof audit or a giving back that does not read back), it appends `merge-word-refused` (`word` `default`, the event's name kept from the time of the words) once for the head, and again only when the reasons differ, so every reader stops offering the PR and `team-sweep` raises `merge-held` for it.
+It logs none that a `plan-approved`, a `branch-renamed` or a passing `review` of the head logged for the task while it judged has already ended, such as the guard review's pass.
+A new head ends that refusal, as does a later `plan-approved` or `branch-renamed` of the task, a later passing `review` of that head, a guard review's too, or a `merge-default-restored` covering the PR (`merge_refusal` in `bin/lib/ledger.jq`).
 It never refuses a merge by itself: `team-merge` judges the PR afresh on every run.
 A reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again (exit 1, or 75 under `--holds`).
 A `merged` event's `approval` is `default`, with the plan approval's `by`, `message` and `channel`.
@@ -67,6 +69,31 @@ It has to lead to a file the merge leaves runnable, and where the settings run t
 A hooked file that is no bash script takes no shim, so there it stays as it was or becomes such a symlink.
 Once the code checkout has followed a merge that changed a settings file's hooks, `team-merge` names the coordinator, the assistant and the open tasks' workers that keep the old ones: the coordinator relaunches on a resume brief the workers that have work left and tells Daniel to relaunch itself and the assistant.
 
+### The guard review
+
+A change is guarded when the review that stands for the head names one of the six guarded areas, or when a path it changes is on the project's lines of `bin/lib/guarded` ("The guarded paths").
+A guard review is the second review of such a change, by a fresh reviewer launched on a brief `guard-review-<k>`, which asks only what the change lets through that was refused before (`docs/adr/2026-12-29-a-guarded-change-needs-a-second-reviewer.md`).
+
+- `team-next T<n> --report <id>` launches it when it takes the first reviewer's pass, and says to arm the checks wait beside it.
+- A checks wait that ends before the guard review prints `merge held:` with that reason when the first review named an area; for a guarded path it did not name, the wait runs `team-merge`, which refuses and logs the refusal.
+  Either way the guard review's pass says to arm the wait again, which ends at once and merges.
+- The review that stands for a head is the latest that is no guard review, so a guard review changes neither the areas the change is guarded for nor the check boxes `team-merge` runs.
+- A guard review's findings go back to the builder as a round, as any review's do, and the new head needs both passes again.
+  When they are settled with no commit, a new pass of the same head launches a new guard review of it.
+- A guard pass of an older head does not count, but for the head a clean catch-up was made from.
+
+After 30 guard reviews the coordinator counts from the ledger how many counted a serious finding (blocking, correctness, security or real-data) and puts the number to Daniel, since the rule goes if they find little:
+
+```bash
+bash <<'EOF'
+source ~/agent-team/bin/lib/team.sh
+ledger_jq '[ledger_events | group_by(.task)[] | range(length) as $i
+    | select(.[$i].event == "review" and guard_review($i)) | .[$i].findings]
+  | "\(length) guard reviews, \(map(select(any(.[serious_kinds[]]?; . > 0))) | length) with a serious finding"' \
+  -nRr "$TEAM_HOME/ledger.jsonl"
+EOF
+```
+
 ## When a gate does not hold
 
 `team-merge` names every reason it cannot merge, each once, and merges nothing; `team-next T<n> --ci`'s `merge held:` line names those the ledger shows, and `team-state` and `team-sweep`'s `merge-held` the first of them and how many more.
@@ -84,6 +111,8 @@ Nobody asks Daniel to merge the PR anyway: the coordinator clears each reason, t
 | The PR is not from the task's branch, or no branch is logged | Log the move with `branch-renamed`, or have the builder deliver from the task's branch |
 | No review passed the head, or it logged no guarded list or counts | Have the head reviewed, with a `rereview` |
 | The review counted a serious finding | A fix round to the builder, then a review of the new head |
+| The change is guarded and no guard review passed the head | Run the `team-next T<n> --report <id>` the reason names, which launches one, or have the head reviewed again when it names none; while one runs, wait for its report |
+| The guard review counted a serious finding | A fix round to the builder, then both reviews of the new head |
 | A caught-up head is no clean merge of the base | Have the head reviewed |
 | A proof is missing or misshapen, or its audit is missing or stale | The remedy the `merge proof:` line of `team-next T<n> --ci` names |
 | A proof's audit is split or reversed | Rework the proof until a fresh audit holds, or ask Daniel whether to drop the task |
@@ -144,6 +173,17 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - The proof on a trial commit (`queue_commit_problems` in `bin/lib/team.sh`): `agent-review` is posted there only when the commit is the head commit of the PR's queue entry as GitHub answers at the call, the entry not `UNMERGEABLE`; it has exactly two parents, the second the PR's head and the first a commit holding the entry's base; its tree is `git merge-tree`'s clean merge of the two, made as GitHub makes it, with no merge driver the project's checkout or the user's git configuration registers (`host_merge` there), so a path a project merges with a driver of its own is merged as text; and the head's latest review passed, with, where the App posts, the App's own `agent-review` success on the head.
   So what the queue lands is the reviewed head merged cleanly onto what was ahead of it, which is what a clean `team-catch-up` claims on a base with no queue.
   A trial commit the poster refuses (its exit 1), the entry read again and still on it, has the PR taken out of the queue by `team-land`, which ends `dequeued`; what could not be read or posted now (exit 75) is tried again at each look.
+- The trial runs the queue replaced or dropped are cancelled by the landing, since each trial commit has a ref of its own, so no workflow's `concurrency` group ends them, and they hold runners every repository shares.
+  While it waits, `team-land`, and the `team-ci-wait --merge-group --cancel-replaced` it runs, list the latest 100 runs of the `merge_group` event and, where one on the base's queue has not ended, read the queue's entries and whether each such run's head is a commit of the base (`bin/lib/replaced-runs.sh`).
+  A run whose head no entry has and the base does not hold is cancelled once two looks at least 30 seconds apart found it so, whichever PR it is of, and each cancel is said with the run's id and the PR.
+  A trial commit that merged stays on the base, so a run of it still going, such as the `rust-macos` one nothing waits for, is left alone.
+  A cancel counts as sent only when GitHub accepted or refused it: one that failed for a passing reason, such as a dropped connection or a server's error, is sent again by a later look.
+  A read or a cancel that fails is said in one line, but for a cancel the rate limit stopped, and changes nothing of the landing.
+  As it ends `dequeued`, `team-land` looks again, so a dropped PR's own trial run is cancelled, at the cost of up to 30 more seconds.
+  Only a landing looks: a run replaced while none waits goes on until the next one does.
+  A cancelled `rust-macos` run whose `rust-macos` job was queued and ended cancelled with no runner is rerun once by `rust-macos-rerun`, and a landing that looks cancels that attempt too.
+  A wait on a trial commit the queue gave up leaves out, beside its cancelled and pending checks, a roll-up such as `test` that failed beside shards that were each cancelled with their run, so such a cancel is not read as the PR's own failure; a shard cut off at its time limit, or annotations that cannot be read, leave the roll-up a failure.
+  A run cancelled before `shard-plan` passed keeps `test` a failure, since the jobs it never expanded carry no annotation.
 - A trial commit `team-land` cannot mark is said, since it holds the PR and every PR behind it until the queue's check timeout.
   Each look that did not end in a post is one line of the PR's look log, `~/.local/state/agent-team/merge/land/<owner>/<name>/<n>.log`: the time, the trial commit, the step (`hold` or `post`), the exit and the reason line.
   As a run starts, it cuts the PR's log to its last 1000 lines and removes every look log untouched for 30 days.
@@ -160,7 +200,8 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - The run may run the PR's own checks and ends when the queue does, so the coordinator always runs `team-merge T<n>` with Bash `run_in_background`.
 - Several PRs ready at once each get their own `team-merge T<n>` at once, each in its own background call, never a chain: the queue builds two entries and merges up to five together, and an entry in the queue gets its `agent-review` only from its own run.
   The runs share the code checkout safely: each copies the checkout's `bin/` at its start, under a shared hold of `~/.local/state/agent-team/merge/code-follow.lock`, and runs from the copy, so a landing runs none of the scripts the checkout's moves change; the `team` and `teamd` binaries it calls stay the checkout's.
-  The checkout's fast-forward waits for that lock exclusive, which a run holds while it copies, checks, merges and logs but not while it lands, so the checkout follows the base as each run that merged its project ends, or the next run to end when the follow was left due, whatever is landing meanwhile; a run started while it follows waits for the follow.
+  The checkout's fast-forward waits for that lock exclusive, which a run holds while it copies, reads, merges and logs, but not while its local checks, one of the PR's own checks or its landing run, so the checkout follows the base as each run that merged its project ends, or the next run to end when the follow was left due, whatever other runs are checking or landing meanwhile.
+  A run started while it follows waits for the follow, as does one whose checks or landing end then, though past the wait that one says so and goes on without the lock.
   - Merged: `merged` is logged with the queue's merge commit, and the story, the posts and the code checkout's fast-forward follow as after any merge.
   - Merged over a failure: the queue merges a PR whose own trial commit failed a check when another entry's group, built beside it, passed and GitHub merged them together.
     `team-land` then ends `merged` with a `reason` that begins `merged-over-failure:` and `failed` naming the jobs, and prints each with its link, which holds the run; `team-merge` logs `merged` as for any merge and says the same at once and again as its run ends, so a background run's last lines show it.
@@ -189,7 +230,8 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   A PR dropped for a failure of its own on the trial merge, whatever else failed, until a `pr` event of it or a review of the task follows, is `team-sweep`'s `trial-failed`, never `merge-due`, and `team-next T<n> --ci` prints the `builder-merge-base` step for it in place of the merge line.
   A PR dropped for a `rules` failure and none of its own, until a `queued`, a `pr` event of it or a review of the task follows (`queue_state`'s `rules_due` in `bin/lib/ledger.jq`), is `team-sweep`'s `trial-rules`, to run `team-doctor`, tell Daniel and run `team-merge T<n>` once the rules or the workflow are fixed (for a check the project's `required_checks` alone require, once they or the workflow are), never `merge-due` or `trial-failed`, and `team-next T<n> --ci` prints `team-merge`'s rules step for it, its line starting `merge rules:`, in place of the merge line, and no merge-base or catch-up step.
   A PR dropped for a runner backlog, until a `queued`, a `pr` event of it or a review of the task follows (`queue_state`'s `runners_due`), keeps its `merge-due` while the gates hold, which then says the queue dropped it and names `team-merge`'s runners step, and `team-next T<n> --ci` prints that step, its line starting `merge runners:`, in place of the merge line, a merge-base step coming first, and the merge line staying after a `team-catch-up` line, for the merge it makes.
-- `team-doctor`'s `merge queue` line holds each queued base's rules to this, naming the first problem of each base: the queue's merge method not the registry's, the strict rule on, classic protection left beside the ruleset, the roll-up `CodeQL` required (from GitHub Advanced Security, integration 57789, or from no integration), which never posts on a trial commit, a required `Analyze (<language>)` check while the repository's CodeQL default setup is configured (read on the owner login only for such a base), and on agent-team and each project the App posts for `agent-review` not pinned to the App.
+- `team-doctor`'s `merge queue` line holds each queued base's rules to this, naming the first problem of each base: on agent-team a check of the registry's `required_checks` the base does not require, each one missing named, then on any project the queue's merge method not the registry's, the strict rule on, classic protection left beside the ruleset, the roll-up `CodeQL` required (from GitHub Advanced Security, integration 57789, or from no integration), which never posts on a trial commit, a required `Analyze (<language>)` check while the repository's CodeQL default setup is configured (read on the owner login only for such a base), and on agent-team and each project the App posts for `agent-review` not pinned to the App.
+  It fails too when agent-team's own base has no merge queue, since CI runs every test before a merge only on the queue's trial commit; any other project's base with no queue is not named.
   Each fix is Daniel's step 6 below on the repository, but a listed project's missing pin, whose fix is step 3 of "Other projects behind the reviewer App"; a base's rules or a default setup that cannot be read fails it too, with the `github login` line's fix.
   It passes naming each queued project with its queue's settings, as "conventioner (dev on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 240 min)", each project the App posts for adding the App's pin.
 - `tests/merge-queue-drill` proves the path on a scratch repository (`sops/drills.md`, the merge queue drill), which is run before a base first gets a queue.
@@ -225,14 +267,14 @@ A change that turns out to need a file its approved scope does not name merges w
 - Daniel withdraws a task's plan approval with a message, logged `team-log T<n> plan-approval-withdrawn message=<id>`, which `team-log` refuses when no approval stands: it stops the task's build, every hand-off of `team-next` and every builder or reviewer launch of `team-worker` refused naming it, and its merges with it, until Daniel approves the plan again, since `team-log` then refuses the coordinator's approval.
   It is a separate act from stopping merges, which leaves the build going.
 
-## The paths a merge post names
+## The guarded paths
 
-- `bin/lib/guarded` holds the paths a merge's post names to Daniel; they hold no merge back.
-  `team-merge` reads the list from its own checkout, so a PR cannot loosen its own naming.
+- `bin/lib/guarded` holds the paths a change to which needs a guard review, and which the merge's post names to Daniel.
+  `team-next` and `team-merge` read the list from their own checkout, so a PR cannot loosen its own gate or naming.
 - Its six areas, in its order: `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails` (`guarded_areas` in `bin/lib/ledger.jq`).
 - A line's area may be followed by `@<project>`, the registry name of the one project it applies to (Conventioner's auth code is `permissions@conventioner`), or `@own`, the team's own project (every agent-team line is `guardrails@own`); a line with no `@` applies to every project.
 - Each pattern is matched case-insensitively against the whole path, and again with its camelCase humps split off, each rename's old path too.
-- Test configs, `scripts/`, dependencies, the agents' instruction files and names that merely hold an auth word are left off on purpose; the reviewer still names an area by what the code does, in a file of any name, and the post names that area when no path of the PR is on the list.
+- Test configs, `scripts/`, dependencies, the agents' instruction files and names that merely hold an auth word are left off on purpose; the reviewer still names an area by what the code does, in a file of any name, which makes the change guarded, and the post names that area when no path of the PR is on the list.
 - A project whose auth code moves to a file of another name has it added to the list by an agent-team PR.
 
 ## How Daniel stops merges and gives them back
@@ -300,7 +342,7 @@ No merge of another project is watched.
 
 ## What the coordinator does
 
-- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge: <facts>" and runs `team-merge T<n>` itself, when the gates the ledger shows hold; else it prints "merge held: <facts>; <each reason>", and "merge waits: <what stands>; the sweep names it once that clears" while an ask of the task is open or a park stands.
+- On a reviewer's pass on a PR, `team-next` launches the guard review a guarded change needs too ("The guard review") and says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge: <facts>" and runs `team-merge T<n>` itself, when the gates the ledger shows hold; else it prints "merge held: <facts>; <each reason>", and "merge waits: <what stands>; the sweep names it once that clears" while an ask of the task is open or a park stands.
   Either line also ends with the task's rulings since its latest `merged` (any project), or since it opened with none: "; rulings: (1) <level>: <what>; why: <why>; if wrong: <cost> ...", at most 10 listed and the trivial ones counted, and a flag, "; with no ruling: questions ...; launches past asks ...", naming each worker question that no `ruling` answers and that was not put to Daniel with `team ask --from`, and each launch past an ask that no `ruling` answers; the coordinator passes both on to Daniel, on either line, in its post to the task's thread with `team post T<n> --file <text>`.
 - A failure of the PR's own goes back to the builder from that wait as a fix round, and an infrastructure failure is rerun once (a check with no runner for 20 minutes never), then named in a `blocked:` line.
   A round that reruns the failed check green on the same head ends with the builder's report, after which the checks wait waits on that head again, so arm `team-next T<n> --ci` once more.
@@ -316,12 +358,15 @@ No merge of another project is watched.
 - The merge asks Daniel nothing, so after it the coordinator posts the merge line's notes, the review notes `team-next` queued among them, to the thread.
 - When `team-sweep` names a `merge-due`, or `team-state T<n>` says `gates hold`, it runs `team-merge T<n>`; when the sweep names a `merge-held`, it clears the reason, as "When a gate does not hold" says, then runs `team-merge T<n>`.
 - `team-state`'s line, shown while the task awaits merge with its plan approved, says `gates hold`, `merges stopped` or `gates do not hold: <the first reason>`; it adds GitHub's branch and files to the ledger's reasons, but reads neither the plan's files nor Daniel's message nor the checks, so it is the cue to try, never the merge's guarantee.
-- `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose gates hold on the ledger at the latest head the task logged; it reads no GitHub, so a path outside the scope, a changed plan or a message that does not read back is `team-merge`'s to find.
-- Its `merge-held` finding names a PR whose checks passed and whose gates do not hold, with the first reason; a PR whose merges are stopped raises none.
+- `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose gates hold on the ledger at the latest head the task logged; it reads no GitHub, so a path outside the scope, a guarded path the review did not name, a changed plan or a message that does not read back is `team-merge`'s to find.
+- Its `merge-held` finding names a PR whose checks passed and whose gates do not hold, with the first reason; a PR whose merges are stopped raises none, nor one in whose project a guard review is unfinished.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
-- `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The paths a merge post names", else "Its review names guarded areas: <areas>." when the review named one, each path outside the approved scope that the review confirmed, with its reason and with no cap, the merge commit and how to revert it.
+- `team-merge` posts every merge in the task's thread alone: the PR, a line "It changes guarded paths: <paths> (<areas>)." when a path is on the list of "The guarded paths", else "Its review names guarded areas: <areas>." when the review named one, each path outside the approved scope that the review confirmed, with its reason and with no cap, the merge commit and how to revert it.
   The assistant's posted digest lists the merge under "Merged"; with no thread `team-merge` posts nothing; the coordinator posts with `team post` the text of any post it says failed.
+  Under that post, when the merge changed, added or removed a picture under the directory the project's `kept_pictures` names, it posts one more message: the before and after of the most changed ones, with what each shows, and how many are new or gone, or that count alone when none changed.
+  When those pictures cannot be made or sent, one line in the thread says so with the link to the pull request's files, and `team-merge` says why on stderr; the merge stands and nothing waits on it.
+  When the merge's own post failed, it makes no pictures and says on stderr the two commands, `team screens` then `team post`, which the coordinator runs once it has posted the text.
 - On a refusal, `team-merge` names every reason it cannot merge, each once, and merges nothing.
   It lists each gate that does not hold, then each failed check every merge gets, and ends with: "(clear each reason, then run team-merge <target> again)"; the coordinator asks Daniel for no merge, but clears what is named, as "When a gate does not hold" says.
   A last line saying instead that whether the merge holds cannot be told now says to run `team-merge` again once it can.
@@ -371,7 +416,7 @@ These steps set the App up once, in T276, when a PR of agent-team still merged o
 3. Move the key to `~/.config/agent-team/review-app.pem` with mode 600, run `team-secrets save review-app-key` once the coordinator has added the manifest entry, delete the download, and restore it on the laptop.
 4. Give the App's id in the task's thread; T276's third PR commits `bin/lib/review-app`; Daniel merges that PR on GitHub, since `team-merge` merges no PR of agent-team while the App is off.
 5. The coordinator posts the App's check with `team-review-check` on every open agent-team PR reviewed before.
-6. Require `agent-review`, pinned to the App's id, on `dev`: in its ruleset's `required_status_checks`, as `{"context": "agent-review", "integration_id": <the App's id>}`, with the strict rule off (`strict_required_status_checks_policy` false), no bypass actor on the ruleset, and no classic protection left on `dev` beside it; the coordinator hands the `gh api` calls (the ruleset's `POST` or `PUT`, then the `DELETE` of the classic protection) with `team ask --script`.
+6. Require `agent-review`, pinned to the App's id, on `dev`: in its ruleset's `required_status_checks`, as `{"context": "agent-review", "integration_id": <the App's id>}`, beside each of the registry's `required_checks`, with the strict rule off (`strict_required_status_checks_policy` false), no bypass actor on the ruleset, and no classic protection left on `dev` beside it; the coordinator hands the `gh api` calls (the ruleset's `POST` or `PUT`, then the `DELETE` of the classic protection) with `team ask --script`.
    The ruleset is also where `dev`'s merge queue is set, once the merge queue drill has passed, with the settings "Through the merge queue" gives for a queued base: the merge method `MERGE`, the grouping `ALLGREEN`, at most 2 entries built and 5 merged at once, a minimum of 3 with a wait of 15 minutes and a check timeout of 240 minutes.
    On a base where CodeQL runs, as Conventioner's, the repository's CodeQL default setup is turned off first, and the ruleset requires the CodeQL workflow's `Analyze (<language>)` checks from GitHub Actions in place of the roll-up `CodeQL`, with a `code_scanning` rule for the tool `CodeQL` holding the alert thresholds the base had (on Conventioner, security alerts `medium_or_higher` and alerts `errors`).
    The ruleset bodies and the calls T464 gave the drill's repository, Conventioner and agent-team are in the team home's `tasks/T464/` (`daniel-steps.md` and its ruleset files), which this SOP never copies.

@@ -57,8 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_3_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 3);
+fn the_current_version_is_5_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 5);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -191,7 +191,7 @@ fn a_historical_kind_reads_on_a_version_0_line_alone_and_any_other_unknown_kind_
             )
         );
     }
-    for version in [0, 1, 2, 3] {
+    for version in 0..=CURRENT_VERSION {
         let line = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "plan-reddy",
             "v": version, "writer": "w", "prev": "00"});
         assert_eq!(
@@ -297,7 +297,7 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
     for version in [0, 1] {
         assert_eq!(read(&line(version, "w")).kind(), "conversation");
     }
-    for version in [2, 3] {
+    for version in 2..=CURRENT_VERSION {
         assert_eq!(
             refusal(1, &line(version, "w")).1,
             "line 1 does not read as an event: unknown event kind 'thread'"
@@ -308,19 +308,19 @@ fn a_line_takes_the_steps_from_its_own_version_on_and_no_step_before_it() {
 #[test]
 fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "conversation",
-        "conversation": {"door": "discord", "id": "11"}, "v": 4, "writer": "w", "prev": "00"});
+        "conversation": {"door": "discord", "id": "11"}, "v": CURRENT_VERSION + 1, "writer": "w", "prev": "00"});
     let error = upcast(7, &line).expect_err("a newer line is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 7,
-            version: 4
+            version: CURRENT_VERSION + 1
         })
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 4, newer than this team-model's 3: build the current teamd"
+        "line 7 is schema version 6, newer than this team-model's 5: build the current teamd"
     );
 }
 

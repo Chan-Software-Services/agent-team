@@ -19,8 +19,9 @@
 # recognise is not followed, nor taken for one the rule cannot read, though shellcheck may follow
 # it: one with two backslashes before a letter, or between it and its line's end, in a string that
 # is read twice. When a file that only such a command names has changed, pick may leave the script
-# out, and a pass kept here may stand though the check would now fail. CI checks every script
-# afresh, so a mistake that such a pass hides on a machine is found there.
+# out, and a pass kept here may stand though the check would now fail. CI keeps no pass, and the
+# merge queue's run checks every script, so a mistake that such a pass hides on a machine is found
+# there.
 #
 # A script is always checked, and no pass of it kept, when what the rule finds may lead outside the
 # tree: when it, or a file it follows, names a path outside the tree but /dev/null, or one that

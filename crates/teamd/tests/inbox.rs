@@ -643,39 +643,27 @@ fn the_kinds_that_trigger_the_rules_are_read_from_their_header_and_a_header_nami
 }
 
 #[test]
-fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows() {
+fn a_number_naming_a_pr_is_refused_as_an_item_no_answer_is_logged_for() {
     let home = Home::new();
-    let url = "https://github.com/o/r/pull/9";
-    let by_number = |home: &Home, name: &str| {
-        home.rules(&json!([merge_ready("T9", name)]));
-        let mut service = home.serve(false);
-        let client = home.connect(&mut service);
-        let error = client
-            .answer_ask(&AnswerAskRequest {
-                task: None,
-                id: None,
-                item: Some(1),
-                message: "1001".to_owned(),
-                channel: None,
-            })
-            .expect_err("a PR's number is refused");
-        stop(&mut service);
-        (error.class(), error.to_string())
-    };
-    let log = |head: &str| {
+    let name = "pr T9 https://github.com/o/r/pull/9 at 9999999";
+    home.rules(&json!([merge_ready("T9", name)]));
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let error = client
+        .answer_ask(&AnswerAskRequest {
+            task: None,
+            id: None,
+            item: Some(1),
+            message: "1001".to_owned(),
+            channel: None,
+        })
+        .expect_err("a PR's number is refused");
+    assert_eq!(
+        (error.class(), error.to_string()),
         (
             Class::Refused,
-            format!(
-                "item 1 is T9's PR {url}, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url={url} message=1001 {head}, then run team-merge T9"
-            ),
+            format!("item 1 is {name}, which no answer is logged for")
         )
-    };
-    assert_eq!(
-        by_number(&home, &format!("pr T9 {url} at 9999999")),
-        log("head=9999999 item=1")
     );
-    assert_eq!(
-        by_number(&Home::new(), &format!("pr T9 {url}")),
-        log("head=<the full sha you asked on>")
-    );
+    stop(&mut service);
 }

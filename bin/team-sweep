@@ -23,19 +23,21 @@
 # new reading of the machine's load only through a dry-run admission, once the newest is over 10
 # minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked or
-# awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its id
-# and, unless it carries a script, no merge-approved whose url its text names; one that names
-# tickets, team ask --tickets', only while none of the task's work is unfinished, so the work it
-# does not hold is watched, and never for ci-due), or when a park (held, blocked, waiting, paused)
-# stands in the ledger's lifecycle fold; an ask a launch went past (team-worker --past-ask) and its
-# wait park nothing, so that launch's worker is watched; a park of one ticket's builder in a
-# parallel phase (one naming the session of a builder in a ticket worktree, T<n>-builder-NN, or
-# team-worker's refusal, for room or for the week, of its brief-build-NN, or of a relaunch's
-# brief-resume-build-NN, while its ticket worktree is open) parks the task only while every running
-# ticket's builder has one or a stowed after its launch, so the tickets building beside it are still
-# watched; an awaiting-merge task that nothing else parks, once the checks of its pass have passed,
-# is merge-due while the gates of one of its PRs hold and merge-held for one whose gates do not,
-# and ci-due while no wait of those checks has ended, and none of them was rerun, for 100 minutes.
+# awaiting-merge (but not while a guard review launched beside its checks is unfinished, so that
+# reviewer is watched as any is), when it has an ask nothing settled (no answered or
+# merge-preapproved with its id and, unless it carries a script, no merge-approved whose url its
+# text names; one that names tickets, team ask --tickets', only while none of the task's work is
+# unfinished, so the work it does not hold is watched, and never for ci-due), or when a park (held,
+# blocked, waiting, paused) stands in the ledger's lifecycle fold; an ask a launch went past
+# (team-worker --past-ask) and its wait park nothing, so that launch's worker is watched; a park of
+# one ticket's builder in a parallel phase (one naming the session of a builder in a ticket
+# worktree, T<n>-builder-NN, or team-worker's refusal, for room or for the week, of its
+# brief-build-NN, or of a relaunch's brief-resume-build-NN, while its ticket worktree is open) parks
+# the task only while every running ticket's builder has one or a stowed after its launch, so the
+# tickets building beside it are still watched; an awaiting-merge task that nothing else parks, once
+# the checks of its pass have passed, is merge-due while the gates of one of its PRs hold and
+# merge-held for one whose gates do not, and ci-due while no wait of those checks has ended, and
+# none of them was rerun, for 100 minutes.
 # Findings, one line each with the task, the session and the next step:
 #   no-worker      an open task, not parked, with an opened or launch event and no live session
 #                  among its launches at work: busy, waiting for input or silent (one idle with a
@@ -57,8 +59,9 @@
 #                  after one (no review, ask, answer or builder's launch), which Claude Code calls
 #                  blocked for a last summary that says it waits on the merge, and which is idle
 #                  with a ledger event since its launch; nor one, but a ticket's builder, that a
-#                  later builder launch of its worktree superseded; nor the latest launch of a built
-#                  ticket (team-tickets), which team-next --fill asks for it
+#                  later builder launch of its worktree superseded; nor the builder of an
+#                  awaiting-merge task whose guard review is unfinished; nor the latest launch of a
+#                  built ticket (team-tickets), which team-next --fill asks for it
 #   silent         a live, idle session of an open task, not parked, with no ledger event for the
 #                  task after that session's latest launch but denied ones (one waiting for input
 #                  is not also silent); a ticket's builder by its own events: none since its
@@ -106,40 +109,41 @@
 #                  the task, its project or every project, no hold of Daniel's, the plan approved
 #                  and not withdrawn, for the team's own project the reviewer App on, the task's
 #                  branch logged, and the review of the latest head the task logged for the PR a
-#                  pass that logged its guarded areas and counted no serious finding), with no
-#                  merge-word-refused of that head standing, with session null: "awaiting the merge
-#                  of <those PRs' URLs>, whose gates hold; next: run team-merge T<n>". It names a
-#                  merge no checks wait made: team-next T<n> --ci runs team-merge itself. GitHub,
-#                  Discord and the plan's files are not read: team-merge says when the plan changed
-#                  since its approval, a changed path is outside its scope, or a message does not
-#                  read back. When the registry cannot be read, no task is merge-due or merge-held
-#                  and a line on stderr says why. A PR that stands in the merge queue
-#                  (queue_state in bin/lib/ledger.jq: the task's latest queued, dequeued or merged
-#                  of it is a queued, with no other head logged since, by a pr event of the PR
-#                  or by any review of the task) is
-#                  never named, nor one the queue dropped for a failure of its own, which
-#                  trial-failed names, nor one it dropped for a check the base's rules require,
-#                  which trial-rules names, nor any PR of a task whose merge lock a process holds,
-#                  which team-merge is landing. A named PR the queue dropped for a runner backlog,
-#                  with no pr event of it and no review since (queue_state's runners_due), is said
-#                  after "whose gates hold" as "; the merge queue dropped <url> at <the dequeued's
-#                  time>", and the next step is the runners' in team-merge's words (runner_step in
-#                  bin/lib/ledger.jq), "next: the queue gave up waiting on checks the runners
-#                  had not run: tell Daniel, who may raise the check timeout of <repo>'s merge
-#                  queue while the backlog stands, and run team-merge T<n> again once they say the
-#                  runners are back", one such step for each PR so dropped, after
-#                  "run team-merge T<n>" for each PR named that was not, "; " between them. In this
-#                  finding, merge-held, queue-wait and trial-rules, "team-merge T<n>" is
-#                  "team-merge T<n> --pr <url>" of the PR in a task with more than one PR, or when
-#                  the task's latest pr event is another URL's, which team-merge T<n> alone would
-#                  take (merge_args in bin/lib/ledger.jq)
+#                  pass that logged its guarded areas and counted no serious finding, with a guard
+#                  review's pass too when it named an area), with no merge-word-refused of that
+#                  head standing, with session null: "awaiting the merge of <those PRs' URLs>, whose
+#                  gates hold; next: run team-merge T<n>". It names a merge no checks wait made:
+#                  team-next T<n> --ci runs team-merge itself. GitHub, Discord and the plan's files
+#                  are not read: team-merge says when the plan changed since its approval, a changed
+#                  path is outside its scope or is a guarded one the review did not name, or a
+#                  message does not read back. When the registry cannot be read, no task is
+#                  merge-due or merge-held and a line on stderr says why. A PR that stands in the
+#                  merge queue (queue_state in bin/lib/ledger.jq: the task's latest queued, dequeued
+#                  or merged of it is a queued, with no other head logged since, by a pr event of
+#                  the PR or by any review of the task) is never named, nor one the queue dropped
+#                  for a failure of its own, which trial-failed names, nor one it dropped for a
+#                  check the base's rules require, which trial-rules names, nor any PR of a task
+#                  whose merge lock a process holds, which team-merge is landing. A named PR the
+#                  queue dropped for a runner backlog, with no pr event of it and no review since
+#                  (queue_state's runners_due), is said after "whose gates hold" as "; the merge
+#                  queue dropped <url> at <the dequeued's time>", and the next step is the runners'
+#                  in team-merge's words (runner_step in bin/lib/ledger.jq), "next: the queue gave
+#                  up waiting on checks the runners had not run: tell Daniel, who may raise the
+#                  check timeout of <repo>'s merge queue while the backlog stands, and run
+#                  team-merge T<n> again once they say the runners are back", one such step for each
+#                  PR so dropped, after "run team-merge T<n>" for each PR named that was not, "; "
+#                  between them. In this finding, merge-held, queue-wait and trial-rules,
+#                  "team-merge T<n>" is "team-merge T<n> --pr <url>" of the PR in a task with more
+#                  than one PR, or when the task's latest pr event is another URL's, which
+#                  team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq)
 #   merge-held     a PR not merged, its task in the state merge-due needs and the PR in no queue as
 #                  there, whose gates do not hold on the ledger or that team-merge refused at its
 #                  head for what it alone can see (a merge-word-refused that stands), with session
 #                  null: "<url> at <head7> does not merge: <first reason>
 #                  (and <n> more); next: clear it (sops/merging.md, "When a gate does not hold"),
 #                  then run team-merge T<n>", with no "(and <n> more)" for one reason. None while
-#                  merges are stopped for it or Daniel holds the task, which Daniel means
+#                  merges are stopped for it or Daniel holds the task, which Daniel means,
+#                  nor while a guard review of the PR's project is unfinished
 #   queue-wait     an open task's PR that stands in the merge queue while no process holds the
 #                  task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, read without
 #                  taking it (merge_lock_held in bin/lib/team.sh), its queued logged before the
@@ -295,7 +299,8 @@
 #                  plain text>; next: fix what it names (heartbeat-failures.log has every line),
 #                  then run team-checkpoint --force"
 #   health         after it, with task and session null: the view's alerting problems whose sweep
-#                  kind is health (login-refused, ledger, a step failing 12 runs in a row), joined
+#                  kind is health (login-refused, ledger, a step failing 12 runs in a row, the
+#                  services step failing 2), joined
 #                  by "; " in one finding: "health: <their plain texts>; next: fix what each names;
 #                  team-timers health lists them"; or, when the view cannot be read (team-timers
 #                  fails, times out or prints no team-health/1 view), "health: <its last line on
@@ -314,7 +319,14 @@
 #                  problems: "queue: <n> problem(s) in the queue: <the first two>; next: fix each
 #                  proposal team queue check names"; or, when team queue fails or prints no
 #                  team-queue/2 view, "queue: <its last line on stderr>: fix what team queue names"
-#   queue-review-due  after queue, with task and session null: team queue list's, once the week's
+#   notes-look-due  after queue, with task null: team queue list's, one for each project whose
+#                  notes look is due, with session the project: "notes look due for <project> since
+#                  <time>: <n> notes wait: run the notes-look skill" (team findings look
+#                  --help=full says when one is due)
+#   queue-audit-due  after it, with task and session null: team queue list's, once the weekly queue
+#                  audit is due: the due line, then "run the queue-audit skill" (team queue audit
+#                  --help=full has its words)
+#   queue-review-due  after it, with task and session null: team queue list's, once the week's
 #                  reset has passed with no queue review since it, or, with no quota reading, 7
 #                  days after the last review: the due line, then "run the queue-review skill"
 #                  (team queue review --help has its words)

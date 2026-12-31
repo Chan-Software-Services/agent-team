@@ -17,11 +17,12 @@ Choose what the plan and the code settle, and state it in the spec.
 When decisions that are Daniel's stay open, put them to Daniel through the coordinator.
 Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.
 A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.
-Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `A. <text>`, then a line `Recommended: <the option's letter and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.
-The options are those of the question's consult packet, word for word and letter for letter, and `Recommended:` starts with the letter.
+Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `<name>. <text>`, then a line `Recommended: <the option's name and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.
+The options are those of the question's consult packet, word for word and letter for letter, and `Recommended:` starts with the option's name.
+An option's name is its letter in a round of one question, and a round of several puts the question's number before the letter, as `1A` and `2B`, on the option's line, the `Recommended:` line, its picture and the picture's file, while the consult packet and the `Consult:` line keep the bare letter, as `Consult: <ref> recommends A`.
 A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none.
 Facts are yours to find, never Daniel's: look each one up in the code, the docs and the project's records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.
-Draw a question of looks by the `draw-options` skill before you ask it, and name its pictures in a line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question.
+Draw a question of looks by the `draw-options` skill before you ask it, and name its pictures all in one line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question.
 
 1. Write the round to `{{worktree}}/{{task_dir}}/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.
 2. Report a `question` with `text` that path, one report for the whole round, and wait for the answer.

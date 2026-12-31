@@ -37,13 +37,13 @@ field() {
 }
 
 # The templates of the brief directory <dir> that the table does not map, one per line, the two
-# resumes and the partial guards.md aside: unmapped_templates <dir>
+# resumes aside: unmapped_templates <dir>
 unmapped_templates() {
   local template mapped
   mapped=$(templates | cut -d' ' -f1)
   for template in "$1"/*.md; do
     template=$(basename "$template" .md)
-    [[ $template == @(resume|resume-crash|guards) ]] && continue
+    [[ $template == @(resume|resume-crash) ]] && continue
     grep -qxF "$template" <<<"$mapped" || echo "$template"
   done
 }
@@ -57,6 +57,7 @@ case_0() {
   assert_contains "$output" "planner.retro              retro"
   assert_contains "$output" "planner.architecture       architecture"
   assert_contains "$output" "planner.queue-audit        queue-audit"
+  assert_contains "$output" "planner.notes-look         notes-look"
   assert_contains "$output" "a path is a row of bin/lib/lifecycle.json's paths, as
 team-open's header lists them. A bare dotted key"
   assert_contains "$output" "Specificity is compared in order: the category's depth"
@@ -126,12 +127,12 @@ case_6() {
 TOML
   reader -1 --separate-stderr --check
   assert_equal "$output" ""
-  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.queue-audit, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check, consultant"
+  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.queue-audit, planner.notes-look, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check, consultant"
   assert_equal "$stderr" "models.toml: \"reviewr\": unknown category 'reviewr'; known: $known
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
 models.toml: \"builder project=nowhere\": project 'nowhere' is not in the registry; known: conventioner, agent-team, no-mistakes
-models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic, optimize
+models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, memory-review, queue-audit, notes-look, topic, optimize
 models.toml: \"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort
 models.toml: \"reviewer\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default
 models.toml: \"reviewer\": effort: 'hgh' is not one of low, medium, high, xhigh, max, default
@@ -305,6 +306,8 @@ case_20() {
 TOML
   reader -0 resolve --role planner --template queue-audit
   assert_equal "$(field category) $(field model) $(field model_line) $(field effort_line)" "planner.queue-audit opus planner planner"
+  reader -0 resolve --role planner --template notes-look
+  assert_equal "$(field category) $(field model) $(field model_line) $(field effort_line)" "planner.notes-look opus planner planner"
 }
 
 case_consultant() {
@@ -358,7 +361,7 @@ case_23() {
   reader -2 --separate-stderr resolve --category builder --role builder
   assert_contains "$stderr" "give --category or --role, not both"
   reader -2 --separate-stderr resolve --role builder --path huge
-  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, architecture, memory-review, queue-audit, topic, optimize"
+  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, architecture, memory-review, queue-audit, notes-look, topic, optimize"
   reader -2 --separate-stderr resolve
   assert_contains "$stderr" "give --category or --role, not both"
 }
@@ -384,10 +387,10 @@ TOML
   assert_equal "${lines[0]}" "category                      model   from               effort  from"
   assert_equal "${lines[1]}" "default                       opus    default            high    default"
   assert_equal "${lines[6]}" "planner                       opus    default            high    default  subagent_model haiku from planner"
-  assert_equal "${lines[24]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
-  assert_equal "${#lines[@]}" 32
+  assert_equal "${lines[25]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
+  assert_equal "${#lines[@]}" 33
   assert_equal "$(printf '%s\n' "${lines[@]:1}" | cut -d' ' -f1 | tr '\n' ' ')" \
-    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.queue-audit planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check consultant "
+    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.queue-audit planner.notes-look planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check consultant "
 }
 
 case_26() {
@@ -398,7 +401,7 @@ case_26() {
 TOML
   reader -0 list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 31
+  assert_equal "$(jq length <<<"$listed")" 32
   while read -r category; do
     reader -0 resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"
@@ -471,7 +474,7 @@ TOML
   reader -0 --separate-stderr list
   assert_equal "$stderr" ""
   assert_equal "$(tr -s ' ' <<<"${lines[6]}")" "planner opus default high default subagent_model haiku from planner, subagent_effort low from planner"
-  assert_equal "$(tr -s ' ' <<<"${lines[16]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
+  assert_equal "$(tr -s ' ' <<<"${lines[17]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
 }
 
 CASES=(
@@ -503,7 +506,7 @@ CASES=(
   'case_25|list prints one row per category in the table'\''s order, each axis with its line, and subagent fields where set'
   'case_26|list --json is the array of resolve'\''s objects, for the project and path given'
   'case_27|list of a missing file says so on stderr and shows every axis unset'
-  'case_28|every brief template but the two resumes and the partial has a category in the table'
+  'case_28|every brief template but the two resumes has a category in the table'
   'case_consultant|the consultant resolves through default and its own line, and is no launch role'
   'case_29|a brief template the table does not map is named'
   'case_30|--check names an unknown field, which only --check refuses'

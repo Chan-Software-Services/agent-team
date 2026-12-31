@@ -18,7 +18,7 @@ use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
 use team_vcs::types::{
-    Capabilities, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
+    Capabilities, ChangedFile, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
 };
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
@@ -1139,6 +1139,16 @@ impl Vcs for Wrapped<'_> {
 
     fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
         self.inner.files(dir)
+    }
+
+    fn changed_files(
+        &self,
+        repo: &Path,
+        before: &str,
+        after: &str,
+        under: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        self.inner.changed_files(repo, before, after, under)
     }
 }
 

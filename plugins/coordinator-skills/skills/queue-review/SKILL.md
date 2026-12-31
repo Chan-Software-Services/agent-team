@@ -13,7 +13,7 @@ The review is no task: it opens no thread and changes no code.
 1. **Read.** Run `team queue review` and `team queue review --json`.
    Go on whether it says the review is due or Daniel asked.
    The text's last line counts the proposals under each hint and the clocks within 8 days.
-2. **Sort.** Take each hint as a starting point, and confirm or move it by judgment, reading the body (`tasks/queue.md`, `team queue list`) only where the facts do not settle it.
+2. **Sort.** Take each hint as a starting point, and confirm or move it by judgment, reading the body (`proposals/<hash>.md` in the team home, `<hash>` the item's `body` in `team queue list --json`) only where the facts do not settle it.
    - Ready now: clear the wait with `team queue amend <id> --waits=`.
      When a merge or a date is still awaited, move it into `--after` instead.
      Never clear a review-notes proposal's wait unless that batch is meant to open now: `team-open --queued` of one review-notes proposal takes every ready review-notes proposal of the project, so a triage's waves are cleared one wave at a time, the next only once the one before opened.
@@ -24,9 +24,19 @@ The review is no task: it opens no thread and changes no code.
      An unapproved fact is approved or dropped with `team memory`, as at a task's close.
    - Waits on Daniel: one line for Daniel's list, with the proposal, what it waits on, the options and a recommendation.
    - Clocks: for each proposal with pending findings that expire before the next review, one line for Daniel's list: the counts and the first expiry, with the answers "triage now", "let them expire" and "schedule the architecture review".
+     The findings of a project with `notes_look` are no question for Daniel: run the `notes-look` skill when `team queue list` says that a look is due.
      An unapproved proposal near its 30 days is sorted with the rest: Daniel's when it is work, the memory review's when it is a rule, and the architecture review's when it is review notes; a rule or review notes also go on Daniel's list as a clock.
+
+   When `projects/<project>/goals.md` exists in the team home, order that project's ready items by its goals, its guard and its limits, and change no priority, since the page never ranks one project against another.
+   Read the body of each of those items to settle whether it is an urgent or security item, and give such an item, in the order, the place the queue's rank gives it among the project's ready items.
+   Keep as many of the order's first ids as one current item's line holds, in place of that project's earlier item (`team-current done <its id>`), and end the id of each urgent or security item among them with `*`: `team-current add next - "<project> queue-ready: open as queue-review step 3 says, from this order: <id>, <id>*" --where projects/<project>/goals.md --review-by <the next review's day, at most 7 days off>`.
 3. **Open.** While `team queue list` says there is room, run `team-open --queued <id>` for the proposal its `queue-ready` line names.
    Stop at "no room", or at `team-open`'s exit 75 for room; the rest stay ranked ready for the sweep's `queue-ready`.
+   When a current item holds the order of the named item's project, choose, at this step and at the sweep's `queue-ready` alike, only among the named item and the ready items `team queue list` ranks after it with no other project's ready item between, so that no other project loses its turn to the page.
+   Of those, open the first of them whose id in the current item ends with `*`, else the first of the order among them, else the named one.
+   Once none of the order's ids is still ready, order what is ready by the page again, as step 2 says, and write a new item.
+   That order never delays an urgent or security item: open one that the current item does not hold, judged by its body, before any item of that project that `team queue list` ranks after it.
+   The hold follows the item you open, never the one named: when `team queue list` marks it `alone`, hold the project's other open tasks first.
 4. **Hand off.** When at least one line waits on Daniel, write the list to a file (`mktemp`).
    - Its first line is `# Queue review <YYYY-MM-DD>`.
    - Then `Opened:`, `Made ready:` and `Dropped:` lines naming the proposals, the opened with their task numbers and the dropped with their reasons.

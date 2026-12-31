@@ -67,9 +67,9 @@ def canonical_event: canonical_event(repo_ends);
 def door_id: if type == "object" then .id else . end;
 
 # The task of the team's own lines (item-numbered, inbox-posted, each kind of a proposal's but
-# proposal-opened, ledger-accepted, and an item's or a word's of the team's own), the one task that
-# is not T<n>: the lifecycle neither checks nor folds its lines, and every reader that lists tasks
-# skips it.
+# proposal-opened, ledger-accepted, preference, setting, and an item's or a word's of the team's
+# own), the one task that is not T<n>: the lifecycle neither checks nor folds its lines, and every
+# reader that lists tasks skips it.
 def team_task: "team";
 
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".
@@ -350,8 +350,8 @@ def pr_heads($url):
 # by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
 # ask's text names, not followed by a digit, since the coordinator logs a merge answer as
 # merge-approved alone as often as not; the url and the text are compared with each moved repo
-# under its new owner (canonical_url, canonical_text). A script ask is owed its own yes, which
-# team-run-approved runs it on.
+# under its new owner (canonical_url, canonical_text). A script ask is owed its own approval,
+# which team-run-approved runs it on.
 def settles($ask):
   (.event == "answered" and .id == $ask.id)
   or (.event == "merge-preapproved" and .ask == $ask.id)
@@ -1219,13 +1219,13 @@ def holds_built($launch; $built):
 def dialog_open: .state == "blocked" and (.status == "waiting" or .waitingFor != null);
 
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
-# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its
-# state is blocked, but for such a builder idle with no waitingFor, since Claude Code also calls a
-# session blocked when its last turn's summary says it waits on someone, as a builder's does after
-# its PR ("awaiting the merge"), and nobody answers a builder whose worktree a later one has
-# taken.
+# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's, or in
+# the sweep that of a task awaiting its merge): its state is blocked, but for such a builder idle
+# with no waitingFor, since Claude Code also calls a session blocked when its last turn's summary
+# says it waits on someone, as a builder's does after its PR ("awaiting the merge"), and nobody
+# answers a builder whose worktree a later one has taken.
 # The sweep's waiting-input (task_findings) and the launcher's stop of finished sessions
-# (launch_states) both read it, so they cannot differ.
+# (launch_states) both read it, so both take one state of a session alike.
 def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
@@ -1586,11 +1586,30 @@ def scope_past_daniels($scope):
       | [$scope // [] | .[] | select(in_scope($approved) | not)]
       | if . == [] and $scope != null then null else {$ts, paths: .} end end;
 
-# The launch of the reviewer who gave the review at index $i of the task's events, or null: the
-# launch of the session of its reviewer's done, the one teamd logged from the verdict report the
-# review names (its report, that done's report_id), or for a review from before reports, the one
-# logged after it with no other review between, as a verdict was logged before reports (its review,
-# then its reviewer's done). Null for a review logged by hand, with no such done.
+# The name of the brief that the launch at index $i of the task's events works from, or null: its
+# own, but for a reviewer's relaunch on a resume or crash brief (brief-resume-reviewer), which names
+# the brief it goes on with, that of its project's latest reviewer launch before it on another one.
+def launch_brief($i):
+  .[$i] as $l
+  | if $l.role == "reviewer" and $l.brief == "brief-resume-reviewer" then
+      [.[:$i][] | select(.event == "launch" and .role == "reviewer" and .project == $l.project and .brief != $l.brief)]
+      | last | .brief
+    else $l.brief end;
+
+# The last launch of the session $session in the task's events, its brief the one it works from
+# (launch_brief), or null.
+def session_launch($session):
+  . as $events
+  | ([range(length) | select($events[.] | .event == "launch" and .session == $session)] | last) as $l
+  | if $l == null then null else $events[$l] + {brief: launch_brief($l)} end;
+
+# The launch of the reviewer of the review at index $i of the task's events (session_launch), or
+# null: the last one of the session of its reviewer's done, before that done and the review. Its
+# reviewer's done is the one teamd logged from the verdict report the review names (its report, that
+# done's report_id), or for a review from before reports, the one logged after it with no other
+# review between, as a verdict was logged before reports (its review, then its reviewer's done).
+# Null for a review logged by hand, with no such done, one whose next done is that of a reviewer
+# launched after it included.
 def review_launch($i):
   . as $events
   | $events[$i].report as $report
@@ -1601,16 +1620,18 @@ def review_launch($i):
      end // null) as $d
   | if $d == null or $events[$d].event != "done" then null
     else $events[$d].session as $session
-      | [$events[:$d][] | select(.event == "launch" and .session == $session)] | last end;
+      | $events[:([$d, $i] | min)] | session_launch($session) end;
 
-# The project the review at index $i of the task's events was made in, its review_launch's, or null
-# when it has none or that names no project.
+# The project the review at index $i of the task's events was made in, its reviewer's launch's
+# (review_launch), or null where that is not known.
 def review_project($i): review_launch($i) | .project? // null;
 
-# Whether the review at index $i of the task's events is a guard review: its review_launch's brief
-# is a guard-review-<k>. One resumed on a brief of its own is known as one only while that brief's
-# name still ends so, as brief-resume-guard-review-1 does.
-def guard_review($i): review_launch($i) | (.brief? // "") | test("(^|-)guard-review-[0-9]+$");
+# Whether a brief's name, a launch's (launch_brief), is a guard review's: it ends in
+# guard-review-<k>, as team-next names it, or as a resume brief of its own does
+# (brief-resume-guard-review-1); and whether the review at index $i of the task's events is a guard
+# review: one whose reviewer works from such a brief.
+def guard_brief: strings | test("(^|-)guard-review-[0-9]+$");
+def guard_review($i): review_launch($i) | any(.brief? | guard_brief; .);
 
 # The indexes of the task's reviews made in $project, in ledger order: every review when $project
 # is "" or null, else each whose review_project is $project or null, so a review whose project is
@@ -1620,6 +1641,30 @@ def project_reviews($project):
   . as $events
   | [range(length) | select($events[.].event == "review")
       | select(($project // "") == "" or (. as $i | $events | review_project($i) | . == null or . == $project))];
+
+# Of those, the guard reviews of the project's phase that is open (phase_start).
+def phase_guard_reviews($project):
+  . as $events | phase_start($project) as $k
+  | [project_reviews($project)[] | select(. >= $k and (. as $i | $events | guard_review($i)))];
+
+# Whether the session $session was launched after the event at index $i of the task's events.
+def launched_after($i; $session): any(.[$i + 1:][]; .event == "launch" and .session == $session);
+
+# Whether the guard review launched on the brief $name ended in findings before the reviewer
+# $session was launched, so that reviewer's pass on the same head is due a guard review of its own.
+def guard_findings_before($name; $session):
+  . as $events
+  | ([range(length) | select($events[.] | .event == "review" and .verdict == "findings")
+      | select(. as $i | $events | review_launch($i) | .brief? == $name)] | last) as $f
+  | $f != null and launched_after($f; $session);
+
+# The verdict of the latest review of $head made in $project, when it was logged after the review at
+# index $i of the task's events and is not that review's verdict, else null.
+def overturned_by($i; $project; $head):
+  . as $events
+  | ([project_reviews($project)[] | select($events[.].head | same_head(.; $head))] | last) as $latest
+  | if $latest != null and $latest > $i and $events[$latest].verdict != $events[$i].verdict
+    then $events[$latest].verdict else null end;
 
 # The head whose review stands for $head: $head itself when a review of it is logged, or, when a
 # caught-up event of the task names $head (by the shorter prefix) as the merge team-catch-up made,
@@ -1637,25 +1682,33 @@ def reviewed_head_by($head; match):
 def reviewed_head($head): reviewed_head_by($head; same_head(.[0]; .[1]));
 def exact_reviewed_head($head): reviewed_head_by($head; exact_head(.[0]; .[1]));
 
-# The task's events without its guard reviews, which neither confirm a path nor take a confirmation
-# away.
+# The task's events without its guard reviews, which stand for no head as its first review does, and
+# neither confirm a path nor take a confirmation away.
 def without_guard_reviews:
   . as $events
   | [range(length) | select(. as $i | $events[$i].event != "review" or ($events | guard_review($i) | not)) | $events[.]];
 
-# The head whose review confirms paths for $head: its reviewed_head with no guard review counted, so
-# for a caught-up head only a guard review was made of, the head it was made from.
+# The head whose review that is no guard review stands for $head: its reviewed_head with no guard
+# review counted, so for a caught-up head only a guard review was made of, the head it was made
+# from.
 def confirming_head($head): without_guard_reviews | reviewed_head($head);
 
-# The paths outside the approved plan's scope that the review standing for $head confirms the change
-# needs, as its confirmed list, {path, reason} each: the latest review of the confirming_head that
-# is no guard review, while it is a pass. None from a review with no such list, one logged before
-# reviews confirmed paths among them.
+# The indexes of the task's reviews that stand for $head, in ledger order: the guard reviews of its
+# reviewed_head when $guard is true, else the others, those of its confirming_head, whose latest is
+# the review that stands for $head.
+def head_reviews($head; $guard):
+  . as $events
+  | (if $guard then reviewed_head($head) else confirming_head($head) end) as $reviewed
+  | [range(length) | select($events[.] | .event == "review" and same_head(.head; $reviewed))
+      | select(. as $i | $events | guard_review($i) == $guard)];
+
+# The paths outside the approved plan's scope that the review standing for $head (head_reviews)
+# confirms the change needs, as its confirmed list, {path, reason} each, while it is a pass. None
+# from a review with no such list, one logged before reviews confirmed paths among them.
 def confirmed_paths($head):
-  without_guard_reviews
-  | reviewed_head($head) as $reviewed
-  | ([.[] | select(.event == "review" and same_head(.head; $reviewed))] | last)
-  | if .verdict? == "pass" then .confirmed // [] else [] end;
+  . as $events
+  | (head_reviews($head; false) | last) as $stands
+  | if $stands != null and $events[$stands].verdict == "pass" then $events[$stands].confirmed // [] else [] end;
 
 # A base's rules, from GitHub's answers for it: the branch's JSON as input (branches/<base>, whose
 # protection is classic protection, on unless it says enabled false), $rules the pages of
@@ -1870,6 +1923,16 @@ def pr_review_project($events):
   | [range($events | length) | select($events[.] | .event == "review" and (.head as $h | any($heads[]; same_head(.; $h))))
       | . as $i | $events | review_project($i) | strings] | last;
 
+# The index from which the checks of the review at index $r of the task's events count, made in
+# $project: $r, but for a guard review's pass (guard_review) that of the review's pass on the same
+# head it stands beside, the latest other review before it, whose checks are already waited on.
+def checks_from($r; $project):
+  . as $events
+  | (if $r != null and $events[$r].verdict == "pass" and guard_review($r) then
+       [project_reviews($project)[] | select(. < $r) | . as $i | select($events | guard_review($i) | not)] | last | values
+       | select($events[.] | .verdict == "pass" and same_head(.head; $events[$r].head))
+     else empty end) // $r;
+
 # What waits on the checks of a pass in $project, over the task's events, or null: null unless the
 # latest review made in $project (project_reviews; the task's latest when $project is null or "") is
 # a pass on one of its PRs not merged, the PR whose head the pass names (by the shorter prefix),
@@ -1879,27 +1942,31 @@ def pr_review_project($events):
 # review the index of the pass in the events; url the PR's; reviewed the passed head; head the
 # latest caught-up since the pass made from the passed head or from the head followed so far
 # (team-catch-up logs from as the reviewed head, so a second catch-up names the passed head again;
-# reviewed_head's rule, forward), else reviewed; state the outcome of the latest ci of head on the
-# PR logged after the pass and that catch-up (passed, failed, infrastructure, pending or conflict),
-# waiting when none, and waiting again after a failed one once a builder's done follows it with no
-# pr of the PR at another head between them (the round's answer on the same head: a rerun that
-# passed); since the ts of the latest of the pass, that catch-up, each ci and ci-rerun of head on
-# the PR logged after them (a rerun starts the wait again) and that done; reruns the names of the
-# checks with a ci-rerun of head on the PR, whenever logged, each once, in the order first rerun.
+# reviewed_head's rule, forward), else reviewed; a caught-up, ci or ci-rerun counts from where the
+# pass's checks do (checks_from), so a guard review's pass opens no wait that ended again; state the
+# outcome of the latest ci of head on the PR logged after the pass and that catch-up (passed,
+# failed, infrastructure, pending or conflict), waiting when none, and waiting again after a failed
+# one once a builder's done follows it with no pr of the PR at another head between them (the
+# round's answer on the same head: a rerun that passed); since the ts of the latest of the review
+# the checks count from, that catch-up, each ci and ci-rerun of head on the PR logged after them (a
+# rerun starts the wait again) and that done; reruns the names of the checks with a ci-rerun of head
+# on the PR, whenever logged, each once, in the order first rerun.
 # URLs compare with a trailing slash aside.
 def project_checks_wait($project):
   . as $events
   | def url_of: .url // "" | tostring | rtrimstr("/");
-    (project_reviews($project) | last) as $r
+    project_reviews($project) as $reviews
+  | ($reviews | last) as $r
   | if $r == null or $events[$r].verdict != "pass" then null
     else $events[$r] as $pass
+    | ($events | checks_from($r; $project)) as $from
     | [$events[:$r][] | select(.event == "pr") | url_of] as $before
     | [lifecycle.prs[] | select(url_of as $u | any($before[]; . == $u))
         | select(pr_review_project($events) as $p | ($project // "") == "" or $p == null or $p == $project)] as $prs
     | (first($prs[] | select(same_head(.head; $pass.head))) // ($prs | last)) as $pr
     | if $pr == null or $pr.merged then null
       else ($pr | url_of) as $url
-      | (reduce range($r + 1; length) as $i ({head: $pass.head, at: $r};
+      | (reduce range($from + 1; length) as $i ({head: $pass.head, at: $from};
           $events[$i] as $e
           | if $e.event == "caught-up" and ($e | url_of) == $url and (same_head($e.from; .head) or same_head($e.from; $pass.head))
             then {head: $e.head, at: $i}
@@ -1966,15 +2033,19 @@ def failed_ci_after($r; $repo):
   | last;
 
 # Whether no launch took the round event $at of the task's events started in $project: none there
-# (launch_in) followed it but an ops session's aside or a ticket builder's, which works in a
-# worktree of its own, not the PR's.
+# (launch_in) followed it but an ops session's aside, a ticket builder's, which works in a worktree
+# of its own, not the PR's, or a guard reviewer's (guard_brief of its launch_brief).
 def round_untaken($at; $project):
-  any(.[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string" and launch_in($project)) | not;
+  . as $events
+  | any(range($at + 1; length); . as $i | $events[$i]
+      | .event == "launch" and .role != "ops" and (.ticket | type) != "string" and launch_in($project)
+        and ($events | launch_brief($i) | any(guard_brief; .) | not)) | not;
 
 # What waits on a fix round in $project, whose repo is $repo, over the task's events, or null: the
 # latest review made in $project (project_reviews) when it sent findings back and no launch took
 # them (round_untaken), {review: <its index>, ci: null}; else the latest ci of outcome failed after
-# that review on a PR of $repo (failed_ci_after) when no launch took it, {review, ci: <its index>}.
+# that review, or where its checks count from (checks_from), on a PR of $repo (failed_ci_after) when
+# no launch took it, {review, ci: <its index>}.
 # So a review, a ci or a launch of one repository never starts or takes another's round; with
 # $project "" or null, every review, ci and launch counts, as it did before reviews ran beside each
 # other in two repositories.
@@ -1982,57 +2053,94 @@ def round_wait($project; $repo):
   (project_reviews($project) | last) as $r
   | if $r == null then null
     elif (.[$r].sent_back // []) != [] and round_untaken($r; $project) then {review: $r, ci: null}
-    else failed_ci_after($r; $repo) as $c
+    else failed_ci_after(checks_from($r; $project); $repo) as $c
       | if $c != null and round_untaken($c; $project) then {review: $r, ci: $c} else null end end;
 
-# Why the review that stands for the head $head of the PR $url does not let it merge, over the
-# task's events, one string per reason, none when it does: the latest review of
-# reviewed_head($head), so a head team-catch-up made with no review of its own stands on the review
-# of the one it was made from (both named), must be there, be a pass, have logged its guarded list,
-# and have counted no serious finding (serious_kinds). What an earlier review counted is that
-# review's alone. A review logged before the PR's first pr event is none of the PR's, as in the
-# lifecycle's reviews_before; with no pr event of the PR, every review counts.
+# The head $reviewed whose review stands for $head, as a reason names it: with $head when it is
+# another's.
+def reviewed_head_named($reviewed; $head):
+  "\($reviewed[:7])\(if same_head($reviewed; $head) then "" else " (caught up to \($head[:7]))" end)";
+
+# Why a review, the input, does not let its head merge, whoever made it, one string per reason, each
+# after the words $latest that name it: it must be a pass and have counted no serious finding
+# (serious_kinds).
+def review_reasons($latest):
+  (select(.verdict != "pass") | "\($latest)is \(.verdict), not pass"),
+  (if .findings | type != "object" or any(.[serious_kinds[]]; type != "number")
+   then "\($latest)logged no finding counts, so whether it found a serious issue is not known"
+   else
+     [.findings | serious_kinds[] as $kind | .[$kind] | select(. > 0)
+       | "\(.) \($kind) finding\(if . == 1 then "" else "s" end)"]
+     | select(. != [])
+     | "\($latest)counted \(join(" and ")): fix each and have the head reviewed again"
+   end);
+
+# Why no guard review lets the head $head merge, over the task's events, none when one does: the
+# change is guarded in $areas (a list, a guard review being owed only when it names one), so the
+# latest guard review of the head whose review stands for $head must hold, as review_reasons judges
+# it. While there is none, or its findings came before the reviewer of the review that stands was
+# launched, the reason names the step that launches one, the hand-off of that review's report again,
+# or, when that review logged no report, says to have the head reviewed again.
+def guard_review_reasons($head; $areas):
+  select($areas != [])
+  | . as $events
+  | (head_reviews($head; false) | last) as $stands
+  | (head_reviews($head; true) | last) as $guard
+  | (if $stands == null then null else review_launch($stands).session? end) as $reviewer
+  | reviewed_head_named(reviewed_head($head); $head) as $named
+  | if $guard == null or ($events[$guard].verdict != "pass" and $reviewer != null and launched_after($guard; $reviewer)) then
+      "the change is guarded (\($areas | join(", "))) and no guard review has passed \($named): "
+        + (if $stands != null and $events[$stands].report != null
+           then "run team-next \($events[$stands].task) --report \($events[$stands].report)"
+           else "have the head reviewed again" end)
+    else
+      $events[$guard] | review_reasons("the latest guard review of the head \($named), at \(.ts), ")
+    end;
+
+# Why the reviews of the head $head of the PR $url do not let it merge, over the task's events, one
+# string per reason, none when they do. The review that stands for the head, the latest of
+# head_reviews that is no guard review, so a head team-catch-up made with no review of its own, or a
+# guard review alone, stands on the review of the one it was made from (both named), must be there,
+# hold as review_reasons judges it and have logged its guarded list; and when that list names an
+# area, a guard review must have passed the head too (guard_review_reasons). What an earlier review
+# counted is that review's alone. A review logged before the PR's first pr event does not stand for
+# the PR, as in the lifecycle's reviews_before; with no pr event of the PR, every review counts.
 def review_gate_reasons($url; $head):
-  repo_ends as $ends
+  . as $events
+  | repo_ends as $ends
   | def pr_key: canonical_url($ends) | lifecycle_pr_key(.) | ascii_downcase;
   ($url | pr_key) as $pr
   | ([.[] | .event == "pr" and (.url | pr_key) == $pr] | index(true) // 0) as $opened
-  | reviewed_head($head) as $reviewed_head
-  | "\($reviewed_head[:7])\(if same_head($reviewed_head; $head) then "" else " (caught up to \($head[:7]))" end)" as $named
-  | [.[] | select(.event == "review" and same_head(.head; $reviewed_head))] as $of_head
-  | ([.[$opened:][] | select(.event == "review" and same_head(.head; $reviewed_head))] | last) as $reviewed
-  | if $reviewed == null then
-      "no review of the head \($named) is logged\(if $of_head == [] then "" else " since its PR opened" end), so no reviewer has passed it"
+  | reviewed_head_named(confirming_head($head); $head) as $named
+  | (head_reviews($head; false) | last) as $latest
+  | if $latest == null or $latest < $opened then
+      "no review of the head \($named) is logged\(if $latest == null then "" else " since its PR opened" end), so no reviewer has passed it"
     else
-      "the latest review of the head \($named), at \($reviewed.ts), " as $latest
-      | $reviewed
-      | (select(.verdict != "pass") | "\($latest)is \(.verdict), not pass"),
-        (select(.guarded | type != "array") | "\($latest)logged no guarded areas, so no reviewer has said the change touches none"),
-        (if .findings | type != "object" or any(.[serious_kinds[]]; type != "number")
-         then "\($latest)logged no finding counts, so whether it found a serious issue is not known"
-         else
-           [.findings | serious_kinds[] as $kind | .[$kind] | select(. > 0)
-             | "\(.) \($kind) finding\(if . == 1 then "" else "s" end)"]
-           | select(. != [])
-           | "\($latest)counted \(join(" and ")): fix each and have the head reviewed again"
-         end)
+      $events[$latest]
+      | "the latest review of the head \($named), at \(.ts), " as $words
+      | [review_reasons($words),
+         (select(.guarded | type != "array") | "\($words)logged no guarded areas, so no reviewer has said the change touches none")] as $reasons
+      | if $reasons != [] then $reasons[]
+        else .guarded as $areas | $events | guard_review_reasons($head; $areas) end
     end;
 
 # The merge-word-refused of the PR $url with word "default" that still stands for the head $head,
 # over the task's events, or null: the latest of the PR, when it names $head (same_head) and nothing
-# logged after it may have ended its cause: a plan-approved or branch-renamed of the task or a
-# passing review of the head (later in the events), or a merge-default-restored covering the PR
-# (default_covers, in $withdrawals, default_events', told apart by its ts, strictly later, since the
-# ledger's order holds only within a task).
+# logged after it may have ended its cause: a plan-approved or branch-renamed of the task, a
+# passing review that stands for $head (head_reviews), a guard review's too, both later in the
+# events, or a merge-default-restored covering the PR (default_covers, in $withdrawals,
+# default_events', told apart by its ts, strictly later, since the ledger's order holds only within
+# a task).
 def merge_refusal($url; $head; $project; $withdrawals):
   . as $events
   | (first($events[] | .task | strings) // "") as $task
   | ([to_entries[] | .value + {i: .key}
       | select(.event == "merge-word-refused" and (.word // "default") == "default" and (.url | strings | rtrimstr("/")) == $url)]
      | last) as $refused
+  | (head_reviews($head; false) + head_reviews($head; true)) as $reviews
   | if $refused == null or (same_head($refused.head; $head) | not) then null
-    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed"
-          or (.event == "review" and .verdict == "pass" and same_head(.head; $head))) then null
+    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed")
+         or any($reviews[]; . > $refused.i and $events[.].verdict == "pass") then null
     elif any($withdrawals[]; .event == "merge-default-restored" and .ts > $refused.ts and default_covers($task; $project)) then null
     else $refused end;
 
@@ -2356,19 +2464,30 @@ def running_ticket_launches:
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
+# The launches of the task's unfinished guard reviews: the latest reviewer launch of each of its
+# projects that is a guard review's with no done of its session after it. A stow does not end one:
+# a stowed guard review is still owed.
+def unfinished_guard_reviews:
+  . as $events
+  | [to_entries[] | select(.value.event == "launch" and .value.role == "reviewer") | .value + {i: .key}]
+  | group_by(.project) | map(last
+      | select(. as $l | $events | any(launch_brief($l.i); guard_brief))
+      | select(. as $l | any($events[$l.i + 1:][]; .event == "done" and .session == $l.session) | not));
+
 # Whether a task is parked, waiting on something other than a worker, by the fold: awaiting merge,
-# a park standing (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a
-# launch passed (past_ask), and its wait, park nothing, so the sweep watches that launch's worker.
-# A ticket's park (park_ticket's) parks the task only while every running ticket launch's ticket
-# has one standing, or a stowed after that launch (a builder the stow stopped without its answer),
-# so the sweep still watches the tickets that build beside it. An ask that names tickets (and its
-# wait) parks the task only while none of its work is unfinished (unfinished_roles), so the sweep
-# watches the work the ask does not hold, and is quiet once only its tickets are left.
+# but not while a guard review it is owed is unfinished (unfinished_guard_reviews), a park standing
+# (held, blocked, waiting or paused), or an ask nothing settled (settles); an ask a launch passed
+# (past_ask), and its wait, park nothing, so the sweep watches that launch's worker. A ticket's park
+# (park_ticket's) parks the task only while every running ticket launch's ticket has one standing,
+# or a stowed after that launch (a builder the stow stopped without its answer), so the sweep still
+# watches the tickets that build beside it. An ask that names tickets (and its wait) parks the task
+# only while none of its work is unfinished (unfinished_roles), so the sweep watches the work the
+# ask does not hold, and is quiet once only its tickets are left.
 def parked:
   . as $events
   | lifecycle as $state
   | ([$state.parks[] | select(.passed | not) | .ticket | strings] | unique) as $tickets
-  | ($state | lifecycle_phase) == "awaiting-merge"
+  | (($state | lifecycle_phase) == "awaiting-merge" and ($events | unfinished_guard_reviews) == [])
     or any($state.parks[]; (.passed | not) and .ticket == null and .tickets == null)
     or any($state.asks[]; (.passed | not) and .tickets == null)
     or (any($state.asks[]; (.passed | not) and .tickets != null) and ($events | unfinished_roles) == [])
@@ -2485,12 +2604,16 @@ def merge_due_finding($prs):
 # team-sweep's merge-held findings, over a task's events, one for each of its PRs $prs
 # (merge_candidates) that does not merge: a gate does not hold, or team-merge refused it at its
 # head for what it alone can see. None while merges are stopped or Daniel holds the task (stopped),
-# since Daniel means that.
+# since Daniel means that, nor while a guard review of the PR's project is unfinished
+# (unfinished_guard_reviews, launch_in), since its verdict is what comes next.
 def merge_held_findings($prs):
   .[0].task as $task
   | . as $events
+  | unfinished_guard_reviews as $guards
   | $prs[] | select(.gates | .stopped == null and ((.holds | not) or .refused != null))
   | .url as $url
+  | ($events | pr_project($url)) as $project
+  | select(any($guards[]; launch_in($project)) | not)
   | finding($task; "merge-held"; null; null;
       "\($url) at \(.gates.head[:7]) does not merge: \(.gates | first_reason)";
       "clear it (sops/merging.md, \"When a gate does not hold\"), then run team-merge \($events | merge_args($url))");
@@ -2702,7 +2825,9 @@ def waiting_on:
 # at work, waiting on them.
 # A session waits for input as waits_for_input says, which the launcher's launch_states reads
 # too: a builder that delivered, or that a later builder launch of its worktree superseded, with
-# no dialog open does not, and it is idle with an event since its launch.
+# no dialog open does not, and it is idle with an event since its launch; nor does the builder of a
+# task that awaits its merge, which these findings read only while a guard review is unfinished
+# (parked).
 # A live session is at work while it is busy, waiting for input, or idle with no ledger event
 # since its launch (silent); idle with an event since, it has handed the next step back to the
 # coordinator, so a task with no session at work is no-worker however many are live. A ticket
@@ -2727,6 +2852,7 @@ def task_findings($sessions; $activity):
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
   | ($events | built_tickets($home)) as $built
+  | (lifecycle | lifecycle_phase == "awaiting-merge") as $awaits_merge
   | (def stowed_after($i): any($events[$i + 1:][]; .event == "stowed");
      def launch_name: "\($task)-\(.role)" + if (.ticket | type) == "string" then "-\(.ticket)" else "" end;
      [to_entries[] | select(.value.event == "launch") | {i: .key, launch: .value}] as $launches
@@ -2737,7 +2863,8 @@ def task_findings($sessions; $activity):
           {ended: any($since[]; ends_launch($l)), quiet: (any($since[]; .session == $l.session or .ticket == $l.ticket) | not)}
         else {ended: false, quiet: (.i == $count - 1)} end
       | . + {prompted: (.live
-          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)))}]
+          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)
+              or ($awaits_merge and $l.role == "builder" and ($l.ticket | type) != "string")))}]
      | unique_by(.short) | sort_by(.i)) as $live
   | ($live | map(select(.prompted or .live.status != "idle" or .quiet
       or ((.launch.ticket | type) == "string" and (.ended | not))))) as $at_work
@@ -2895,12 +3022,12 @@ def team_sessions($tasks; $sessions):
          elif $events | is_open then "open" else "closed" end)}];
 
 # The live team sessions whose hooks a move of the code checkout changed, as {name, worker}, from
-# every task's events by id, the session list with every state (claude agents --json --all) and
-# the settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and
-# the assistant, by their settings, and each worker of an open task by the shared worker settings,
-# its role's and the hooks file of each toolkit its launch named, or of any toolkit when no launch
-# names the session. A load check's probe in T0 is none, and neither is a stopped session, which
-# nothing wakes; any other, an idle one a message wakes among them, keeps the hooks it started
+# every task's events by id, the session list with every state (claude agents --json --all) and the
+# settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and the
+# assistant, by their settings, and each worker of an open task by the shared worker settings, its
+# role's and the hooks and settings files of each toolkit its launch named, or of any toolkit when
+# no launch names the session. A load check's probe in T0 is none, and neither is a stopped session,
+# which nothing wakes; any other, an idle one a message wakes among them, keeps the hooks it started
 # with. A name listed more than once, an earlier round's beside the latest, counts once, as the
 # session of its latest launch.
 def hooks_changed_sessions($tasks; $sessions; $changed):
@@ -2914,7 +3041,7 @@ def hooks_changed_sessions($tasks; $sessions; $changed):
             | select(.value.event == "launch" and live_session(.value.session; [$session]) != null)] | last) as $launch
         | {name, worker: true, at: ($launch.key // -1), files: (["settings/worker.json", "settings/\(.role).json"]
             + if $launch == null then [$changed[] | select(startswith("toolkits/"))]
-              else [$launch.value.toolkits[]? | "toolkits/\(.)/hooks/hooks.json"] end)}
+              else [$launch.value.toolkits[]? | "toolkits/\(.)/" + ("hooks/hooks.json", "settings.json")] end)}
       end) as $listed ({}; if .[$listed.name] == null or .[$listed.name].at < $listed.at then .[$listed.name] = $listed else . end)
   | [.[] | select(any(.files[]; IN($changed[]))) | {name, worker}];
 

@@ -15,8 +15,8 @@ use tempfile::TempDir;
 
 use crate::fake::ScriptedGithub;
 use crate::types::{
-    Capabilities, Login, LoginKind, Pr, PrState, RateLimit, Record, RecordRead, RecordWrite,
-    ReviewerApp,
+    Capabilities, Change, ChangedFile, Login, LoginKind, Pr, PrState, RateLimit, Record,
+    RecordRead, RecordWrite, ReviewerApp,
 };
 use crate::vcs::Vcs;
 
@@ -147,6 +147,13 @@ macro_rules! contract_suite {
         #[test]
         fn a_directory_that_is_not_there_has_no_files_listed_and_is_refused() {
             $crate::contract::a_directory_that_is_not_there_has_no_files_listed_and_is_refused::<$subject>();
+        }
+
+        #[test]
+        fn the_files_a_change_touched_under_a_directory_are_listed_by_path_and_an_unknown_commit_is_refused() {
+            $crate::contract::the_files_a_change_touched_under_a_directory_are_listed_by_path_and_an_unknown_commit_is_refused::<
+                $subject,
+            >();
         }
 
         #[test]
@@ -706,6 +713,66 @@ pub fn a_directory_that_is_not_there_has_no_files_listed_and_is_refused<S: Subje
         .files(&repos.nowhere())
         .expect_err("a directory that is not there");
     assert_eq!(error.class, Class::Refused, "{error}");
+}
+
+pub fn the_files_a_change_touched_under_a_directory_are_listed_by_path_and_an_unknown_commit_is_refused<
+    S: Subject,
+>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    fs::create_dir_all(home.join("kept/inner")).expect("a directory");
+    fs::create_dir_all(home.join("kept-not")).expect("a directory");
+    repos.write("kept/same.png", "same\n");
+    repos.write("kept/inner/two words.png", "before\n");
+    repos.write("kept/moved.png", "moved whole\n");
+    repos.write("kept/retyped.png", "a file\n");
+    let before = repos.commit("kept-not/beside.png", "before\n", "the first pictures");
+    repos.write("kept/inner/two words.png", "after\n");
+    repos.write("kept-not/beside.png", "after\n");
+    let _ = repos.git(&["mv", "kept/moved.png", "kept/a new name.png"]);
+    fs::remove_file(home.join("kept/retyped.png")).expect("a file removed");
+    std::os::unix::fs::symlink("same.png", home.join("kept/retyped.png")).expect("a link");
+    let after = repos.commit("base.txt", "changed outside\n", "the next pictures");
+
+    let changed = vcs
+        .changed_files(home, &before, &after, "kept")
+        .expect("two commits of the repository");
+    let expected = [
+        ("kept/a new name.png", Change::Added),
+        ("kept/inner/two words.png", Change::Changed),
+        ("kept/moved.png", Change::Removed),
+        ("kept/retyped.png", Change::Changed),
+    ]
+    .map(|(path, change)| ChangedFile {
+        path: path.to_owned(),
+        change,
+    });
+    assert_eq!(changed, expected);
+    for (from, to, under) in [
+        (&before, &after, "missing"),
+        (&before, &after, "kep*"),
+        (&after, &after, "kept"),
+    ] {
+        assert_eq!(
+            vcs.changed_files(home, from, to, under)
+                .expect("two commits of the repository"),
+            [],
+            "{under}"
+        );
+    }
+
+    let unknown = "0123456789abcdef0123456789abcdef01234567";
+    for (from, to) in [
+        (unknown, after.as_str()),
+        (before.as_str(), unknown),
+        ("--cached", after.as_str()),
+    ] {
+        let error = vcs
+            .changed_files(home, from, to, "kept")
+            .expect_err("a commit git does not know");
+        assert_eq!(error.class, Class::Refused, "{error}");
+    }
 }
 
 pub fn a_checkouts_main_worktree_is_where_its_git_directory_lives_or_none<S: Subject>() {

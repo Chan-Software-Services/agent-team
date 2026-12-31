@@ -1519,6 +1519,16 @@ logged_choices() {
   check_passes_unchained
 }
 
+@test "a notes look's planner takes the planner line, with no key of its own" {
+  models '"default" = { model = "opus", effort = "high" }' '"planner" = { model = "sonnet", effort = "medium" }'
+  thread T7
+  opened T7 proj research/T7-notes-look-2026-12-26 "$wt1" '{"path": "notes-look"}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  assert_equal "$(bg_choices)" '["sonnet","medium"]'
+  assert_equal "$(logged_choices)" '["planner","sonnet","config","medium","config"]'
+  check_passes_unchained
+}
+
 @test "a resume takes the category of the brief it resumes, and with no readable record of it its role's, warned" {
   models '"default" = { model = "opus", effort = "high" }' '"reviewer.rereview" = { model = "haiku", effort = "low" }'
   open_task T7
@@ -1936,10 +1946,6 @@ role_texts() {
     head -n 1 "$brief" | grep -qE "\((\{\{role\}\}|$1)\)" || continue
     echo "$brief"
     while IFS= read -r partial; do
-      if [[ $partial == guards ]]; then
-        echo "$REPO_ROOT/templates/briefs/guards.md"
-        continue
-      fi
       printf '%s\n' "$REPO_ROOT/templates/briefs/$partial"/*.md
     done < <(grep -oE '\{\{> [a-z-]+\}\}' "$brief" | sed -E 's/^\{\{> //; s/\}\}$//')
   done
@@ -2410,6 +2416,148 @@ topic.proj"
   assert_equal "$(launches)" ""
 }
 
+# Skips below Landlock ABI 3, where no lead launches: needs_write_domain
+needs_write_domain() {
+  (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) || skip "this machine's kernel holds no lead to a write set"
+}
+
+# Opens T7 in $wt1 as a task drawn for <setup>, its builder's model the one the draw logs with it:
+# drawn_task <setup>
+drawn_task() {
+  local model=opus
+  [[ $1 != sonnet ]] || model=sonnet
+  thread T7
+  opened T7 proj feat/T7-task "$wt1" "$(jq -cn --arg setup "$1" --arg model "$model" '{builder_setup: $setup, builder_model: $model}')"
+}
+
+@test "a builder of a task drawn for the lead setup starts as the lead: its toolkit, Opus at the builders' window, the guard's hooks in its settings and the lead's write set" {
+  needs_write_domain
+  registry --first 'confine = "off"' proj other
+  drawn_task lead
+  run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$(notes "$stderr")" ""
+  local settings prompt dir
+  settings=$(generated settings builder) prompt=$(prompt_file) dir=$(session_directory T7 builder.proj)
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg kit "$REPO_ROOT/toolkits/lead" '[$kit]')"
+  assert_equal "$(bg_calls | jq -c '[index("--model") as $i | .[$i + 1]] + [index("--autocompact") as $i | .[$i + 1]]')" '["opus","120k"]'
+  assert_equal "$(launches | jq -c '[.toolkits, .model, .autocompact]')" '[["lead"],"opus","120k"]'
+  assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$settings")" lead
+  # No tool folder: the lead's shell may write one, and its hooks, outside the confinement, would
+  # load the compiled code in it.
+  assert_equal "$(tool_env "$settings")" '[null,null,null]'
+  # Each of the guard's hooks, with the session's own directory and the prompt file it was given.
+  assert_equal "$(jq -c '[.hooks | to_entries[] | .key as $event | .value[] | .matcher as $matcher | .hooks[]
+      | select(.args[1] == "lead") | [$event, $matcher, .command, .args[2:], .onFailure]] | sort' "$settings")" \
+    "$(jq -cn --arg team "$REPO_ROOT/bin/team" --arg dir "$dir" --arg prompt "$prompt" '["--dir", $dir, "--prompt", $prompt] as $args
+      | [["PostToolUse", "Bash|TaskStop"], ["PostToolUseFailure", "Bash"],
+         ["PreToolUse", "Edit|Write|MultiEdit|NotebookEdit|Bash|Agent|Monitor"], ["SubagentStart", null], ["SubagentStop", null]]
+      | map(. + [$team, $args, "block"])')"
+  assert_contains "$(<"$prompt")" "sops/builder-lead.md"
+  # The shared hooks and the builder's rules stand beside them.
+  assert_equal "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["guard", "fence"])] | length' "$settings")" \
+    "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["guard", "fence"])] | length' "$REPO_ROOT/settings/worker.json")"
+  # The shell program is the lead's, though its project's confine key is off: each call may bring
+  # its own set, and the session's holds neither the worktree nor its git directory.
+  assert_equal "$(confinement "$settings")" "$(confined_as T7 builder.proj)"
+  assert_equal "$(jq -c --arg wt "$(realpath "$wt1")" '[.role, .calls, ([.writes[].path] | index($wt)), ([.writes[].path] | index("\($wt)/.scratch") != null)]' \
+    "$dir/session.json")" '["lead",true,null,true]'
+  run "$dir/bash" "echo a >$wt1/.scratch/in; echo b >$wt1/out"
+  [[ $status -ne 0 && $output == *"Permission denied"* ]]
+  [[ -f $wt1/.scratch/in && ! -e $wt1/out ]]
+}
+
+@test "only the builder of a task drawn for the lead setup, with no rescue launched, takes the lead toolkit, and one passed to any other launch is dropped" {
+  needs_write_domain
+  unrouted
+  drawn_task lead
+  run_bin -0 team-worker T7 reviewer "$wt1" --toolkit lead -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.role, .toolkits]')" '["reviewer",[]]'
+  assert_equal "$(plugin_dirs)" '[]'
+  assert_equal "$(jq -r '.env.AGENT_TEAM_SETUP // "none"' "$(generated settings reviewer)")" none
+  # Passed as well as drawn, it is taken once.
+  run_bin -0 team-worker T7 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.role, .toolkits]')" '["builder",["lead"]]'
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg kit "$REPO_ROOT/toolkits/lead" '[$kit]')"
+  # Once a rescue was launched, a later builder of the task is a plain one too.
+  ledger_line --arg wt "$wt1" '{ts: (now | todate), task: "T7", event: "launch", role: "builder", session: "aaaa1111", worktree: $wt, toolkits: [], model: "opus", model_from: "task", rescue: true}'
+  run_bin -0 team-worker T7 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(launches | tail -n 1 | jq -c '[.role, .toolkits, .model]')" '["builder",[],"opus"]'
+  assert_equal "$(plugin_dirs)" '[]'
+  assert_equal "$(jq -r '.env.AGENT_TEAM_SETUP // "none"' "$(generated settings builder)")" none
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+
+  local setup
+  for setup in sonnet opus; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    drawn_task "$setup"
+    run_bin -0 team-worker T7 builder "$wt1" --toolkit lead -- go
+    assert_equal "$(launches | tail -n 1 | jq -c '[.toolkits, .model]')" "[[],\"$setup\"]"
+    assert_equal "$(plugin_dirs)" '[]'
+  done
+  again T7
+  run_bin -0 team-worker T7 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '[]'
+}
+
+@test "a machine that cannot hold a lead to a write set refuses its launch, with nothing started or logged" {
+  local calls logged reason="this machine cannot hold a lead to writing no code: it takes Linux with Landlock ABI 3 or later"
+  drawn_task lead
+  # A kernel of Landlock ABI 2, which cannot refuse a truncation.
+  fake_checkout
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  rm "$code/bin/lib/confine.py"
+  echo 'print(2)' >"$code/bin/lib/confine.py"
+  calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_fake T7 builder "$wt1" -- go
+  assert_equal "$status $output" "1 team-worker: $reason"
+  assert_equal "$(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$calls $logged"
+  # A Mac, whose Seatbelt this trial does not try.
+  as_macos
+  refused_launch "$reason" T7 builder "$wt1" -- go
+}
+
+@test "lsp is refused on the builder of a task with a builder setup, and on no other launch" {
+  fake_checkout
+  mkdir "$code/toolkits/lsp"
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  local setup
+  for setup in sonnet opus lead; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    drawn_task "$setup"
+    run_fake T7 builder "$wt1" --toolkit lsp -- go
+    assert_equal "$status $output" "1 team-worker: T7 has a builder setup, $setup, so its builder takes no lsp toolkit: a second trial would confound the setups'"
+    assert_equal "$(launches)$(bg_calls)" ""
+  done
+  sed -i 's/^toolkits = \[/&"lsp", /' "$TEAM_HOME/projects.toml"
+  again T7
+  run_fake T7 builder "$wt1" --toolkit lsp -- go
+  assert_equal "$status" 0
+  assert_equal "$(launches | jq -c .toolkits)" '["lsp"]'
+}
+
+@test "a T0 builder given the lead toolkit starts as the lead, so the load check can try it" {
+  needs_write_domain
+  run_bin -0 team-worker T0 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(plugin_dirs)" "$(jq -cn --arg kit "$REPO_ROOT/toolkits/lead" '[$kit]')"
+  assert_equal "$(t0_writes builder.proj)" "$(jq -cn --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T0" '["lead", true, $tmp]')"
+  assert_equal "$(jq -r .env.AGENT_TEAM_SETUP "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" lead
+  assert_equal "$(tool_env "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" '[null,null,null]'
+}
+
+@test "only a T0 lead's settings take the team program the load check names" {
+  needs_write_domain
+  export TEAM_LOAD_CHECK_CLI=/opt/probe/team
+  run_bin -0 team-worker T0 builder "$wt1" --toolkit lead -- go
+  assert_equal "$(jq -r .env.TEAM_CLI "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" /opt/probe/team
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(jq -r .env.TEAM_CLI "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" null
+  drawn_task lead
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '[.env.AGENT_TEAM_SETUP, .env.TEAM_CLI]' "$(generated settings builder)")" '["lead",null]'
+}
+
 # What a T0 launch with the generated files' <stem> confines its writes to, as JSON: the session
 # file's role and whether it names a write set, and Claude Code's temp directory: t0_writes <stem>
 t0_writes() {
@@ -2444,7 +2592,7 @@ t0_writes() {
 
 @test "every hook of a worker role's settings is in exec form, which Claude Code runs without the shell prefix" {
   local file
-  for file in "$REPO_ROOT"/settings/*.json; do
+  for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT/toolkits/lead/settings.json"; do
     assert_equal "$file: $(jq -c '[.hooks // {} | .[][] | .hooks[] | select((.args | type) != "array") | .command]' "$file")" "$file: []"
     assert_equal "$file: $(jq -c '[.hooks // {} | .[][] | .hooks[] | select(.command | test("[ \"]")) | .command]' "$file")" "$file: []"
   done

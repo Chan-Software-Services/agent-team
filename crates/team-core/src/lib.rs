@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod approval;
 pub mod bodies;
 pub mod consults;
 pub mod conversations;
@@ -13,6 +14,7 @@ pub mod held;
 pub mod items;
 pub mod lease;
 pub mod ledger;
+mod markdown;
 pub mod memory;
 pub mod notice;
 pub mod numbers;
@@ -21,7 +23,9 @@ pub mod proposing;
 pub mod queue;
 pub mod replay;
 pub mod reports;
+pub mod screens;
 pub mod sessions;
+pub mod settings;
 pub mod words;
 pub mod writer;
 

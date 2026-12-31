@@ -4,15 +4,18 @@
 # write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming
 # systemd1, a docker run, create or compose run mounting a host path, a docker volume create binding
 # one or naming a device, a docker cp to one) is refused with no allowed way, run directly, behind a
-# wrapper or in a string a shell runs; a builder, ops, the assistant and a gate agent are not the
-# row's; and docker ps, logs, exec and inspect, a named or anonymous volume, a plain volume create,
-# a copy into a container and systemctl's reads pass.
+# wrapper or in a string a shell runs, and so is every call of a lead's session (a builder with
+# AGENT_TEAM_SETUP=lead), its helpers' among them; any other builder, ops, the assistant and a gate
+# agent are not the row's; and docker ps, logs, exec and inspect, a named or anonymous volume, a
+# plain volume create, a copy into a container and systemctl's reads pass.
 
 load helpers/common
 load helpers/warm-rules
 
 setup() {
   sandbox
+  # A lead's own session may run this file.
+  unset AGENT_TEAM_SETUP
   warm_rules
 }
 
@@ -183,6 +186,26 @@ passes() {
   done
 }
 
+@test "every call of a lead's session is the broker row's, its own and its subagents', and its reads pass" {
+  local call command agent
+  for agent in '{}' '{"agent_id": "a1", "agent_type": "lead:helper"}' '{"agent_id": "a2", "agent_type": "Explore"}'; do
+    for command in "systemd-run --user true" "systemctl --user start x.service" "docker run -v /:/host alpine" \
+      "docker run --rm --mount type=bind,src=/etc,dst=/e alpine" "docker compose run -v /a:/b backend" \
+      "docker-compose run -v /a:/b backend" "docker cp web:/x ./x" "dbus-send --dest=org.freedesktop.systemd1 / x.y" \
+      "bash -c 'systemctl --user enable x.service'"; do
+      call=$(jq -cn --arg c "$command" --argjson agent "$agent" \
+        '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}} + $agent')
+      AGENT_TEAM_ROLE=builder AGENT_TEAM_SETUP=lead run_bin -2 --separate-stderr hooks/command-guard <<<"$call"
+      [[ $stderr == "Blocked by command-guard: $BROKER ("*"refused at rules:broker-write."* ]] ||
+        { printf 'not the broker row for %s: %s\nstderr: %s\n' "$agent" "$command" "$stderr" >&2; return 1; }
+    done
+  done
+  for command in "systemctl --user status x.service" "docker ps" "docker compose up -d" "busctl --user list"; do
+    AGENT_TEAM_ROLE=builder AGENT_TEAM_SETUP=lead guard -0 "$command"
+    assert_equal "$stderr" ""
+  done
+}
+
 @test "a write-confined role's call naming a broker program goes to Python past the fast path, and a builder's passes at once" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
@@ -198,5 +221,6 @@ passes() {
   done
   for command in "systemd-run true" "systemctl --user start x" "docker-compose ps"; do
     AGENT_TEAM_ROLE=builder guard -0 "$command"
+    AGENT_TEAM_ROLE=builder AGENT_TEAM_SETUP=lead guard -2 "$command"
   done
 }

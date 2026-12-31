@@ -7,7 +7,10 @@
 use std::fs;
 use std::time::Duration;
 
-use harness_claude_code::hook::{SubagentStop, subagent_stop};
+use harness_claude_code::hook::{
+    Caller, HookEvent, SubagentStop, ToolCall, ToolUse, event as read, starting_context,
+    subagent_stop, updated_input,
+};
 use harness_claude_code::transcript::{AgentRun, agent_run};
 use serde_json::{Value, json};
 
@@ -437,4 +440,189 @@ fn a_transcript_that_is_missing_is_an_error_naming_the_path() {
     let path = directory.path().join("gone.jsonl");
     let error = agent_run(&path, Duration::from_secs(5)).expect_err("a missing file");
     assert!(error.to_string().contains("gone.jsonl"), "{error}");
+}
+
+fn tool_event(name: &str, tool: &str, input: &Value) -> Vec<u8> {
+    event(&json!({
+        "session_id": "s",
+        "hook_event_name": name,
+        "tool_name": tool,
+        "tool_input": input,
+        "tool_use_id": "toolu_1",
+        "cwd": "/work/tree",
+    }))
+}
+
+fn used(tool: &str, input: &Value) -> Option<ToolUse> {
+    match read(&tool_event("PreToolUse", tool, input))? {
+        HookEvent::PreTool(call) => Some(call.tool),
+        HookEvent::ToolReturned(_)
+        | HookEvent::ToolFailed(_)
+        | HookEvent::SubagentStart(_)
+        | HookEvent::SubagentStop(_) => {
+            panic!("a PreToolUse reads as one")
+        }
+    }
+}
+
+fn words(words: &[&str]) -> Vec<Option<String>> {
+    words
+        .iter()
+        .map(|word| (!word.is_empty()).then(|| (*word).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_tool_call_gives_its_caller_its_id_and_what_it_does() {
+    let input = json!({"command": "ls", "run_in_background": true, "timeout": 5});
+    let call = |agent_id: Option<&str>, agent_type: Option<&str>| ToolCall {
+        caller: Caller {
+            agent_id: agent_id.map(str::to_owned),
+            agent_type: agent_type.map(str::to_owned),
+        },
+        id: "toolu_1".to_owned(),
+        cwd: "/work/tree".into(),
+        tool: ToolUse::Shell {
+            command: "ls".to_owned(),
+            background: true,
+            input: input.clone(),
+        },
+    };
+    assert_eq!(
+        read(&tool_event("PreToolUse", "Bash", &input)),
+        Some(HookEvent::PreTool(call(None, None)))
+    );
+    let mut helper: Value =
+        serde_json::from_slice(&tool_event("PostToolUse", "Bash", &input)).expect("an event");
+    helper["agent_id"] = json!("a1");
+    helper["agent_type"] = json!("lead:helper");
+    let of_helper = call(Some("a1"), Some("lead:helper"));
+    assert_eq!(
+        read(&event(&helper)),
+        Some(HookEvent::ToolReturned(of_helper.clone()))
+    );
+    helper["hook_event_name"] = json!("PostToolUseFailure");
+    assert_eq!(
+        read(&event(&helper)),
+        Some(HookEvent::ToolFailed(of_helper))
+    );
+}
+
+#[test]
+fn each_tool_gives_the_fields_a_guard_judges() {
+    for tool in ["Edit", "Write", "MultiEdit"] {
+        assert_eq!(
+            used(tool, &json!({"file_path": "/a", "content": "x"})),
+            Some(ToolUse::FileWrite {
+                path: "/a".to_owned()
+            }),
+            "{tool}"
+        );
+    }
+    assert_eq!(
+        used("NotebookEdit", &json!({"notebook_path": "/n.ipynb"})),
+        Some(ToolUse::FileWrite {
+            path: "/n.ipynb".to_owned()
+        })
+    );
+    for (tool, input, given) in [
+        ("Agent", json!({"prompt": "x"}), ["", "", ""]),
+        (
+            "Task",
+            json!({"subagent_type": "a", "model": null}),
+            ["a", "", ""],
+        ),
+        (
+            "Agent",
+            json!({"subagent_type": "a", "model": "m", "isolation": "worktree"}),
+            ["a", "m", "worktree"],
+        ),
+    ] {
+        let mut given = words(&given).into_iter();
+        assert_eq!(
+            used(tool, &input),
+            Some(ToolUse::Agent {
+                subagent_type: given.next().flatten(),
+                model: given.next().flatten(),
+                isolation: given.next().flatten(),
+            }),
+            "{input}"
+        );
+    }
+    for input in [json!({"task_id": "a1"}), json!({"shell_id": "a1"})] {
+        assert_eq!(
+            used("TaskStop", &input),
+            Some(ToolUse::TaskStop {
+                task: "a1".to_owned()
+            }),
+            "{input}"
+        );
+    }
+    assert_eq!(used("Monitor", &json!({})), Some(ToolUse::Monitor));
+    assert_eq!(
+        used("Read", &json!({"file_path": "/a"})),
+        Some(ToolUse::Other)
+    );
+}
+
+#[test]
+fn a_subagent_event_gives_the_subagent() {
+    let given = |name: &str| {
+        read(&event(&json!({
+            "hook_event_name": name, "agent_id": "a1", "agent_type": "lead:helper",
+        })))
+    };
+    let caller = Caller {
+        agent_id: Some("a1".to_owned()),
+        agent_type: Some("lead:helper".to_owned()),
+    };
+    assert_eq!(
+        given("SubagentStart"),
+        Some(HookEvent::SubagentStart(caller.clone()))
+    );
+    assert_eq!(given("SubagentStop"), Some(HookEvent::SubagentStop(caller)));
+}
+
+#[test]
+fn an_event_that_cannot_be_judged_gives_none() {
+    let mut no_id: Value =
+        serde_json::from_slice(&tool_event("PreToolUse", "Bash", &json!({"command": "ls"})))
+            .expect("an event");
+    no_id["tool_use_id"] = json!("");
+    for bytes in [
+        b"not json".to_vec(),
+        event(&json!({"tool_name": "Bash"})),
+        event(&no_id),
+        tool_event("Stop", "Bash", &json!({"command": "ls"})),
+        tool_event("PreToolUse", "Bash", &json!({})),
+        tool_event(
+            "PreToolUse",
+            "Bash",
+            &json!({"command": "ls", "run_in_background": "yes"}),
+        ),
+        tool_event("PreToolUse", "Edit", &json!({"path": "/a"})),
+        tool_event("PreToolUse", "Agent", &json!({"model": 5})),
+        tool_event("PreToolUse", "TaskStop", &json!({})),
+    ] {
+        assert_eq!(read(&bytes), None, "{}", String::from_utf8_lossy(&bytes));
+    }
+}
+
+#[test]
+fn a_changed_input_and_a_starting_context_are_the_harness_s_answers() {
+    let parsed = |text: String| serde_json::from_str::<Value>(&text).expect("JSON");
+    assert_eq!(
+        parsed(updated_input(&json!({"command": "ls", "timeout": 5}))),
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "updatedInput": {"command": "ls", "timeout": 5},
+        }})
+    );
+    assert_eq!(
+        parsed(starting_context("Read it")),
+        json!({"hookSpecificOutput": {
+            "hookEventName": "SubagentStart",
+            "additionalContext": "Read it",
+        }})
+    );
 }
