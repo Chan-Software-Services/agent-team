@@ -219,8 +219,8 @@ review_text() {
 - a-ready (proj, approved, priority 1, S): "
   assert_contains "$output" "step 7a landed"
   assert_contains "$output" "## Waits on Daniel
-- b-daniel (proj, proposed, priority 1, S)"
-  assert_contains "$output" "- c-daniel (proj, approved, priority 1, S): "
+- c-daniel (proj, approved, priority 1, S): "
+  assert_contains "$output" "- b-daniel (proj, proposed, priority 1, S)"
   assert_contains "$output" "Daniel named"
   assert_contains "$output" "## Waits on the team
 - d-team (proj, approved, priority 1, S): "
