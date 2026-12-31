@@ -673,7 +673,7 @@ fn a_text_with_no_pictures_line_is_left_whole() {
 
 #[test]
 fn each_question_takes_its_own_pictures_and_their_lines_name_the_looks() {
-    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\n  - **Pictures:** /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
+    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\n  - **Pictures:** /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png, /a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
     let pictured = pictures::read(text, 10, at_root)
         .expect("no fault")
         .expect("pictured");
@@ -772,13 +772,39 @@ fn a_one_line_fence_and_the_other_fences_mark_hide_no_picture() {
 }
 
 #[test]
+fn a_fence_closes_only_on_a_bare_run_of_its_own_mark_at_least_as_long_as_its_opener() {
+    for before in [
+        "```\n```bash\n**Q2** - quoted\n```",
+        "````\n```\n**Q2** - quoted\n```\n````",
+        "```bash\n**Q2** - quoted\n  ````  ",
+    ] {
+        let text = format!("**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png");
+        let pictured = pictures::read(&text, 10, at_root)
+            .expect("no fault")
+            .expect("pictured");
+        assert_eq!(
+            pictured.first,
+            section(
+                &format!("**Q1** - Run it?\n{before}\nPictures: A"),
+                &["/a/A-phone.png"]
+            )
+        );
+        assert_eq!(pictured.followed_by, []);
+    }
+}
+
+#[test]
 fn a_pictures_line_after_a_fence_that_never_closes_is_refused() {
-    assert_eq!(
-        faults_of("**Q1** - Run it?\n```\nPictures: /a/A-phone.png"),
-        [
-            "the line \"Pictures: /a/A-phone.png\" stands after a code fence that never closes, so close the fence"
-        ]
-    );
+    for before in ["```", "```\n```bash\n**Q2** - quoted\n```\n```"] {
+        assert_eq!(
+            faults_of(&format!(
+                "**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png"
+            )),
+            [
+                "the line \"Pictures: /a/A-phone.png\" stands after a code fence that never closes, so close the fence"
+            ]
+        );
+    }
 }
 
 fn second_line(place: &str, line: &str) -> String {

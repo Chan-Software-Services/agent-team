@@ -806,10 +806,14 @@ fn a_pr_carries_a_ticket_whose_only_open_box_is_inside_a_code_fence_and_none_wit
     world.ticket("01-slug", &["- [x] done", "```", "- [ ] quoted", "```"]);
     world.ticket("02-slug", &["~~~", "- [ ] quoted", "~~~", "- [ ] not done"]);
     world.ticket("03-slug", &["```one line```", "- [ ] not done"]);
+    world.ticket("04-slug", &["````", "```", "- [ ] quoted", "```", "````"]);
+    world.ticket("05-slug", &["```", "```bash", "- [ ] quoted", "```"]);
     let list = json!([
         world.listed("01", "ready"),
         world.listed("02", "ready"),
         world.listed("03", "ready"),
+        world.listed("04", "ready"),
+        world.listed("05", "ready"),
     ]);
     let events = world.pr(&world.code_listing(&list)).unwrap();
     let carried: Vec<&str> = events
@@ -817,7 +821,7 @@ fn a_pr_carries_a_ticket_whose_only_open_box_is_inside_a_code_fence_and_none_wit
         .filter(|event| event["event"] == "ticket-done")
         .map(|event| event["ticket"].as_str().unwrap())
         .collect();
-    assert_eq!(carried, ["01"]);
+    assert_eq!(carried, ["01", "04", "05"]);
 }
 
 #[test]
