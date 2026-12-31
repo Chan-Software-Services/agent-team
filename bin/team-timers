@@ -501,8 +501,9 @@
 #                     and writes the cost samples of what ended; once that went well,
 #                     team-capacity load --json, whether the cores are full and since when, kept in
 #                     the health record and logging nothing; then team-capacity place
-#                     --quiet, which puts each live team session in its task's slice again (one
-#                     the claude daemon restarted, say) and logs only those it placed.
+#                     --quiet, which puts each live team session in its task's slice again, and the
+#                     coordinator and the assistant in theirs (one the claude daemon restarted,
+#                     say), and logs only those it placed.
 #              level  On the holder, after the capacity step, every run: team-level tick, which in
 #                     automatic mode picks the level from the readings and records each change,
 #                     logged as the line it prints and posted nowhere (the posted digest lists

@@ -72,6 +72,7 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 | `min_gib` | 2 | the slice's `MemoryHigh` floor, for the same reason |
 | `load_per_core` | 1.5 | the load per core at or above which the cores are full, so new work waits ("Full cores" below) |
 | `quota_reserve` | 95 | the week's usage, in percent, at or above which `admit` refuses a session's launch ("The week's reserve" below), above 0 and at most 100; 100 turns the check off |
+| `lead_memory_gib` | 2 | the memory `install` protects for the lead slice, taken last, 0 or more; 0 protects none ("The lead slice" below) |
 
 The evidence for the defaults is the plan's deep dive of 2026-11-01: 13 sessions at 0.3 to 0.55 GiB each; a Conventioner stack 0.6 GiB in use against 2.8 GiB of limits; one heavy run 4 to 6 GiB; a gate about 2.2 GiB (T19's measure); and Daniel's programs about 9.8 GiB of 30.6 GiB, which leaves `(30.6 - 9.8 - 4) / 30.6`, 0.55, so full is what a normal day allows.
 `min_gib` is the coordinator's call of 2026-11-01, the memory twin of `min_cores`.
@@ -86,12 +87,12 @@ Each machine's values, which the coordinator sets in its `capacity.json`, but fo
 | VPS | the value Daniel set | the cores above the host's limit, and 1 more; raised by hand if the host limits it again | the default |
 | Laptop | the default | 2 | the default |
 
-The host's limit is the figure the host's plan or its notice gives.
+The host's limit is the figure the host's plan or its notice gives, written beside the setting when it is set (`sops/machine-setup.md`, "The team's resources").
 No cap drops by itself when a host limits the machine, by Daniel's decision.
 
 ## The budget
 
-With `T` the memory total, `C` the cores, `s` the level's share (0 for none), and `O_m` and `O_c` what the other programs use (Daniel's own, the coordinator and the claude daemon's spare sessions among them):
+With `T` the memory total, `C` the cores, `s` the level's share (0 for none), and `O_m` and `O_c` what the other programs use (Daniel's own and the claude daemon's spare sessions among them):
 
 - the memory budget is `max(0, min(s * T, T - O_m - reserve_gib))`, from the newest reading;
 - the CPU budget is `max(0, min(s * C, C - O_c - reserve_cores))`, from the newest reading with CPU, or `s * C` when none has.
@@ -196,6 +197,11 @@ On Linux, raising `reserve_cores` is what lowers the total, never lowering `core
 macOS has no cgroups, so its backend is admission and stow only.
 It counts RAM alone: its readings have no per-process swap figure, so a process's memory is its resident memory and `team_swap` is 0.
 It sets no OOM priority either ("OOM priority" below).
+Nothing there puts the coordinator, the assistant and `teamd` before the workers, and memory cannot be protected on macOS.
+Both ways macOS has for CPU were tried on the laptop, an M1, on 2026-12-26, with a fixed job at normal priority beside eight busy loops, the machine busy with the team's own work:
+`nice` did nothing, the job taking 9.2 to 9.5 s beside loops at `nice -n 10` and 8.9 to 9.9 s beside loops at normal priority;
+`taskpolicy -c utility` protected the job, but a command started so took about 2 to 3 times as long itself while other work ran at normal priority.
+So there admission and the runs' cores limit are what hold a pile-up back.
 As on Linux, it holds admission by reservation, stowing and the automatic level, all from the readings, which find each task's processes by their working directory and descent (see "Readings").
 New work waits while the cores are full there too, by the same figure and the same table ("Full cores" below), the load read with `sysctl`.
 It holds the team's containers' CPU with `docker update --cpus`, as "The limits" says, and their memory inside Docker Desktop's VM, whose size Daniel sets in Docker Desktop's Settings, Resources.
@@ -208,7 +214,7 @@ On Linux every worker session, heavy run and gate run sits in one systemd user s
 Each task's work is in a slice of its own inside it, `agent-team-T<n>.slice`, so each task's memory and CPU are measured apart.
 systemd nests a slice under every dash prefix of its name, so `agent-team-T175.slice` sits in `agent.slice/agent-team.slice/`, and a new slice name must keep that rule in mind.
 
-`team-capacity install` writes `~/.config/systemd/user/agent-team.slice` and, for each gate daemon unit no-mistakes wrote there (`no-mistakes-daemon-<hash>.service`), a drop-in `agent-team.conf` holding `Slice=agent-team.slice`, then reloads the user manager.
+`team-capacity install` writes `~/.config/systemd/user/agent-team.slice` and, for each gate daemon unit no-mistakes wrote there (`no-mistakes-daemon-<hash>.service`), a drop-in `agent-team.conf` holding `Slice=agent-team.slice`, with the lead slice's units and `teamd`'s drop-in ("The lead slice" below), then reloads the user manager.
 It is Daniel's yes, as `team-timers enable` is.
 The drop-in is a file of its own in the unit's `.d` directory, never an edit of the unit no-mistakes writes.
 The same drop-in names the daemon's GitHub login: when `bin/lib/worker-login` names the worker login and it is usable on the machine, it adds one `Environment=` line naming that login's gh directory as `GH_CONFIG_DIR` and setting `GH_TOKEN` and `GITHUB_TOKEN` empty, each assignment quoted, so the gate pushes and opens its pull requests on that login whatever token the user manager's environment holds.
@@ -216,9 +222,106 @@ With the login off the drop-in is the one above, and with it on but not usable `
 The gate's daemon takes the slice and the login only when it restarts: `install` restarts a running one outside the slice, or on another login than its drop-in names, with `no-mistakes daemon restart`, never `--force`, which refuses while a pipeline runs, and then says to run `install` again once no gate runs.
 
 Docker's containers are not in the slice: rootful Docker keeps them in its own cgroups (its driver is `systemd`, cgroup v2), so a stack's memory is held by its own `mem_limit`s.
-The coordinator and Daniel's own sessions are never in the slice.
+The coordinator is never in it: it sits in the lead slice with the assistant and `teamd` ("The lead slice" below), and Daniel's own sessions are in neither slice, unless a claude daemon that `teamd` started runs them ("The lead slice" below).
 A browser a worker starts stays in the scope it was started in, its session's or its `team-heavy` run's, because the session's environment names no D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS` is `disabled:` in every worker's settings but an ops launch's, which starts no browser): Chromium otherwise asks the user manager to move it into an `app-*.scope` in `app.slice`, which has no limit.
 The walk view's unit, `agent-team-walk-view`, is started with the user manager's own environment, bus included, so `walk-view` gives its Chromium none, and it stays in the unit, under its `MemoryMax`.
+
+## The lead slice
+
+On Linux the coordinator, the assistant and `teamd` come before the workers: they sit in a slice of their own, `agent-lead.slice`, in `agent.slice` beside `agent-team.slice`, since the kernel shares CPU by weight only among the children of one parent.
+On macOS nothing does this ("On macOS" above).
+
+- **CPU.** The slice has `CPUWeight=1000` where every other has the default 100.
+  A weight counts only while programs want more CPU than there is: then the lead slice gets ten parts for the workers' one, and while the leads are idle it takes nothing from the workers.
+- **Memory.** The slice has `MemoryLow` of `lead_memory_gib`, 2 GiB by default: on 2026-12-26 the coordinator used 0.4 GiB, the assistant 0.3 and `teamd` 0.2, and the rest is for the commands they start.
+  A command one of them starts stays in the slice, at its weight and under no CPU quota, a build of `teamd` or `team` (`teamd_build`) too, unless it goes to a unit or scope of another slice: a run that `team-heavy` puts in `agent-team.slice`, as it does the check commands of `team-merge` and `team-checks`, the walk view (`walk-view try`), whose unit is in `agent-team.slice`, and a compile that goes through the team's compile server ("The compile server" below).
+  The kernel takes memory under `MemoryLow` last, after all it can take elsewhere.
+  It is not `MemoryMin`, under which the kernel would kill another program before it took that memory.
+  What the three do not use of it goes to the workers: with `memory_recursiveprot` the kernel shares the protection of `agent.slice` that no child claims among its children by their use, so at 0.9 GiB for the three, up to about 1.1 GiB of the workers' memory is protected against Daniel's own programs too.
+- **Every slice above.** Protection counts only as far as every slice above has it: `agent.slice`, which `install` gives the same `MemoryLow`, then `user@<uid>.service`, `user-<uid>.slice` and `user.slice`, which belong to root ("The root step" below).
+  Without the root step the CPU part works and the memory part does nothing.
+
+`team-capacity install`, on Daniel's yes, writes `agent-lead.slice` and `agent.slice` in `~/.config/systemd/user/`, and, where `teamd`'s service exists, a drop-in that puts it in the lead slice (`Slice=agent-lead.slice`).
+It does not restart `teamd`, which moves at its next restart (`~/agent-team/target/release/teamd service restart`).
+`team-capacity place` moves each live session named exactly `coordinator` or `assistant` into a scope of its own in the slice, `agent-lead-<id>.scope` or, as under "Placement" below, `agent-lead-<id>-<pid>.scope`; a load check's `T0-assistant` is not one of them.
+It does nothing for them until `install` has written the slice.
+`bin/claude-coordinator` and `bin/claude-assistant` run it right after the launch, where a failure is a warning and the launch stands, and the heartbeat runs it too, so a session the claude daemon restarted is back within five minutes.
+Linux moves no memory already allocated, so what a session held before it was placed is not protected; its CPU weight counts at once.
+A session that grew before it was placed gets its protection by being started again with its launcher.
+
+Where the heartbeat starts the coordinator while no claude daemon runs, as after a reboot of a headless host, the daemon is born in `teamd`'s service, in the lead slice, and stays there.
+It, its spare sessions and any session of Daniel's that it starts then run at the leads' weight, and what a worker's session held before `place` moved it out stays counted in the slice, against `lead_memory_gib`.
+`team-capacity check` does not show this; `systemctl --user status agent-team-teamd.service` lists what the service holds.
+
+The lead slice changes nothing in a reading: the coordinator and the assistant, started in the team home, count among the team's processes, as before, so no budget changes for them, and their kill priority is not raised.
+
+### The root step
+
+Once on each Linux machine, after `team-capacity install`, Daniel gives the three slices above the same `MemoryLow`.
+Only Daniel runs these commands, from an account with `sudo`; `team` is the team's account (`sops/own-user.md`), and `2G` is the machine's `lead_memory_gib`.
+
+```sh
+uid=$(id -u team)   # `id -u` when the team runs in your own account
+sudo mkdir -p /etc/systemd/system/user.slice.d "/etc/systemd/system/user-${uid:?}.slice.d" "/etc/systemd/system/user@${uid:?}.service.d"
+printf '[Slice]\nMemoryLow=2G\n' | sudo tee /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-${uid:?}.slice.d/agent-team-lead.conf"
+printf '[Service]\nMemoryLow=2G\n' | sudo tee "/etc/systemd/system/user@${uid:?}.service.d/agent-team-lead.conf"
+sudo systemctl daemon-reload
+```
+
+To check it, run `~/agent-team/bin/team-capacity check` in the team's account: it names each slice whose `memory.low` is under the setting, so after the root step it has no such line.
+
+To undo it, remove the three files and reload:
+
+```sh
+uid=$(id -u team)   # `id -u` when the team runs in your own account
+sudo rm /etc/systemd/system/user.slice.d/agent-team-lead.conf "/etc/systemd/system/user-${uid:?}.slice.d/agent-team-lead.conf" "/etc/systemd/system/user@${uid:?}.service.d/agent-team-lead.conf"
+sudo systemctl daemon-reload
+```
+
+### The drill
+
+The tests show that the settings are made and checked; only this drill shows their effect, in at most two minutes.
+Daniel or the coordinator runs it in bash in the team's account, after `install`, the root step and a new start of the coordinator and the assistant, with no program of Daniel's own busy.
+The two times below tell something only where the workers' quota is at least half the cores: under that, the quota alone leaves the lead slice most of the cores, so the drill shows nothing about CPU there and only its memory lines count.
+`systemctl --user show -p CPUQuotaPerSecUSec agent-team.slice` prints the quota in seconds of CPU a second, so `8s` is eight cores.
+
+The job is one process a core, each with a fixed count to reach, so the two slices must compete.
+It is timed in the lead slice alone, then beside a load that fills the workers' slice:
+
+```sh
+job='for i in $(seq "$(nproc --all)"); do bash -c "n=0; while ((n < 3000000)); do ((n += 1)); done" & done; wait'
+lead() { time systemd-run --user --scope --quiet --expand-environment=no --slice=agent-lead.slice bash -c "$job"; }
+lead                                   # alone
+systemd-run --user --scope --quiet --expand-environment=no --slice=agent-team.slice --unit=agent-drill-load \
+  bash -c 'for i in $(seq "$(nproc --all)"); do timeout 60 bash -c "while :; do :; done" & done; wait' &
+sleep 5
+lead                                   # beside the full workers' slice
+systemctl --user stop agent-drill-load.scope
+```
+
+Then read what each lead's scope holds beside what its processes have:
+
+```sh
+for scope in $(systemctl --user list-units --no-legend --plain 'agent-lead-*.scope' | awk '{ print $1 }'); do
+  dir=/sys/fs/cgroup$(systemctl --user show -p ControlGroup --value "$scope")
+  held=$(($(awk '$1 == "anon" { print $2 }' "$dir/memory.stat") + $(<"$dir/memory.swap.current")))
+  own=$(for pid in $(<"$dir/cgroup.procs"); do cat "/proc/$pid/smaps_rollup"; done 2>/dev/null |
+    awk '$1 == "Anonymous:" || $1 == "SwapPss:" { sum += $2 } END { printf "%.0f", sum * 1024 }')
+  echo "$scope holds $((held / 1048576)) MiB of $((own / 1048576)) MiB"
+done
+~/agent-team/bin/team-capacity check
+```
+
+What to expect:
+
+- Where the quota is at least half the cores, the second time is at most about 1.3 times the first, since at ten to one the job keeps ten elevenths of the cores.
+  A second time near twice the first is what equal weights give, and opens a fix.
+- There is a line for the coordinator's scope and one for the assistant's, each holding at least half of what its processes have, and `check` has no line about either session.
+  A scope that holds less was placed late: start that session again with its launcher.
+
+To stop it early, run `systemctl --user stop agent-drill-load.scope`, which ends the load; each loop ends by itself after 60 seconds, and the job ends when it has counted.
+
+Write both times and the scope lines into the queue item the coordinator keeps for the drill, since it is what shows the effect on Linux.
 
 ## The compile server
 
@@ -248,7 +351,7 @@ The user manager cannot add the session to the old scope instead: its `AttachPro
 A session's use in a reading is the scope of the two its process runs in, and its process tree's while it runs in neither (restarted, before `place` moves it), so the old scope's processes count for the task alone, through its slice.
 `team-worker` runs `place <id>` for its new session right after the launch, which the claude daemon may not list yet, or list with no running process: with ids, `place` reads the list again once a second until the session is placeable or `TEAM_CAPACITY_PLACE_SECONDS` (30) have passed since that id's wait began.
 With ids, a call that fails saying a process is gone (`No such process`, a short-lived process of the tree that ended before the call) is tried again 1 second apart, within the same seconds; any other failure gets the one retry.
-An id listed under a name that is no team session fails at once, since a name does not change.
+An id listed under a name that is neither a team session's nor a lead's ("The lead slice") fails at once, since a name does not change.
 A session it still cannot place is a warning, and the launch stands.
 `place` with no ids, the heartbeat's and the doctor's fix, waits for nothing and retries a failed call once, so the heartbeat's `capacity` step stays within its time limit.
 Once all of a scope's processes end, systemd removes the scope, failed or not: `place` starts it with `CollectMode` `inactive-or-failed`, since a scope the kernel kills for memory ends `failed` (`Result=oom-kill`) and would otherwise stay loaded until a `reset-failed`.
@@ -259,7 +362,7 @@ The tests use a stub for the `busctl` call; a worker probes the user manager onl
 
 ## Readings
 
-The heartbeat's `capacity` step runs `team-capacity sample` on the lease holder every run, every 5 minutes, then, when that went well, `team-capacity load --json` for the health record ("Full cores" below), then `team-capacity place --quiet`, which places again any live team session outside its slice (one the claude daemon restarted, say, as "Placement" says).
+The heartbeat's `capacity` step runs `team-capacity sample` on the lease holder every run, every 5 minutes, then, when that went well, `team-capacity load --json` for the health record ("Full cores" below), then `team-capacity place --quiet`, which places again any live team session, the coordinator and the assistant included, outside its slice (one the claude daemon restarted, say, as "Placement" says).
 Each reading goes to `~/.local/state/agent-team/capacity/readings.jsonl`, kept for 24 hours.
 Its machine's part (`bin/lib/reading.sh`) is the memory, what the other programs use, the 5-minute load average (`load: {five, cpus}`, null when it cannot be read) and the team's processes, found by their working directory, their descent and, on Linux, their place in `agent-team.slice`, their CPU read against a snapshot of the last reading's, `procs.tsv` beside the readings.
 A snapshot misses a process that started and ended between two readings (a test, a compiler, a `shellcheck`), so on Linux the team's CPU is its slice's instead: each reading keeps `agent-team.slice`'s `CPUUsageNSec` as `team_cpu_nsec` (null off Linux, when the user manager does not answer, or with no counter).
@@ -407,7 +510,7 @@ That is the newest usage reading's that holds the week while that reading is at 
 `admit` judges level none, then memory, then the CPU, then the week, and refuses a `session:<role>` kind with exit 75 while the week's use is at or over `quota_reserve` before its reset: `no room for session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00`.
 The line rounds the use down, while the check compares the use unrounded.
 The reserve stops launches alone: running sessions go on, and no `stack:` or `gate` admission and no heavy or test run is refused for it.
-T0 and ops are never asked, and the coordinator and the assistant start from scripts that ask `team-capacity` nothing.
+T0 and ops are never asked, and the coordinator and the assistant start from scripts that ask `team-capacity` for no admission.
 A week that is not known admits the launch, a dry run too, with one line on stderr saying why, such as `team-capacity: the week's usage was last read 61 min ago, so its reserve is not held`: a reading over 60 minutes old, a window that has reset since its reading, no reading, or a `team-quota` that fails.
 While the week is held, `team-capacity plan` says so in a line of its own before its lists, and fits no stowed task and no refused launch, so no `level-resume` or `level-launch` finding names one.
 `team queue list` then says `no room: the week is at ...`, unless it has an earlier reason (level none, no budget, over budget, full cores), so no `queue-ready` finding names a proposal.
@@ -662,6 +765,8 @@ It warns when the load average cannot be read, since new work is then admitted b
 It fails when the user's systemd does not answer or its cgroup does not delegate `cpu` and `memory`, which only Daniel can change (a `user@.service` drop-in, with sudo), since the level's limits need the slice; `team-resume`, which stops on any FAIL, and `team-load-check`, which stops on every FAIL but the gate's and other projects', stop there too.
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
+For the lead slice it warns when `agent-lead.slice`, `agent.slice` or, where `teamd`'s service exists, `teamd`'s drop-in is not as `install` writes it, when `teamd` runs outside the slice, when the slice's `cpu.weight` is not ten times `agent-team.slice`'s, and, once the slice is installed, when a live coordinator or assistant runs outside it.
+Unless `lead_memory_gib` is 0 it also warns when a slice above the leads has a `memory.low` under the setting (for `user.slice`, `user-<uid>.slice` and `user@<uid>.service` its fix is the root step), when `/sys/fs/cgroup` is mounted without `memory_recursiveprot`, and when a lead's scope holds under half of the memory its processes have of their own (its fix: start that session again with its launcher).
 It warns, naming `team-capacity place`, when a process in `agent-team.slice` runs below the team's OOM priority 1000 ("<n> team process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at <value>)"), on Linux only.
 On Linux it warns when a server listens on the compile server's port while the team's unit is not active ("a compile server that is not the team's listens on port <n>, under the limits of whoever started it"; "The compile server").
 It warns on what the task slots left, which nothing reads since levels replaced them: `~/.config/agent-team/slots.json`, `~/.local/state/agent-team/slots/` (their readings) and `~/.local/state/agent-team/slots.lock`, naming whichever are present, its fix `rm -r` of them.
