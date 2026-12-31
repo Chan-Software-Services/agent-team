@@ -481,6 +481,49 @@ Nothing waits on you.
   assert_equal "${lines[-1]}" "- Week: no quota reading yet"
 }
 
+@test "draft says today, or the hours before the reset, of the day launches stop, and nothing with no forecast" {
+  draft_views
+  # forecast_reply <forecast as JSON>
+  forecast_reply() {
+    stub_reply team-quota "{\"schema\": \"team-quota/1\", \"reading\": {\"at\": \"2026-11-24T21:50:00Z\"}, \"age_minutes\": 12, \"fresh\": true,
+      \"windows\": [{\"name\": \"seven_day\", \"used\": 62, \"resets_at\": \"2026-11-30T01:00:00Z\", \"reset\": false}], \"forecast\": $1}"
+  }
+  local week="- Week: 38% left, resets Mon 09:00" clause="; at the last day's rate launches stop about"
+
+  # 08:00 UTC on the 25th is 16:00 of the digest's own day in Taipei.
+  forecast_reply '{"at": "2026-11-25T08:00:00Z"}'
+  run_bin -0 team-digest draft
+  assert_equal "${lines[-1]}" "$week$clause today, 5 days before that (a rough guess)"
+  forecast_reply '{"at": "2026-11-29T05:00:00Z"}'
+  run_bin -0 team-digest draft
+  assert_equal "${lines[-1]}" "$week$clause Sun, 20 hours before that (a rough guess)"
+  forecast_reply '{"at": "2026-11-30T00:40:00Z"}'
+  run_bin -0 team-digest draft
+  assert_equal "${lines[-1]}" "$week$clause Mon, under an hour before that (a rough guess)"
+  forecast_reply null
+  run_bin -0 team-digest draft
+  assert_equal "${lines[-1]}" "$week"
+}
+
+# team-quota is the real one here: the day launches stop comes from the machines' day files.
+@test "draft names the day launches stop when the week runs out before its reset" {
+  draft_views
+  ln -f "$BATS_RUN_TMPDIR/shared/bin/team-quota" "$CODE_CHECKOUT/bin/team-quota"
+  local now read_at resets
+  now=$(date +%s)
+  read_at=$((now - 60))
+  resets=$(date -u -d "@$((now + 120 * 3600))" +%FT%TZ)
+  # 40 points in a day, so the 45 left before launches stop at 95% last 27 hours, 93 hours before
+  # the reset.
+  day_reading vps $((read_at - 24 * 3600)) 10 "$resets"
+  day_reading vps "$read_at" 50 "$resets"
+
+  TEAM_DIGEST_NOW=$now run_bin -0 team-digest draft
+  assert_equal "${lines[-1]}" "- Week: 50% left, resets $(TZ=Asia/Taipei date -d "$resets" '+%a %H:%M'); \
+at the last day's rate launches stop about $(TZ=Asia/Taipei date -d "@$((read_at + 27 * 3600))" +%a), \
+4 days before that (a rough guess)"
+}
+
 @test "draft's period runs from the last posted digest, and its lists stop at 15 merged or opened and 10 findings" {
   draft_views
   local i

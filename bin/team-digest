@@ -54,13 +54,15 @@
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
 #   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
-#     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
-#     quota reading yet"; then each notice of a digest source (quota, github and tmp, which teamd
-#     keeps and never posts), as team notice list --digest prints it, oldest first; each
-#     alert of this machine's janitor report of the day at now, janitor/<local date>.md, "- Docker:
-#     <kind>: <alert>"; and each level.jsonl change of the period, "- Resources: auto lowered (or
-#     raised) the team to <level> at <ddd HH:MM>: <reason>" or "- Resources: <by> set the team to
-#     <mode> <level> at <ddd HH:MM>", in the zone.
+#     HH:MM>" in the zone; when the status gives a forecast, "; at the last day's rate launches stop
+#     about <ddd or today>, <time> before that (a rough guess)" after it, the time between the
+#     forecast and the reset in days from 48 hours on and in hours under that; ", read <n> min ago"
+#     after it when the reading is stale; or "- Week: no quota reading yet"; then each notice of a
+#     digest source (quota, github and tmp, which teamd keeps and never posts), as team notice list
+#     --digest prints it, oldest first; each alert of this machine's janitor report of the day at
+#     now, janitor/<local date>.md, "- Docker: <kind>: <alert>"; and each level.jsonl change of the
+#     period, "- Resources: auto lowered (or raised) the team to <level> at <ddd HH:MM>: <reason>"
+#     or "- Resources: <by> set the team to <mode> <level> at <ddd HH:MM>", in the zone.
 #   **Topics**: each open topic, "- <task> <title> <#thread>: session <live, stowed or none>, last
 #     message <n> min, h or days ago", its session live when claude agents --json lists <task>-topic
 #     ("unknown" when that cannot be read), and the last message's time from the thread's
@@ -306,13 +308,35 @@ head_line() {
   echo "**Digest: $2**, $(TZ=$ZONE LC_ALL=C date -d "@$shown" '+%a %F %H:%M') $ZONE$due"
 }
 
+# What the week's line says of the day launches stop, in the zone: stop_clause <forecast's at>
+# <resets_at>
+stop_clause() {
+  local at end day hours gap
+  at=$(date -d "$1" +%s 2>/dev/null) && end=$(date -d "$2" +%s) || return 0
+  day=$(TZ=$ZONE LC_ALL=C date -d "@$at" '+%F %a')
+  if [[ ${day% *} > $(TZ=$ZONE date -d "@$NOW" +%F) ]]; then day=${day#* }; else day=today; fi
+  hours=$(((end - at + 1800) / 3600))
+  if ((end - at >= 48 * 3600)); then
+    gap="$(((hours + 12) / 24)) days"
+  elif ((end - at < 3600)); then
+    gap="under an hour"
+  elif ((hours == 1)); then
+    gap="1 hour"
+  else
+    gap="$hours hours"
+  fi
+  echo -n "; at the last day's rate launches stop about $day, $gap before that (a rough guess)"
+}
+
 # The week line of team-quota status --json's object <quota>, or its unread line: week_line <quota>
 week_line() {
-  local error reading used resets reset stale age
+  local error reading used resets reset stale age stop resets_at
   json_vars error=.error reading='.reading != null' \
     used='[.windows[]? | select(.name == "seven_day")][0].used | numbers | floor' \
     resets='[.windows[]? | select(.name == "seven_day")][0].resets_at' \
-    reset='[.windows[]? | select(.name == "seven_day")][0].reset' stale='.fresh != true' age='.age_minutes | numbers | floor' <<<"$1"
+    reset='[.windows[]? | select(.name == "seven_day")][0].reset' stale='.fresh != true' age='.age_minutes | numbers | floor' \
+    stop='.forecast.at' <<<"$1"
+  resets_at=$resets
   if [[ -n $error ]]; then
     echo "-# Usage and warnings unread: $error"
   elif [[ $reading != true ]]; then
@@ -326,6 +350,7 @@ week_line() {
       echo -n "- Week: reset $resets, since the latest reading"
     else
       echo -n "- Week: $left% left, resets $resets"
+      [[ -z $stop ]] || stop_clause "$stop" "$resets_at"
     fi
     if [[ $stale == true && -n $age ]]; then echo ", read $age min ago"; else echo; fi
   fi

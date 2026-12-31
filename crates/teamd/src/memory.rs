@@ -837,9 +837,16 @@ fn dropped(
                 filing.put_right(&project, &own)?;
             }
             Some(_) | None => {
-                filing.unstage(id)?;
                 let ledger = writer.held().look(platform)?;
-                if !holds_another(&filing, &ledger, replay, proposal, &project, &memory)? {
+                let shared = holds_another(&filing, &ledger, replay, proposal, &project, &memory)?;
+                if !shared && held.as_deref().is_some_and(is_daniels) {
+                    return Err(refused(format!(
+                        "{} is a memory of Daniel's word, which a memory review's ask retires: dropping {id} would remove it",
+                        file.display()
+                    )));
+                }
+                filing.unstage(id)?;
+                if !shared {
                     unfiled = filing.unfile(&project, &memory.name)?;
                 }
             }
