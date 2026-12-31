@@ -7,6 +7,7 @@ use std::env;
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -32,6 +33,7 @@ const HERE: &str = "box-1";
 const GOOD: &str = "{\"reserve_cores\":2.25}\n";
 const BROKEN: &str = "{\"spare_cores\": 2}\n";
 const WITHHELD: &str = "(withheld: it looks like a secret)";
+const CAPACITY_RULE_BEFORE: &str = r#"include "capacity"; include "stack"; capacity_problems"#;
 
 thread_local! {
     static LOGGING: RefCell<Option<tracing::subscriber::DefaultGuard>> = const { RefCell::new(None) };
@@ -140,6 +142,7 @@ fn layout() -> Layout {
     let root = layout.root.path().to_path_buf();
     fs::create_dir_all(root.join("programs")).expect("the programs");
     jq(&root, "");
+    script(&root.join("programs/nproc"), "[ \"$1\" = --all ] && echo 8");
     let environment = Environment {
         search_path: Some(root.join("programs").into_os_string()),
         ..Environment::inside(&root)
@@ -723,6 +726,93 @@ fn a_file_corrected_while_its_problem_is_scanned_is_left_alone() {
     assert_eq!(town.read("capacity.json"), format!("{corrected}\n"));
     let repaired = |(said, _): &(String, String)| said == "repaired";
     assert!(!town.lines_of("capacity").iter().any(repaired));
+}
+
+#[test]
+fn a_broken_file_is_put_back_where_the_good_one_sets_the_base_and_ceiling() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    let good = "{\"base_cores\":4,\"ceiling_cores\":8}\n";
+    town.write("capacity.json", good);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write("capacity.json", BROKEN);
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(town.read("capacity.json"), good);
+    assert_eq!(
+        town.lines_of("capacity"),
+        [
+            said("good first", good),
+            said("broken", BROKEN),
+            said("repaired", good),
+        ]
+    );
+}
+
+#[test]
+fn a_ceiling_over_the_machines_cores_is_broken() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    let programs = town.root().join("programs");
+    fs::rename(programs.join("nproc"), programs.join("gnproc")).expect("Homebrew's name for it");
+    town.write("capacity.json", GOOD);
+    town.beat_at("2026-12-25T09:10:00Z");
+    town.write("capacity.json", "{\"ceiling_cores\":16}\n");
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(town.read("capacity.json"), GOOD);
+    assert_eq!(
+        town.problems(),
+        ["capacity.json: ceiling_cores is 16, over this machine's 8 cores"]
+    );
+}
+
+#[test]
+fn while_the_cores_cannot_be_counted_a_capacity_file_is_not_judged() {
+    let town = Town::new("2026-12-25T09:09:00Z");
+    town.good_at_nine_then_broken_at_two();
+    script(&town.root().join("programs/nproc"), "exit 1");
+    town.beat_at("2026-12-25T14:05:00Z");
+
+    assert_eq!(town.read("capacity.json"), BROKEN);
+    assert_eq!(town.lines_of("capacity"), [said("good first", GOOD)]);
+    let log = town.served.log.text();
+    assert!(log.contains("a setting could not be judged"), "{log}");
+}
+
+#[test]
+fn the_rule_a_teamd_from_before_the_core_count_runs_still_reads_the_library() {
+    let libraries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib");
+    let layout = layout();
+    let copy = layout.root.path().join("capacity.json");
+    let judged = |text: &str| {
+        fs::write(&copy, text).expect("a kept copy");
+        Command::new(program("jq"))
+            .args(["-rs", "-L"])
+            .arg(&libraries)
+            .arg(CAPACITY_RULE_BEFORE)
+            .arg(&copy)
+            .output()
+            .expect("jq runs")
+    };
+
+    for (text, starts) in [
+        (GOOD, "\n"),
+        (BROKEN, ": spare_cores is not a setting"),
+        (
+            r#"{"base_cores":8,"ceiling_cores":6}"#,
+            ": base_cores is 8, over ceiling_cores, 6\n",
+        ),
+    ] {
+        let found = judged(text);
+        let said = String::from_utf8_lossy(&found.stdout);
+        assert!(found.status.success(), "{text}: {found:?}");
+        assert!(said.starts_with(starts), "{text}: {said}");
+    }
+    for text in [r#"{"base_cores":4}"#, r#"{"ceiling_cores":6}"#] {
+        let found = judged(text);
+        let said = String::from_utf8_lossy(&found.stderr);
+        assert!(!found.status.success(), "{text}: {found:?}");
+        assert!(said.starts_with("jq: error"), "{text}: {said}");
+    }
 }
 
 #[test]

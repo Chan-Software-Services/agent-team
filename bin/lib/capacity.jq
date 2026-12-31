@@ -48,6 +48,14 @@ def capacity_problems($cpus):
       | if . == [] then "" else ": " + join("; ") end
     end;
 
+# The rule as a teamd from before it took the core count runs it, against the library as it is now:
+# what needs no core count is reported; else a file giving base_cores or ceiling_cores fails, with
+# an error such a teamd reads as unclear, not as a file that is not JSON, which it would put back.
+def capacity_problems:
+  capacity_problems(0) as $problems
+  | if $problems != "" or (.[0] | .base_cores == null and .ceiling_cores == null) then $problems
+    else error("base_cores and ceiling_cores are judged by the core count, not given here") end;
+
 # Every setting, the given ones (capacity.json's one object, or none) over the defaults, with
 # from: each key's source, "capacity.json" or "default".
 def capacity_settings:
