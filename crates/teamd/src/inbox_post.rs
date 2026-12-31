@@ -135,6 +135,7 @@ pub async fn post_list(
             },
             mention_owner: mention_owner && index == 0,
             flags: SUPPRESS_EMBEDS,
+            followed_by: Vec::new(),
         };
         let answered = posts::run(&shared, &named, job).await;
         let went_now = match answered {

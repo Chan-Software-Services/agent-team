@@ -1,9 +1,10 @@
 #![cfg(test)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use team_core::items;
+use team_core::items::pictures::{self, Section};
 use team_core::replay::{self, Machine, Replay};
 use team_model::ids::{ItemId, TaskId, WordId};
 
@@ -651,4 +652,95 @@ fn a_task_holds_an_answer_to_an_ask_until_the_word_it_came_by_is_voided() {
     assert!(holds(&[&asked, &answered]));
     assert!(!holds(&[&asked, &answered, &voided]));
     assert!(holds(&[&asked, &answered, &voided, &again]));
+}
+
+fn at_root(named: &str) -> Option<PathBuf> {
+    named.starts_with('/').then(|| PathBuf::from(named))
+}
+
+fn section(text: &str, pictures: &[&str]) -> Section {
+    Section {
+        text: text.to_owned(),
+        pictures: pictures.iter().map(PathBuf::from).collect(),
+    }
+}
+
+#[test]
+fn a_text_with_no_pictures_line_is_left_whole() {
+    let text = "Which name?\n\n**Q1** - **Name**: which one?\nThe Pictures: of last week are gone.";
+    assert_eq!(pictures::read(text, 10, at_root), Ok(None));
+}
+
+#[test]
+fn each_question_takes_its_own_pictures_and_their_lines_name_the_looks() {
+    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png\n  - **Pictures:** /a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.text,
+        "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: 1A, 1B\nPictures: 1B\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\nPictures: red.png\n"
+    );
+    assert_eq!(pictured.first, section("Two shapes.", &[]));
+    assert_eq!(
+        pictured.followed_by,
+        [
+            section(
+                "**Q1** - **Shape**: which one?\nPictures: 1A, 1B\nPictures: 1B",
+                &["/a/1A-phone.png", "/a/1A-desk.png", "/a/1B-phone.png"]
+            ),
+            section("**Q2** - **Name**: which name?", &[]),
+            section(
+                "**Q3** - **Colour**: which one?\nPictures: red.png",
+                &["/a/red.png"]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_round_with_no_text_before_its_first_question_starts_with_that_question() {
+    let text = "**Q1** - **Shape**: which one?\nPictures: /a/A-phone.png";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(
+            "**Q1** - **Shape**: which one?\nPictures: A",
+            &["/a/A-phone.png"]
+        )
+    );
+    assert_eq!(pictured.followed_by, []);
+}
+
+#[test]
+fn a_text_with_pictures_and_no_question_is_one_section() {
+    let text = "Which shape?\nPictures: /a/A-phone.png\nSay the letter.";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(
+            "Which shape?\nPictures: A\nSay the letter.",
+            &["/a/A-phone.png"]
+        )
+    );
+    assert_eq!(pictured.followed_by, []);
+}
+
+#[test]
+fn every_fault_of_the_pictures_is_given_together() {
+    let text = "Pictures: gone.png\n\n**Q1**\nPictures: /a/A-1.png, /a/B-1.png, /a/C-1.png\n\n**Q2**\nPictures:\n\n**Q3**\nPictures: /b/A-2.png, /b/A-3.png";
+    let faults = pictures::read(text, 2, at_root).expect_err("faults");
+    assert_eq!(
+        faults.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        [
+            "the round names gone.png, which is missing",
+            "Q2 names an empty path, which is missing",
+            "Q1 names 3 pictures, and one question takes 2",
+            "A is named under both Q1 and Q3, and a name means one look in the whole ask",
+        ]
+    );
 }

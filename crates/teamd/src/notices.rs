@@ -394,6 +394,7 @@ pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -
         mentions: DoorMentions::None,
         mention_owner: false,
         flags,
+        followed_by: Vec::new(),
     };
     let answered = posts::run(shared, "a notice's post", job).await;
     match answered {

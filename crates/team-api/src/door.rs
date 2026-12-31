@@ -115,6 +115,15 @@ pub struct PostJob {
     pub mention_owner: bool,
     #[serde(default)]
     pub flags: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followed_by: Vec<PostSection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostSection {
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<DoorAttachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

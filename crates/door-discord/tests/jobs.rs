@@ -754,6 +754,119 @@ fn post_sends_attachments_on_the_first_message_as_multipart() {
 }
 
 #[test]
+fn each_section_of_a_post_starts_its_own_message_and_the_owner_is_mentioned_on_the_first() {
+    let fixture = Fixture::new();
+    let names = ["1A.png", "1B.png", "2A.png"];
+    let [first, second, third] = names.map(|name| fixture.file(name, PNG));
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![
+            ok(json!({"id": "911"})),
+            ok(json!({"id": "912"})),
+            ok(json!({"id": "913"})),
+            ok(json!({"id": "914"})),
+        ],
+    );
+    let long = format!("{}\n\n{}", "a".repeat(1500), "b".repeat(700));
+    let answer = fixture.post(json!({
+        "place": "coordinator",
+        "text": "before the questions",
+        "mention_owner": true,
+        "followed_by": [
+            {"text": long, "attachments": [{"path": first, "name": "1A.png"}, {"path": second, "name": "1B.png"}]},
+            {"text": "Q2", "attachments": [{"path": third, "name": "2A.png"}]},
+        ],
+    }));
+    assert_eq!(answer.get("failure"), None, "{answer:?}");
+    assert_eq!(
+        answer["messages"],
+        json!([
+            discord("911"),
+            discord("912"),
+            discord("913"),
+            discord("914")
+        ])
+    );
+    assert_eq!(
+        answer["attachments"],
+        json!([
+            {"message": discord("912"), "name": "1A.png"},
+            {"message": discord("912"), "name": "1B.png"},
+            {"message": discord("914"), "name": "2A.png"},
+        ])
+    );
+    let calls = fixture.discord.calls();
+    let sent: Vec<(String, String, usize)> = calls
+        .iter()
+        .map(|call| {
+            let payload = call.payload().expect("a payload");
+            (
+                payload["content"].as_str().unwrap_or_default().to_owned(),
+                payload["nonce"].as_str().unwrap_or_default().to_owned(),
+                call.text().matches("name=\"files[").count(),
+            )
+        })
+        .collect();
+    let nonce = |part: usize| format!("00000000cafecafecafe-{part}");
+    assert_eq!(
+        sent,
+        vec![
+            (
+                format!("<@{DANIEL}> <@300> before the questions"),
+                nonce(0),
+                0
+            ),
+            ("a".repeat(1500), nonce(1), 2),
+            ("b".repeat(700), nonce(2), 0),
+            ("Q2".to_owned(), nonce(3), 1),
+        ]
+    );
+}
+
+#[test]
+fn a_section_that_fails_says_how_many_of_the_messages_went() {
+    let fixture = Fixture::new();
+    let image = fixture.file("1A.png", PNG);
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "911"})), status(403, json!({}))],
+    );
+    let answer = fixture.post(json!({
+        "place": "coordinator",
+        "text": "Q1",
+        "followed_by": [
+            {"text": "Q2", "attachments": [{"path": image, "name": "1A.png"}]},
+            {"text": "Q3"},
+        ],
+    }));
+    assert_eq!(answer["messages"], json!([discord("911")]));
+    assert_eq!(answer["attachments"], json!([]));
+    let (_, reason) = failure(&answer);
+    assert!(reason.ends_with("1 of 3 parts was posted"), "{reason}");
+}
+
+#[test]
+fn a_post_with_a_blank_section_or_a_missing_picture_posts_nothing() {
+    let fixture = Fixture::new();
+    let missing = fixture.root.path().join("staged").join("gone.png");
+    for (followed_by, why) in [
+        (json!([{"text": "  "}]), "the text is blank"),
+        (
+            json!([{"text": "Q2", "attachments": [{"path": missing, "name": "gone.png"}]}]),
+            "no image to attach",
+        ),
+    ] {
+        let answer = fixture.post(json!({
+            "place": "coordinator", "text": "Q1", "followed_by": followed_by,
+        }));
+        let (class, reason) = failure(&answer);
+        assert_eq!(class, "refused");
+        assert!(reason.contains(why), "{reason}");
+    }
+    assert!(fixture.discord.calls().is_empty());
+}
+
+#[test]
 fn post_sends_a_markdown_record_but_not_other_plain_bytes() {
     let fixture = Fixture::new();
     let record = fixture.file("0f0f.md", b"# verdict\n");

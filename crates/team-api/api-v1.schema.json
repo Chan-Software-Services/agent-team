@@ -2831,6 +2831,24 @@
         "none"
       ]
     },
+    "PostSection": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoorAttachment"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
     "PostJob": {
       "type": "object",
       "properties": {
@@ -2859,6 +2877,12 @@
           "format": "uint64",
           "minimum": 0,
           "default": 0
+        },
+        "followed_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PostSection"
+          }
         }
       },
       "required": [

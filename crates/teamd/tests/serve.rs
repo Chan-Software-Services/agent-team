@@ -4142,6 +4142,304 @@ fn an_ask_citing_a_consult_posts_it_rendered_with_its_record_attached_and_logs_c
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn picture(home: &Home, name: &str) -> PathBuf {
+    let path = home.root.join(name);
+    fs::write(&path, IMAGE).expect("the picture");
+    path
+}
+
+fn sections_of(fields: &Value) -> Vec<(String, Vec<String>)> {
+    std::iter::once(fields)
+        .chain(fields["followed_by"].as_array().into_iter().flatten())
+        .map(|section| {
+            let names = section["attachments"]
+                .as_array()
+                .expect("its files")
+                .iter()
+                .map(|file| file["name"].as_str().expect("a name").to_owned())
+                .collect();
+            (section["text"].as_str().expect("a text").to_owned(), names)
+        })
+        .collect()
+}
+
+fn section(text: &str, names: &[&str]) -> (String, Vec<String>) {
+    (
+        text.to_owned(),
+        names.iter().map(|name| (*name).to_owned()).collect(),
+    )
+}
+
+fn message_ref(id: u64) -> Value {
+    json!({"door": "discord", "id": id.to_string()})
+}
+
+fn posted_on(files: &[(u64, &str)]) -> Vec<Value> {
+    files
+        .iter()
+        .map(|(message, name)| json!({"message": message_ref(*message), "name": name}))
+        .collect()
+}
+
+#[test]
+fn an_ask_with_pictures_posts_each_question_with_its_own_and_the_consult_records_after_them() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let record = consult_record_file(&home, &reference);
+    let record = record
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("its name")
+        .to_owned();
+    let round = picture(&home, "1A-phone.png");
+    let square = picture(&home, "1B-phone.png");
+    let red = picture(&home, "3A-phone.png");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = ledger_lines(&home).len();
+    let text = format!(
+        "Two shapes and a colour.\n\n**Q1** - **Shape**: which one?\nPictures: {}, {}\n\n**Q2** - **Name**: which name?\nRecommended: A, the old one\nConsult: {reference} recommends A\n\n**Q3** - **Colour**: which one?\n- **Pictures:** {}\n",
+        round.display(),
+        square.display(),
+        red.display()
+    );
+    let caller = ask_text_in_thread(&home, "q1", &text);
+
+    let question = door_job(&door, &mut jobs);
+    let fields = Value::Object(question.work.fields().expect("its fields"));
+    let consult_line = format!(
+        "Consulted (choose): holds; weakest point: one quote; record tasks/T1/consults/{record} (attached)"
+    );
+    assert_eq!(
+        sections_of(&fields),
+        [
+            section("Two shapes and a colour.", &[]),
+            section(
+                "**Q1** - **Shape**: which one?\nPictures: 1A, 1B",
+                &["1A-phone.png", "1B-phone.png"]
+            ),
+            section(
+                &format!(
+                    "**Q2** - **Name**: which name?\nRecommended: A, the old one\n{consult_line}"
+                ),
+                &[]
+            ),
+            section(
+                "**Q3** - **Colour**: which one?\nPictures: 3A",
+                &["3A-phone.png"]
+            ),
+            section("The consult records this ask cites:", &[&record]),
+        ]
+    );
+    let messages: Vec<u64> = (0..5).map(|index| QUESTION + 10 + index).collect();
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": messages.iter().map(|id| message_ref(*id)).collect::<Vec<_>>(),
+            "attachments": posted_on(&[
+                (messages[1], "1A-phone.png"),
+                (messages[1], "1B-phone.png"),
+                (messages[3], "3A-phone.png"),
+                (messages[4], &record),
+            ]),
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [message_ref(PING)]})),
+    )
+    .expect("the ping's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the ask");
+    let ids: Vec<String> = messages.iter().map(u64::to_string).collect();
+    assert_eq!(answer.question, ids);
+
+    let lines = effect_lines(&home);
+    let written = &lines[before - 1..];
+    let posted: Vec<Value> = messages.iter().map(|id| message_ref(*id)).collect();
+    let asked = written
+        .iter()
+        .find(|line| line["event"] == json!("asked"))
+        .expect("the asked line");
+    assert_eq!(asked["message"], posted[0]);
+    assert_eq!(asked["text"], json!("Two shapes and a colour."));
+    let surfaced = written
+        .iter()
+        .find(|line| line["event"] == json!("item-surfaced"))
+        .expect("the conversation's item-surfaced line");
+    assert_eq!(surfaced["messages"], json!(posted));
+    let pictures: Vec<(Value, Value)> = written
+        .iter()
+        .filter(|line| line["event"] == json!("attachment-posted"))
+        .map(|line| (line["file"].clone(), line["message"].clone()))
+        .collect();
+    assert_eq!(
+        pictures,
+        [
+            (json!("1A-phone.png"), posted[1].clone()),
+            (json!("1B-phone.png"), posted[1].clone()),
+            (json!("3A-phone.png"), posted[3].clone()),
+        ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn two_pictured_questions(home: &Home, call: &str) -> AskRequest {
+    let round = picture(home, "1A-phone.png");
+    let square = picture(home, "2A-phone.png");
+    let request = ask_called(home, "T1", call);
+    fs::write(
+        &request.file,
+        format!(
+            "**Q1** - **Shape**: which one?\nPictures: {}\n\n**Q2** - **Colour**: which one?\nPictures: {}\n",
+            round.display(),
+            square.display()
+        ),
+    )
+    .expect("the questions");
+    request
+}
+
+#[test]
+fn a_pictured_ask_that_fails_part_way_names_what_went_and_the_same_call_posts_nothing_more() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let request = two_pictured_questions(&home, CALL);
+    let cut = "Discord did not answer part 2 of the post before the job's deadline; 1 of 2 parts was posted";
+
+    let caller = asking(&home, request.clone());
+    let question = door_job(&door, &mut jobs);
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [message_ref(601)],
+            "attachments": posted_on(&[(601, "1A-phone.png")]),
+            "failure": {"class": "unavailable", "reason": cut},
+        })),
+    )
+    .expect("the question's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a part-done ask fails");
+    let failed = format!("door-discord could not do the post to T1's thread: {cut}: 601");
+    assert_eq!(error.to_string(), failed);
+
+    assert_eq!(lines_of(&home, "asked"), Vec::<Value>::new());
+    let pictures: Vec<(Value, Value)> = lines_of(&home, "attachment-posted")
+        .iter()
+        .map(|line| (line["file"].clone(), line["message"].clone()))
+        .collect();
+    assert_eq!(pictures, [(json!("1A-phone.png"), message_ref(601))]);
+
+    let before = home.text();
+    let again = client
+        .ask(&request)
+        .expect_err("the same call is not sent again");
+    assert_eq!(
+        again.to_string(),
+        ask_sent_once(T1_ASK, &format!("{cut}: 601"))
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_pictured_ask_sent_again_under_its_call_id_is_answered_with_every_question_message_and_posts_nothing()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let request = two_pictured_questions(&home, CALL);
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        request.clone(),
+        &[&["601", "602"], &["603"]],
+    );
+    assert_eq!(
+        (first.question.clone(), first.ping.as_str()),
+        (vec!["601".to_owned(), "602".to_owned()], "603")
+    );
+
+    let before = home.text();
+    let again = client.ask(&request).expect("the same call");
+    assert_eq!((again.question, again.ping), (first.question, first.ping));
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_pictured_ask_answered_with_fewer_messages_than_it_has_sections_is_refused_naming_what_went() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+
+    let caller = asking(&home, two_pictured_questions(&home, CALL));
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601"]))
+        .expect("the question's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a post that lost a question fails");
+    assert_eq!(
+        error.to_string(),
+        "door-discord could not do the post to T1's thread: the door named too few messages (1) for a post of 2 sections, so the door service is older than teamd: 601"
+    );
+    assert_eq!(lines_of(&home, "asked"), Vec::<Value>::new());
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_hand_written_ask_with_a_missing_picture_or_one_name_under_two_questions_posts_nothing() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let first = picture(&home, "A-phone.png");
+    let second = picture(&home, "A-desktop.png");
+    let missing = home.root.join("B-phone.png");
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(
+        &home,
+        "q1",
+        &format!(
+            "**Q1** which shape?\nPictures: {}, {}\n\n**Q2** which colour?\nPictures: {}\n",
+            first.display(),
+            missing.display(),
+            second.display()
+        ),
+    ));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused.1.contains(&missing.display().to_string()),
+        "{}",
+        refused.1
+    );
+    assert!(
+        refused.1.contains("Q1") && refused.1.contains("Q2"),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
 #[test]
 fn a_record_cited_for_another_label_is_refused_and_for_the_same_label_passes() {
     let (home, token) = asking_home();

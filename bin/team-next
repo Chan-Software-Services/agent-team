@@ -529,11 +529,9 @@
 # level=... what=... why=... cost=..., or ask Daniel with team ask T<n> <id> --file <question>
 # --from <role>".
 # One whose text is the path of a file with "Pictures: <path>, <path>" lines, as a planner writes a
-# question of looks, has that ask in full: --file is questions-<round>-ask.md, written beside the
-# file with each such line, a "- " list item too, naming its options alone (Pictures: B1, B2), and
-# one --attach is there for each picture. No link is followed to write it (write_unlinked): one is
-# refused, with exit 1. A picture that is missing, or more than 10 under one question (the most one
-# Discord message takes), is named, with no ask printed, and exit 1.
+# question of looks, is asked by that file: --file is it and --from its sender's role. team ask
+# reads the pictures from those lines (team ask --help=full), and it, not this script, refuses a
+# missing one or an 11th under one question.
 # When the pictures' directories hold a page (page.json, which a picture of the real app has none
 # of), a line before the ask has what to run when Daniel asks to open one: look open with each such
 # directory, and the team post that puts its link in the task's thread. The ask stays open.
@@ -2327,61 +2325,28 @@ write_unlinked() (
   mv -fT -- "$name.new" "$name"
 )
 
-# picture_ask: for a question report whose text is the path of a file with a Pictures: line, writes
-# the ask's own file and sets asked_file, asked_role and attached (the --attach options) to what
-# the ask takes (see the header), and page_dirs to the pictures' directories that hold a page; any
-# other report leaves them as they are.
+# picture_ask: for a question report whose text is the path of a file with a Pictures: line, sets
+# asked_file and asked_role to the file and its sender's role, and page_dirs to the pictures'
+# directories that hold a page; any other report leaves them as they are.
 picture_ask() {
-  # The label may be indented, bold or a list item: a line left unread would drop its pictures
-  # unsaid.
+  # A line team ask reads pictures from (the label may be indented, bold or a list item).
   local label='^[[:space:]]*(-[[:space:]]+)?(\*\*Pictures:\*\*|Pictures:)'
-  local file role line question='the round' picture option options text='' n=0 worktree root=/ directory
-  local -a pictures problems=()
-  local -A seen attach=() dirs=()
+  local file role picture directory
+  local -A dirs=()
   json_vars file='map(select(.event == "question")) | last | .text // empty' \
     role='map(select(.event == "question")) | last | .role // empty' <<<"$parsed"
   file=${file/#\~\//$HOME/}
   [[ $file == /* && $file != *$'\n'* && -f $file ]] && grep -qE "$label" "$file" || return 0
-  while IFS= read -r line || [[ -n $line ]]; do
-    if [[ $line =~ ^\*\*(Q[0-9]+)\*\* ]]; then
-      question=${BASH_REMATCH[1]} n=0
-    elif [[ $line =~ $label ]]; then
-      mapfile -t pictures < <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/,[[:space:]]*/\n/g' <<<"${line#"${BASH_REMATCH[0]}"}")
-      n=$((n + ${#pictures[@]})) options='' seen=()
-      ((n <= 10)) || problems+=("$question names $n pictures, and one Discord message takes 10")
-      for picture in "${pictures[@]}"; do
-        picture=${picture/#\~\//$HOME/}
-        if [[ $picture != /* || ! -f $picture ]]; then
-          problems+=("$question names ${picture:-an empty path}, which is missing")
-          continue
-        fi
-        # A picture is <option>-<view>.png.
-        option=${picture##*/}
-        option=${option%%-*}
-        [[ -n ${seen[$option]:-} ]] || options+="${options:+, }$option"
-        seen[$option]=1
-        [[ -n ${attach[$picture]:-} ]] || attached+=" --attach $(printf '%q' "$picture")"
-        attach[$picture]=1
-        # look shoot leaves a page's pictures in shots/ beside its page.json.
-        directory=${picture%/*}
-        directory=${directory%/shots}
-        [[ -n ${dirs[$directory]:-} || ! -f $directory/page.json ]] || page_dirs+=("$directory")
-        dirs[$directory]=1
-      done
-      line="Pictures: $options"
-    fi
-    text+=$line$'\n'
-  done <"$file"
-  if ((${#problems[@]})); then
-    line=$(printf '; %s' "${problems[@]}")
-    die "no ask for $task's QUESTION in $file: ${line#; }; have its sender set that right, then run this again"
-  fi
-  asked_file=${file%.md}-ask.md asked_role=$role
-  while IFS= read -r worktree; do
-    [[ $asked_file != "$worktree"/* ]] || root=$worktree
-  done < <(task_worktrees "$task" | jq -r .worktree)
-  write_unlinked "$root" "$asked_file" "$text" || exit 1
-  asked_file=$(printf '%q' "$asked_file")
+  while IFS= read -r picture; do
+    picture=${picture/#\~\//$HOME/}
+    [[ $picture == /* && -f $picture ]] || continue
+    # look shoot leaves a page's pictures in shots/ beside its page.json.
+    directory=${picture%/*}
+    directory=${directory%/shots}
+    [[ -n ${dirs[$directory]:-} || ! -f $directory/page.json ]] || page_dirs+=("$directory")
+    dirs[$directory]=1
+  done < <(sed -nE "s/$label(.*)/\3/p" "$file" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  asked_file=$(printf '%q' "$file") asked_role=$role
 }
 
 # look_open <directory>...: the command that opens the prototypes in them.
@@ -2421,11 +2386,11 @@ if [[ $handoff == none ]]; then
   log_events
   if [[ $kind == QUESTION ]]; then
     # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
-    asked_file='<question>' asked_role='<role>' attached='' page_dirs=()
+    asked_file='<question>' asked_role='<role>' page_dirs=()
     picture_ask
     ((!${#page_dirs[@]})) ||
       echo "when Daniel asks to open one: $(look_open "${page_dirs[@]}") --option <option>, then team post $task --file <a file with the link it prints>; the ask stays open"
-    echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role$attached"
+    echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file $asked_file --from $asked_role"
   else
     steps=''
     open_steps
