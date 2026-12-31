@@ -271,7 +271,7 @@
 #          "quota: no reading" with none, or "quota: could not be read (<why>)" when team-quota
 #          fails, prints no team-quota/1 object or takes over 30 seconds (bin/lib/quota.sh's
 #          quota_read), which changes nothing else. With no reading of the last 10 minutes (no
-#          heartbeat takes them), or no counted.json, it first takes one as sample does, a reading
+#          heartbeat takes them), it first takes one as sample does, a reading
 #          it cannot take said on stderr; with --stored never, so it takes none (team-quota status
 #          only reads). It reads the run table under capacity.lock, as sample does, and a lock still
 #          held after 2 minutes is exit 75, naming it, as for plan; with no table yet neither takes
@@ -1721,9 +1721,7 @@ read_week() {
 status() {
   local cpu boot
   read_settings
-  if ((!stored)); then
-    if [[ -e $COUNTED ]]; then fresh_reading; else sample_now; fi
-  fi
+  ((stored)) || fresh_reading
   # Only the allowance reads the counters, and only macOS's, the boot time.
   : >"$work/counters"
   [[ $GIVEN != *'"base_cores":'* ]] || read_counters
