@@ -9,11 +9,14 @@ use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
 use crate::lifecycle::TABLE;
 use crate::role::Role;
+use crate::setting::MachineSetting;
 
 mod line;
+mod reported;
 mod required;
 
 pub use line::{NewEvent, compact};
+pub use reported::{GatePairs, ReportEvent, ReportStamp, Reported};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -518,6 +521,25 @@ one_of! {
         Asking = "asking",
         ToolsAndCost = "tools-and-cost",
         Safety = "safety",
+    },
+    SettingState {
+        Good = "good",
+        Broken = "broken",
+        Repaired = "repaired",
+    },
+    SettingSettled {
+        First = "first",
+        Answer = "answer",
+        Back = "back",
+    },
+    SettingWhy {
+        NoGood = "no-good",
+        Refused = "refused",
+        Twice = "twice",
+        Failed = "failed",
+        CopyLost = "copy-lost",
+        Unread = "unread",
+        Still = "still",
     },
     HeldCause {
         DanielHold = "daniel-hold",
@@ -1340,6 +1362,7 @@ events! {
         finding: FindingId = "finding",
         fate: FindingFate = "fate",
         proposal: Option<ProposalId> = "proposal",
+        pattern: Option<String> = "pattern",
         note: Option<String> = "note",
     },
     FindingExpired = "finding-expired" {
@@ -1386,6 +1409,17 @@ events! {
         replaces: Option<String> = "replaces",
         retires: Option<String> = "retires",
         message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    Setting = "setting" {
+        name: MachineSetting = "name",
+        machine: String = "machine",
+        state: SettingState = "state",
+        sha: String = "sha",
+        was: Option<String> = "was",
+        settled: Option<SettingSettled> = "settled",
+        problem: Option<String> = "problem",
+        why: Option<SettingWhy> = "why",
         note: Option<String> = "note",
     },
 }

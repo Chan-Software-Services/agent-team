@@ -71,6 +71,24 @@ pub fn write_registry(records: &Path, projects: &[(&str, &str)]) {
     fs::write(records.join("projects.toml"), text).expect("the registry");
 }
 
+pub fn wait_until_runnable(stub: &Path) {
+    for _ in 0..500 {
+        match Command::new(stub).arg("probe").status() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            status => {
+                assert!(
+                    status.expect("the stub starts").success(),
+                    "the stub probes"
+                );
+                return;
+            }
+        }
+    }
+    panic!("{} stayed open for writing", stub.display());
+}
+
 pub fn isolated_git() -> Command {
     let mut command = Command::new("git");
     command

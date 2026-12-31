@@ -67,19 +67,19 @@ fn listed(tasks: &[(String, Vec<Value>)]) -> Vec<(String, ReadKind, WordState, S
         .collect()
 }
 
+fn plan(message: &str) -> Value {
+    json!({"by": "Daniel", "ask": "plan", "message": message, "plan": {"plan.md": "a"}})
+}
+
 #[test]
-fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval_and_an_unrun_scripts_yes()
+fn the_words_in_force_are_a_standing_daniel_plan_approval_and_an_unrun_scripts_yes_and_no_old_merge_word()
  {
     let merge = line(
         "T1",
         "merge-approved",
         json!({"url": URL, "head": "abcdef1", "message": "101"}),
     );
-    let plan = line(
-        "T1",
-        "plan-approved",
-        json!({"by": "Daniel", "ask": "plan", "message": "102", "plan": {"plan.md": "a"}}),
-    );
+    let approved = line("T1", "plan-approved", plan("102"));
     let asked = line(
         "T1",
         "asked",
@@ -94,19 +94,13 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
         opened("T1"),
         line("T1", "conversation", json!({"conversation": "900"})),
         merge.clone(),
-        plan.clone(),
+        approved.clone(),
         asked.clone(),
         yes.clone(),
     ];
     assert_eq!(
         listed(&[("T1".to_owned(), task.clone())]),
         vec![
-            (
-                "merge-approved/T1/101".to_owned(),
-                ReadKind::Merge,
-                WordState::Logged,
-                "101".to_owned()
-            ),
             (
                 "plan-approved/T1/102".to_owned(),
                 ReadKind::Plan,
@@ -133,11 +127,6 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
     assert_eq!(conversations, vec!["900".to_owned()]);
 
     let mut ended = task.clone();
-    ended.push(line(
-        "T1",
-        "merged",
-        json!({"pr": 12, "merge": "m", "head": "abcdef1", "by": "x"}),
-    ));
     ended.push(line(
         "T1",
         "plan-approval-withdrawn",
@@ -170,25 +159,18 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
 
 #[test]
 fn a_voided_word_is_out_of_force_and_a_deferred_one_stands_deferred_until_it_is_confirmed() {
-    let base = vec![
-        opened("T3"),
-        line(
-            "T3",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "201"}),
-        ),
-    ];
+    let base = vec![opened("T3"), line("T3", "plan-approved", plan("201"))];
     let mut deferred = base.clone();
     deferred.push(line(
         "T3",
         "word-deferred",
-        json!({"word": "merge-approved/T3/201", "reason": "down"}),
+        json!({"word": "plan-approved/T3/201", "reason": "down"}),
     ));
     assert_eq!(
         listed(&[("T3".to_owned(), deferred.clone())]),
         vec![(
-            "merge-approved/T3/201".to_owned(),
-            ReadKind::Merge,
+            "plan-approved/T3/201".to_owned(),
+            ReadKind::Plan,
             WordState::Deferred,
             "201".to_owned()
         )]
@@ -197,13 +179,13 @@ fn a_voided_word_is_out_of_force_and_a_deferred_one_stands_deferred_until_it_is_
     confirmed.push(line(
         "T3",
         "word-confirmed",
-        json!({"word": "merge-approved/T3/201"}),
+        json!({"word": "plan-approved/T3/201"}),
     ));
     assert_eq!(
         listed(&[("T3".to_owned(), confirmed)]),
         vec![(
-            "merge-approved/T3/201".to_owned(),
-            ReadKind::Merge,
+            "plan-approved/T3/201".to_owned(),
+            ReadKind::Plan,
             WordState::Logged,
             "201".to_owned()
         )]
@@ -212,7 +194,7 @@ fn a_voided_word_is_out_of_force_and_a_deferred_one_stands_deferred_until_it_is_
     voided.push(line(
         "T3",
         "word-voided",
-        json!({"word": "merge-approved/T3/201", "reason": "edited"}),
+        json!({"word": "plan-approved/T3/201", "reason": "edited"}),
     ));
     assert_eq!(listed(&[("T3".to_owned(), voided)]), vec![]);
 }
@@ -224,16 +206,15 @@ fn a_words_since_is_the_time_of_the_line_that_gave_it_its_state() {
         line["ts"] = json!(format!("2026-12-07T10:0{minute}:00Z"));
         line
     };
-    let word = json!({"word": "merge-approved/T3/201"});
-    let merge = json!({"url": URL, "head": "abcdef1", "message": "201"});
-    let down = json!({"word": "merge-approved/T3/201", "reason": "down"});
+    let word = json!({"word": "plan-approved/T3/201"});
+    let down = json!({"word": "plan-approved/T3/201", "reason": "down"});
     let lines = [
         opened("T3"),
-        at(1, "merge-approved", merge.clone()),
+        at(1, "plan-approved", plan("201")),
         at(2, "word-confirmed", word.clone()),
         at(3, "word-deferred", down.clone()),
         at(4, "word-deferred", down),
-        at(5, "merge-approved", merge),
+        at(5, "plan-approved", plan("201")),
         at(6, "word-confirmed", word),
     ];
     let since = |count: usize| {
@@ -273,63 +254,38 @@ fn skipped(task: &str, kind: &str, reason: &str) -> Skipped {
 
 #[test]
 fn a_line_that_should_be_a_word_and_does_not_read_is_skipped_with_its_task_kind_and_reason() {
-    let unnumbered = "https://github.com/o/r/pull/twelve";
     let open = vec![
         opened("T4"),
         line(
             "T4",
-            "merge-approved",
-            json!({"url": unnumbered, "head": "abcdef1", "message": "301"}),
+            "asked",
+            json!({"id": "go", "text": "Run it?", "script": "run.sh"}),
         ),
         line(
             "T4",
-            "merge-approved",
-            json!({"head": "abcdef1", "message": "302"}),
-        ),
-        line(
-            "T4",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "x303"}),
-        ),
-        line(
-            "T4",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1"}),
+            "answered",
+            json!({"id": "go", "answer": "yes", "message": "x303"}),
         ),
         line("T4", "answered", json!({"answer": "yes", "message": "304"})),
+        line("T4", "plan-approved", plan("305")),
+    ];
+    let mut closed = vec![opened("T5"), line("T5", "plan-approved", plan("x306"))];
+    closed.push(line("T5", "closed", json!({"outcome": "merged"})));
+    let unread = vec![
+        opened("T9"),
         line(
-            "T4",
+            "T9",
             "plan-approved",
             json!({"by": "Daniel", "ask": "plan", "plan": {"plan.md": "a"}}),
         ),
-        line("T4", "ran", json!({"id": "go", "exit": 0})),
-        line(
-            "T4",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "305"}),
-        ),
+        line("T9", "ran", json!({"id": "go", "exit": 0})),
     ];
-    let mut closed = vec![
-        opened("T5"),
-        line(
-            "T5",
-            "merge-approved",
-            json!({"url": unnumbered, "head": "abcdef1", "message": "306"}),
-        ),
-    ];
-    closed.push(line("T5", "closed", json!({"outcome": "merged"})));
-    let unnamed = vec![
-        opened("t6"),
-        line(
-            "t6",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "307"}),
-        ),
-    ];
+    let unnamed = vec![opened("t6"), line("t6", "plan-approved", plan("307"))];
     let found = in_force(
         &[
             ("T4".to_owned(), open),
             ("T5".to_owned(), closed),
+            ("T9".to_owned(), unread),
             ("t6".to_owned(), unnamed),
         ],
         &Words::new(),
@@ -339,47 +295,33 @@ fn a_line_that_should_be_a_word_and_does_not_read_is_skipped_with_its_task_kind_
         .iter()
         .map(|word| word.word.to_string())
         .collect();
-    assert_eq!(words, ["merge-approved/T4/305"]);
-    assert_eq!(found.skipped.len(), 6, "{:?}", found.skipped);
+    assert_eq!(words, ["plan-approved/T4/305"]);
+    assert_eq!(found.skipped.len(), 3, "{:?}", found.skipped);
     assert_eq!(
-        found.skipped[..2],
-        [
-            skipped(
-                "T4",
-                "merge-approved",
-                "its url https://github.com/o/r/pull/twelve does not end in a pull request's number"
-            ),
-            skipped("T4", "merge-approved", "it names no url"),
-        ]
-    );
-    assert_eq!(
-        (&found.skipped[2].task, found.skipped[2].kind.as_str()),
-        (&"T4".to_owned(), "merge-approved")
+        (&found.skipped[0].task, found.skipped[0].kind.as_str()),
+        (&"T4".to_owned(), "answered")
     );
     assert!(
-        found.skipped[2]
+        found.skipped[0]
             .reason
             .starts_with("its message x303 does not read: "),
         "{:?}",
-        found.skipped[2]
+        found.skipped[0]
     );
     assert_eq!(
-        found.skipped[3..5],
-        [
-            skipped("T4", "merge-approved", "it names no message"),
-            skipped("T4", "answered", "it names no ask id"),
-        ]
+        found.skipped[1],
+        skipped("T4", "answered", "it names no ask id")
     );
     assert_eq!(
-        (&found.skipped[5].task, found.skipped[5].kind.as_str()),
-        (&"t6".to_owned(), "merge-approved")
+        (&found.skipped[2].task, found.skipped[2].kind.as_str()),
+        (&"t6".to_owned(), "plan-approved")
     );
     assert!(
-        found.skipped[5]
+        found.skipped[2]
             .reason
             .starts_with("its task does not read: "),
         "{:?}",
-        found.skipped[5]
+        found.skipped[2]
     );
 }
 
@@ -396,11 +338,7 @@ fn a_conversation_line_whose_reference_does_not_read_is_skipped_for_a_task_with_
         opened("T4"),
         conversation("T4", "x501"),
         conversation("T4", "502"),
-        line(
-            "T4",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "305"}),
-        ),
+        line("T4", "plan-approved", plan("305")),
     ];
     let without_word = vec![opened("T8"), conversation("T8", "x503")];
     let found = in_force(
@@ -433,15 +371,11 @@ fn a_conversation_line_whose_reference_does_not_read_is_skipped_for_a_task_with_
 fn a_word_the_replay_does_not_hold_is_read_again_as_logged_whatever_its_lines_say() {
     let voided = vec![
         opened("T7"),
-        line(
-            "T7",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "401"}),
-        ),
+        line("T7", "plan-approved", plan("401")),
         line(
             "T7",
             "word-voided",
-            json!({"word": "merge-approved/T7/401", "reason": "edited"}),
+            json!({"word": "plan-approved/T7/401", "reason": "edited"}),
         ),
     ];
     let tasks = [("T7".to_owned(), voided)];
@@ -453,25 +387,18 @@ fn a_word_the_replay_does_not_hold_is_read_again_as_logged_whatever_its_lines_sa
         .collect();
     assert_eq!(
         unheld,
-        [("merge-approved/T7/401".to_owned(), WordState::Logged)]
+        [("plan-approved/T7/401".to_owned(), WordState::Logged)]
     );
 }
 
 #[test]
 fn words_caught_up_fold_the_lines_past_the_snapshot_or_all_lines_when_the_ledger_is_shorter() {
-    let logged = vec![
-        opened("T3"),
-        line(
-            "T3",
-            "merge-approved",
-            json!({"url": URL, "head": "abcdef1", "message": "201"}),
-        ),
-    ];
+    let logged = vec![opened("T3"), line("T3", "plan-approved", plan("201"))];
     let mut voided = logged.clone();
     voided.push(line(
         "T3",
         "word-voided",
-        json!({"word": "merge-approved/T3/201", "reason": "edited"}),
+        json!({"word": "plan-approved/T3/201", "reason": "edited"}),
     ));
     let text = |events: &[Value]| -> Text {
         let lines: String = events.iter().map(|event| format!("{event}\n")).collect();

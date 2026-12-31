@@ -1186,6 +1186,7 @@ pub fn import(
                     finding,
                     fate: FindingFate::Patch,
                     proposal: Some(proposal.clone()),
+                    pattern: None,
                     note: None,
                 };
                 events.push(NewEvent::new(at, task, triaged));

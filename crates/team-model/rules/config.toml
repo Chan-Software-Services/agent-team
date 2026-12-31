@@ -103,6 +103,13 @@ home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr" }
 
 [[rule]]
+id = "config.registry-kept-pictures"
+sentence = "A project's kept_pictures in projects.toml is a directory's relative path with no / at its end and no empty or . part."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_kept_pictures_is_a_directorys_relative_path_with_no_slash_at_its_end" }
+
+[[rule]]
 id = "config.registry-pool"
 sentence = "A project's pool in projects.toml is a table held to its provider's keys, and its slots are a list of relative paths."
 decisions = []

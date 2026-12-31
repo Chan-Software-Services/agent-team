@@ -115,6 +115,15 @@ pub struct PostJob {
     pub mention_owner: bool,
     #[serde(default)]
     pub flags: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followed_by: Vec<PostSection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostSection {
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<DoorAttachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -219,6 +228,8 @@ pub struct PostAnswer {
     pub attachments: Vec<PostedAttachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<DoorFailure>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sectioned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

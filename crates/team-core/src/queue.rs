@@ -24,6 +24,7 @@ use crate::replay::Replay;
 
 mod audits;
 pub mod health;
+mod looks;
 mod memory;
 pub mod rows;
 pub mod steps;
@@ -31,6 +32,12 @@ mod waits;
 
 pub use audits::{Audit, audits};
 use health::{Blocker, Hold, Target};
+pub(crate) use looks::on_look_path;
+pub use looks::{
+    ApplyError, ApplyStep, Applying, COUNTED_DAYS, CauseFault, DUE_TASKS, EXPIRED_UNLOOKED_DAYS,
+    Look, LookFiles, LookProblem, RowFault, SMALL_CAUSE_NOTES, SearchFault, apply, check, list,
+    look,
+};
 use memory::stage;
 pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
@@ -73,6 +80,7 @@ struct Fields {
     proposed: Ts,
     body_set: Ts,
     approved: Option<Ts>,
+    dropped: Option<Ts>,
     waits_set: Ts,
     freed: Option<Ts>,
     targets: Vec<(Target, Ts)>,
@@ -270,6 +278,16 @@ impl Queue {
             .and_then(|fields| fields.opened.as_ref())
     }
 
+    fn priority(&self, proposal: &ProposalId) -> Option<&Number> {
+        self.fields.get(proposal).map(|fields| &fields.priority)
+    }
+
+    fn dropped_at(&self, proposal: &ProposalId) -> Option<&Ts> {
+        self.fields
+            .get(proposal)
+            .and_then(|fields| fields.dropped.as_ref())
+    }
+
     #[must_use]
     pub fn opened_at(&self, proposal: &ProposalId) -> Option<&Ts> {
         self.fields
@@ -464,6 +482,7 @@ impl Queue {
                     proposed: event.ts.clone(),
                     body_set: event.ts.clone(),
                     approved: None,
+                    dropped: None,
                     waits_set: event.ts.clone(),
                     freed: None,
                     targets: Vec::new(),
@@ -514,6 +533,9 @@ impl Queue {
             self.date_targets(&amended.proposal, &event.ts);
         }
         if let EventKind::ProposalDropped(dropped) = &event.kind {
+            if let Some(fields) = self.fields.get_mut(&dropped.proposal) {
+                fields.dropped = Some(event.ts.clone());
+            }
             self.release(&dropped.proposal, &event.ts);
         }
         if let EventKind::ProposalExpired(expired) = &event.kind {
@@ -661,6 +683,17 @@ impl Condition {
     }
 }
 
+fn awaited_task(after: &str) -> Option<String> {
+    match Condition::of(after) {
+        Condition::Merged(task) | Condition::Phase(task, _) => Some(task),
+        Condition::MergedAfter(..)
+        | Condition::Closed(_)
+        | Condition::Date(_)
+        | Condition::Left(_)
+        | Condition::Malformed => None,
+    }
+}
+
 #[must_use]
 pub fn after_form(text: &str) -> Option<String> {
     (Condition::of(text) == Condition::Malformed).then(|| {
@@ -738,6 +771,7 @@ pub struct View {
     pub problems: Vec<Problem>,
     pub blockers: BTreeMap<String, Blocker>,
     pub triage: bool,
+    pub looked: BTreeSet<String>,
 }
 
 #[must_use]
@@ -885,6 +919,7 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
         problems,
         blockers,
         triage: fold.triage(),
+        looked: fold.looked(),
     };
     view.ready.sort_by_key(Item::rank);
     view.waiting.sort_by_key(Item::rank);
@@ -1189,6 +1224,19 @@ impl<'fold> Fold<'fold> {
                 .get(task.as_str())
                 .is_some_and(|state| state.path.as_str() == Some("architecture"))
         })
+    }
+
+    fn looked(&self) -> BTreeSet<String> {
+        self.outside
+            .projects
+            .iter()
+            .flatten()
+            .filter(|(_, triage)| match triage {
+                Triage::Notes => true,
+                Triage::Architecture | Triage::Nobody => false,
+            })
+            .map(|(project, _)| project.clone())
+            .collect()
     }
 
     fn unbuilt(&self, task: &str) -> Option<&str> {
@@ -1560,6 +1608,7 @@ impl Item {
             self.priority.as_u64().unwrap_or(u64::MAX),
             self.unblocks,
             self.size,
+            self.approved.clone(),
             self.id.clone(),
         )
     }

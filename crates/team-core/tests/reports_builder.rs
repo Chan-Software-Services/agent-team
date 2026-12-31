@@ -5,6 +5,7 @@
 )]
 
 mod common;
+mod logged_values;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -14,6 +15,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+use logged_values::values;
 use serde_json::{Value, json};
 use team_core::held::Held;
 use team_core::ledger::ledger_path;
@@ -54,7 +56,9 @@ fn body(kind: &str, fields: &Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields))).unwrap()
+    let reported =
+        common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)));
+    values("T7", &reported.unwrap())
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
@@ -272,7 +276,7 @@ impl World {
             session_id: None,
         };
         match handle(&context, &report, &caller, std::slice::from_ref(&launch)) {
-            Ok(Handling::Append(events)) => Ok(events),
+            Ok(Handling::Append(events)) => Ok(values("T7", &events)),
             Ok(Handling::Refused(verdict)) => Err(Unlogged::Refused(verdict.problems)),
             Ok(Handling::Review(_)) => panic!("held for review"),
             Err(error) => Err(Unlogged::Later(error)),
@@ -798,6 +802,30 @@ fn a_pr_reads_no_file_of_a_ticket_it_would_not_carry() {
         .map(|event| event["ticket"].as_str().unwrap())
         .collect();
     assert_eq!(carried, ["01"]);
+}
+
+#[test]
+fn a_pr_carries_a_ticket_whose_only_open_box_is_inside_a_code_fence_and_none_with_one_outside() {
+    let world = World::new();
+    world.ticket("01-slug", &["- [x] done", "```", "- [ ] quoted", "```"]);
+    world.ticket("02-slug", &["~~~", "- [ ] quoted", "~~~", "- [ ] not done"]);
+    world.ticket("03-slug", &["```one line```", "- [ ] not done"]);
+    world.ticket("04-slug", &["````", "```", "- [ ] quoted", "```", "````"]);
+    world.ticket("05-slug", &["```", "```bash", "- [ ] quoted", "```"]);
+    let list = json!([
+        world.listed("01", "ready"),
+        world.listed("02", "ready"),
+        world.listed("03", "ready"),
+        world.listed("04", "ready"),
+        world.listed("05", "ready"),
+    ]);
+    let events = world.pr(&world.code_listing(&list)).unwrap();
+    let carried: Vec<&str> = events
+        .iter()
+        .filter(|event| event["event"] == "ticket-done")
+        .map(|event| event["ticket"].as_str().unwrap())
+        .collect();
+    assert_eq!(carried, ["01", "04", "05"]);
 }
 
 #[test]

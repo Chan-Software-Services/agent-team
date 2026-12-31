@@ -233,6 +233,7 @@ consulted teamd outcome mode session
 consult-cited teamd record recommends by
 ledger-accepted teamd machine epoch anchor ledger
 preference teamd id state
+setting teamd name machine state sha
 TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")
@@ -1554,7 +1555,9 @@ coordinator_approves() {
     {ts: $ts, task: "T14"} as $line
     | $line + {event: "merge-approved", url: $url, discord_message: "1563000000000000002", head: $head, item: 3},
       $line + {event: "merge-delegated", discord_message: "1563000000000000003", discord_channel: $channel},
-      $line + {event: "merge-delegation-withdrawn", discord_message: "1563000000000000004", discord_channel: $channel}' \
+      $line + {event: "merge-delegation-withdrawn", discord_message: "1563000000000000004", discord_channel: $channel},
+      $line + {event: "word-voided", word: "merge-approved/T14/1563000000000000002", reason: "edited"},
+      $line + {event: "word-voided", word: "merge-delegated/T14/1563000000000000003", reason: "deleted"}' \
     >"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-log --check
 }
@@ -2918,7 +2921,7 @@ typed_stops() {
   # No Discord, and a door started anew that finds none.
   export TEAM_DISCORD_API=http://127.0.0.1:1/api/v10
   teamd_test_stop
-  run_bin -75 team word read --kind merge --task T14 "$(soon)"
+  run_bin -75 team word read --kind plan --task T14 "$(soon)"
   typed_stops 1563000000000000000
 }
 

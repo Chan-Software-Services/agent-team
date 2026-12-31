@@ -100,7 +100,6 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
             wait_cap: None,
             notice_poll: POLL_EVERY,
             asked: serving.asked,
-            merge_list: teamd::merge_list::Spacing::default(),
             clock: Arc::new(SystemClock),
         };
         service::serve_on(parts, outside).await

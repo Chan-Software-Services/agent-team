@@ -48,6 +48,7 @@ pub enum Change {
     },
     Prs,
     Merged(Vec<(Owe, String)>),
+    Ended(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -233,6 +234,19 @@ pub async fn ask(shared: &Arc<Shared>, asking: Asking) -> Result<Owe, Error> {
         | Changed::Renewed { .. }
         | Changed::Prs(_)
         | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
+    }
+}
+
+pub(crate) async fn end(shared: &Arc<Shared>, asked: Vec<String>) -> Result<(), Error> {
+    match run(shared, Change::Ended(asked)).await? {
+        Changed::Closed => Ok(()),
+        other @ (Changed::Opened(_)
+        | Changed::Kept
+        | Changed::Done(_)
+        | Changed::Renewed { .. }
+        | Changed::Prs(_)
         | Changed::TeamAsk { .. }
         | Changed::Answered(_)) => Err(unexpected(&other)),
     }
@@ -480,6 +494,21 @@ pub fn changed(
                 .iter()
                 .filter(|(owe, _)| open.get(&owe.id).is_some())
                 .map(|(owe, url)| met(&at, owe, &format!("pr {url} merged")))
+                .collect();
+            (events, Changed::Closed)
+        }
+        Change::Ended(asked) => {
+            let events = asked
+                .iter()
+                .filter_map(|id| open.team_ask(id))
+                .map(|owe| {
+                    owes::closing(
+                        &at,
+                        owe,
+                        ItemClosedReason::Done,
+                        Some("the setting changed since"),
+                    )
+                })
                 .collect();
             (events, Changed::Closed)
         }

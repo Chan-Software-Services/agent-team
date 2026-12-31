@@ -188,7 +188,7 @@ pub struct Table {
     pub causes: &'static [CauseRow],
 }
 
-pub const TEAM_ABOUT: &str = "A line whose task is team (item-numbered, inbox-posted, each kind of a proposal's but proposal-opened, ledger-accepted, preference, or an effect's, an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
+pub const TEAM_ABOUT: &str = "A line whose task is team (item-numbered, inbox-posted, each kind of a proposal's but proposal-opened, ledger-accepted, preference, setting, or an effect's, an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
 
 pub const GENERATED: &str = "by team-model's lifecycle table (crates/team-model); edit the table, then run teamd generate lifecycle > bin/lib/lifecycle.json";
 
@@ -312,6 +312,13 @@ pub static TABLE: Table = Table {
         ),
         path_row(
             "queue-audit",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
+            "notes-look",
             Phase::Planning,
             PlanRule::None,
             Deliverable::Report,

@@ -10,6 +10,7 @@ use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use team_model::authority::Verb;
 use team_model::error::{Class, Error, Reason, TeamdReason};
 use team_model::ids::TaskId;
 use team_model::report::{Report, Verdict};
@@ -26,7 +27,8 @@ use crate::wire::{
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
-    ErrorEnvelope, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
+    ErrorEnvelope, FindingsApplyAnswer, FindingsApplyRequest, FindingsListAnswer,
+    FindingsLookAnswer, FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
     LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
@@ -184,7 +186,7 @@ impl Client {
             .block_on(exchange(
                 &socket,
                 token.as_deref(),
-                &Target::Hello,
+                &Target::Of(Verb::Hello),
                 "",
                 None,
                 wait,
@@ -223,11 +225,11 @@ impl Client {
     }
 
     pub fn status(&self) -> Result<Status, ClientError> {
-        self.call(&Target::Status, None)
+        self.call(&Target::Of(Verb::Status), None)
     }
 
     pub fn sessions(&self) -> Result<SessionsAnswer, ClientError> {
-        self.call(&Target::Sessions, None)
+        self.call(&Target::Of(Verb::Sessions), None)
     }
 
     pub fn report_show(&self, task: &TaskId, id: &str) -> Result<ReportShowAnswer, ClientError> {
@@ -240,267 +242,385 @@ impl Client {
 
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, ClientError> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
-        self.call_within(&Target::Append, Some(body(request, &self.socket)?), wait)
+        self.call_within(
+            &Target::Of(Verb::Append),
+            Some(body(request, &self.socket)?),
+            wait,
+        )
     }
 
     pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, ClientError> {
-        self.call(&Target::Uptake, Some(body(query, &self.socket)?))
+        self.call(&Target::Of(Verb::Uptake), Some(body(query, &self.socket)?))
     }
 
     pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {
-        self.call_within(&Target::Report, Some(body(report, &self.socket)?), wait)
+        self.call_within(
+            &Target::Of(Verb::Report),
+            Some(body(report, &self.socket)?),
+            wait,
+        )
     }
 
     pub fn lease_status(&self) -> Result<LeaseStatusAnswer, ClientError> {
-        self.call(&Target::LeaseStatus, None)
+        self.call(&Target::Of(Verb::LeaseStatus), None)
     }
 
     pub fn lease_check(&self) -> Result<LeaseCheckAnswer, ClientError> {
-        self.call(&Target::LeaseCheck, None)
+        self.call(&Target::Of(Verb::LeaseCheck), None)
     }
 
     pub fn lease_take(&self, request: &LeaseTakeRequest) -> Result<LeaseAnswer, ClientError> {
-        self.call(&Target::LeaseTake, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::LeaseTake),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn lease_renew(&self) -> Result<LeaseAnswer, ClientError> {
-        self.call(&Target::LeaseRenew, None)
+        self.call(&Target::Of(Verb::LeaseRenew), None)
     }
 
     pub fn lease_release(&self, request: &LeaseReleaseRequest) -> Result<LeaseAnswer, ClientError> {
-        self.call(&Target::LeaseRelease, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::LeaseRelease),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn lease_anchor(&self, request: &LeaseAnchorRequest) -> Result<LeaseAnswer, ClientError> {
-        self.call(&Target::LeaseAnchor, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::LeaseAnchor),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, ClientError> {
-        self.call(&Target::Post, Some(body(request, &self.socket)?))
+        self.call(&Target::Of(Verb::Post), Some(body(request, &self.socket)?))
     }
 
     pub fn list_inbox(&self) -> Result<InboxAnswer, ClientError> {
-        self.call(&Target::ListInbox, None)
+        self.call(&Target::Of(Verb::ListInbox), None)
     }
 
     pub fn queue(&self) -> Result<QueueAnswer, ClientError> {
-        self.call(&Target::Queue, None)
+        self.call(&Target::Of(Verb::Queue), None)
     }
 
     pub fn queue_propose(
         &self,
         request: &QueueProposeRequest,
     ) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueuePropose, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueuePropose),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_amend(
         &self,
         request: &QueueAmendRequest,
     ) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueAmend, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueAmend),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_ready(
         &self,
         request: &QueueReadyRequest,
     ) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueReady, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueReady),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_approve(
         &self,
         request: &QueueApproveRequest,
     ) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueApprove, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueApprove),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_drop(&self, request: &QueueDropRequest) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueDrop, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueDrop),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_take(&self, request: &QueueTakeRequest) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueTake, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueTake),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_set(&self, request: &QueueSetRequest) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueSet, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::QueueSet),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn queue_tidy(&self) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueTidy, None)
+        self.call(&Target::Of(Verb::QueueTidy), None)
     }
 
     pub fn queue_import(&self) -> Result<QueueChangeAnswer, ClientError> {
-        self.call(&Target::QueueImport, None)
+        self.call(&Target::Of(Verb::QueueImport), None)
     }
 
     pub fn findings_record(
         &self,
         request: &FindingsRecordRequest,
     ) -> Result<FindingsRecordAnswer, ClientError> {
-        self.call(&Target::FindingsRecord, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::FindingsRecord),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn findings_triage(
         &self,
         request: &FindingsTriageRequest,
     ) -> Result<FindingsTriageAnswer, ClientError> {
-        self.call(&Target::FindingsTriage, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::FindingsTriage),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn findings_list(&self) -> Result<FindingsListAnswer, ClientError> {
-        self.call(&Target::FindingsList, None)
+        self.call(&Target::Of(Verb::FindingsList), None)
     }
 
     pub fn findings_numbers(
         &self,
         query: &FindingsNumbersQuery,
     ) -> Result<FindingsNumbersAnswer, ClientError> {
-        self.call_at(&Target::FindingsNumbers, &query.to_query(), None)
+        self.call_at(&Target::Of(Verb::FindingsNumbers), &query.to_query(), None)
+    }
+
+    pub fn findings_look(
+        &self,
+        query: &FindingsLookQuery,
+    ) -> Result<FindingsLookAnswer, ClientError> {
+        self.call_at(&Target::Of(Verb::FindingsLook), &query.to_query(), None)
+    }
+
+    pub fn findings_apply(
+        &self,
+        request: &FindingsApplyRequest,
+    ) -> Result<FindingsApplyAnswer, ClientError> {
+        self.call(
+            &Target::Of(Verb::FindingsApply),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn consult_record(
         &self,
         request: &ConsultRecordRequest,
     ) -> Result<ConsultRecordAnswer, ClientError> {
-        self.call(&Target::ConsultRecord, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::ConsultRecord),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn consult_check(
         &self,
         request: &ConsultCheckRequest,
     ) -> Result<ConsultCheckAnswer, ClientError> {
-        self.call(&Target::ConsultCheck, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::ConsultCheck),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn consult_list(&self, query: &ConsultListQuery) -> Result<ConsultListAnswer, ClientError> {
-        self.call_at(&Target::ConsultList, &query.to_query(), None)
+        self.call_at(&Target::Of(Verb::ConsultList), &query.to_query(), None)
     }
 
     pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, ClientError> {
-        self.call(&Target::PostInbox, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::PostInbox),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn notice_judge(
         &self,
         request: &NoticeJudgeRequest,
     ) -> Result<NoticeJudgeAnswer, ClientError> {
-        self.call(&Target::NoticeJudge, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::NoticeJudge),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn notice_list(&self) -> Result<NoticeListAnswer, ClientError> {
-        self.call(&Target::NoticeList, None)
+        self.call(&Target::Of(Verb::NoticeList), None)
     }
 
     pub fn uptime_status(&self) -> Result<UptimeStatusAnswer, ClientError> {
-        self.call(&Target::UptimeStatus, None)
+        self.call(&Target::Of(Verb::UptimeStatus), None)
     }
 
     pub fn uptime_run(&self) -> Result<UptimeRunAnswer, ClientError> {
-        self.call(&Target::UptimeRun, Some(Vec::new()))
+        self.call(&Target::Of(Verb::UptimeRun), Some(Vec::new()))
     }
 
     pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, ClientError> {
-        self.call(&Target::AdoptInbox, Some(Vec::new()))
+        self.call(&Target::Of(Verb::AdoptInbox), Some(Vec::new()))
     }
 
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, ClientError> {
-        self.call(&Target::Ask, Some(body(request, &self.socket)?))
+        self.call(&Target::Of(Verb::Ask), Some(body(request, &self.socket)?))
     }
 
     pub fn memory_collect(
         &self,
         request: &MemoryCollectRequest,
     ) -> Result<MemoryCollectAnswer, ClientError> {
-        self.call(&Target::MemoryCollect, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryCollect),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn memory_list(&self) -> Result<MemoryListAnswer, ClientError> {
-        self.call(&Target::MemoryList, None)
+        self.call(&Target::Of(Verb::MemoryList), None)
     }
 
     pub fn memory_due(&self, query: &MemoryDueQuery) -> Result<MemoryDueAnswer, ClientError> {
-        self.call_at(&Target::MemoryDue, &query.to_query(), None)
+        self.call_at(&Target::Of(Verb::MemoryDue), &query.to_query(), None)
     }
 
     pub fn memory_approve(
         &self,
         request: &MemoryApproveRequest,
     ) -> Result<MemoryApproveAnswer, ClientError> {
-        self.call(&Target::MemoryApprove, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryApprove),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn memory_drop(
         &self,
         request: &MemoryDropRequest,
     ) -> Result<MemoryDropAnswer, ClientError> {
-        self.call(&Target::MemoryDrop, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryDrop),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn memory_regroup(
         &self,
         request: &MemoryRegroupRequest,
     ) -> Result<MemoryRegroupAnswer, ClientError> {
-        self.call(&Target::MemoryRegroup, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryRegroup),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn memory_revise(
         &self,
         request: &MemoryReviseRequest,
     ) -> Result<MemoryReviseAnswer, ClientError> {
-        self.call(&Target::MemoryRevise, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryRevise),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn memory_ticket(
         &self,
         request: &MemoryTicketRequest,
     ) -> Result<MemoryTicketAnswer, ClientError> {
-        self.call(&Target::MemoryTicket, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::MemoryTicket),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn zone_set(&self, request: &ZoneSetRequest) -> Result<ZoneSetAnswer, ClientError> {
-        self.call(&Target::ZoneSet, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::ZoneSet),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn day_list(&self) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayList, None)
+        self.call(&Target::Of(Verb::DayList), None)
     }
 
     pub fn day_add(&self, request: &DayAddRequest) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayAdd, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::DayAdd),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn day_done(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayDone, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::DayDone),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn day_keep(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayKeep, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::DayKeep),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn day_drop(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayDrop, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::DayDrop),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn day_date(&self, request: &DayDateRequest) -> Result<DayAnswer, ClientError> {
-        self.call(&Target::DayDate, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::DayDate),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn owe_list(&self) -> Result<OweListAnswer, ClientError> {
-        self.call(&Target::OweList, None)
+        self.call(&Target::Of(Verb::OweList), None)
     }
 
     pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, ClientError> {
-        self.call(&Target::OweAdd, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::OweAdd),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn owe_done(&self, request: &OweDoneRequest) -> Result<OweDoneAnswer, ClientError> {
-        self.call(&Target::OweDone, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::OweDone),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn owe_renew(&self, request: &OweRenewRequest) -> Result<OweRenewAnswer, ClientError> {
-        self.call(&Target::OweRenew, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::OweRenew),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn preference_propose(
@@ -508,7 +628,7 @@ impl Client {
         request: &PreferenceProposeRequest,
     ) -> Result<PreferenceProposeAnswer, ClientError> {
         self.call(
-            &Target::PreferencePropose,
+            &Target::Of(Verb::PreferencePropose),
             Some(body(request, &self.socket)?),
         )
     }
@@ -518,25 +638,34 @@ impl Client {
         request: &PreferenceSettleRequest,
     ) -> Result<PreferenceSettleAnswer, ClientError> {
         self.call(
-            &Target::PreferenceSettle,
+            &Target::Of(Verb::PreferenceSettle),
             Some(body(request, &self.socket)?),
         )
     }
 
     pub fn preference_list(&self) -> Result<PreferenceListAnswer, ClientError> {
-        self.call(&Target::PreferenceList, None)
+        self.call(&Target::Of(Verb::PreferenceList), None)
     }
 
     pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, ClientError> {
-        self.call(&Target::AnswerAsk, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::AnswerAsk),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn read_word(&self, request: &ReadWordRequest) -> Result<ReadWordAnswer, ClientError> {
-        self.call(&Target::ReadWord, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::ReadWord),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn log_word(&self, request: &LogWordRequest) -> Result<LogWordAnswer, ClientError> {
-        self.call(&Target::LogWord, Some(body(request, &self.socket)?))
+        self.call(
+            &Target::Of(Verb::LogWord),
+            Some(body(request, &self.socket)?),
+        )
     }
 
     pub fn conversation_open(
@@ -545,7 +674,7 @@ impl Client {
     ) -> Result<ConversationOpenAnswer, ClientError> {
         let body = body(request, &self.socket)?;
         self.call_watched(
-            &Target::ConversationOpen,
+            &Target::Of(Verb::ConversationOpen),
             "",
             Some(body),
             Some(self.pace.job_ends),
@@ -557,7 +686,7 @@ impl Client {
         request: &ConversationArchiveRequest,
     ) -> Result<ConversationArchiveAnswer, ClientError> {
         self.call(
-            &Target::ConversationArchive,
+            &Target::Of(Verb::ConversationArchive),
             Some(body(request, &self.socket)?),
         )
     }
@@ -646,7 +775,7 @@ impl Client {
         let socket = self.socket.as_path();
         let token = self.token.as_deref();
         let check = async || {
-            round_trip(socket, token, &Target::Hello, "", None)
+            round_trip(socket, token, &Target::Of(Verb::Hello), "", None)
                 .await
                 .is_ok()
         };
@@ -711,8 +840,8 @@ impl Events {
         after: Option<u64>,
     ) -> Result<Events, Failure> {
         let path = match after {
-            Some(after) => format!("{}?after={after}", Target::Events.path()),
-            None => Target::Events.path(),
+            Some(after) => format!("{}?after={after}", Target::Of(Verb::Events).path()),
+            None => Target::Of(Verb::Events).path(),
         };
         let (mut sender, connection) = connect(socket).await?;
         let driver = tokio::spawn(async move {

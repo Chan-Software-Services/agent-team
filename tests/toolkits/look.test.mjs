@@ -565,6 +565,9 @@ test("look shoot refuses a wrong list before it starts a browser", () => {
   const cases = [
     [[shot("b2", "phone")], /its option is not a capital letter.*"b2"/],
     [[shot("AB", "phone")], /its option is not a capital letter/],
+    [[shot("0A", "phone")], /its option is not a capital letter/],
+    // A name with its question's number is taken, so the list is read as far as the repeat.
+    [[shot("12B3", "phone"), shot("12B3", "phone")], /12B3 phone is in .*shots\.json twice/],
     [[shot("A", "../x")], /its view is not a small word/],
     [[shot("A", "phone"), shot("A", "phone")], /A phone is in .*shots\.json twice/],
     [[shot("A", "phone"), shot("A", "desktop", { round: 2 })], /A is in round 1 and in round 2/],

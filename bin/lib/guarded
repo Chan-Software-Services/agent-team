@@ -30,7 +30,8 @@
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the lead toolkit (toolkits/lead/, whose hooks hold a lead and its helpers to
 # their work), the role prompts and sops/denials.md, the standing ways a worker takes after
-# a refusal, which widen what a role may do,
+# a refusal, and sops/repairs.md, what the team puts back without Daniel's yes, which each widen
+# what a role may do,
 # the ledger contract, the loader that hands jq its rules (bin/lib/ledger-read.sh and its
 # bin/lib/ledger-slice.awk and bin/lib/ledger-lines.awk) and the lifecycle table (lifecycle.json)
 # the ledger holds events to, and the Rust append that applies them: bin/lib/teamd.sh, which picks
@@ -86,6 +87,7 @@ guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
 guardrails@own sops/denials\.md
+guardrails@own sops/repairs\.md
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*

@@ -150,7 +150,7 @@ fn chained(event: &str, writer: &str, prev: &str) -> String {
     let mut value: Value = serde_json::from_str(event).expect("the event is JSON");
     if let Value::Object(object) = &mut value {
         object.insert("writer".to_owned(), json!(writer));
-        object.insert("v".to_owned(), json!(4));
+        object.insert("v".to_owned(), json!(CURRENT_VERSION));
         object.insert("prev".to_owned(), json!(prev));
     }
     compact(&value)
@@ -189,7 +189,7 @@ fn a_first_append_creates_the_ledger_with_prev_the_hash_of_nothing() {
     assert_eq!(
         home.text(),
         format!(
-            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"writer\":\"team-run-approved\",\"v\":4,\"prev\":\"{NOTHING}\"}}\n"
+            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"writer\":\"team-run-approved\",\"v\":{CURRENT_VERSION},\"prev\":\"{NOTHING}\"}}\n"
         )
     );
 }
@@ -1070,19 +1070,27 @@ fn a_lease_anchored_on_the_torn_bytes_is_extended_by_the_cut_ledger() {
     assert_eq!(Anchor::of(&home.bytes()), anchored);
 }
 
+const NEWER: u64 = CURRENT_VERSION + 1;
+
+fn newer_line() -> String {
+    format!("{{\"task\":\"T1\",\"event\":\"x\",\"v\":{NEWER}}}\n")
+}
+
+fn newer_words(line: u64) -> String {
+    format!(
+        "line {line} is schema version {NEWER}, newer than this team-model's {CURRENT_VERSION}: build the current teamd"
+    )
+}
+
 #[test]
 fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
     let home = Home::new();
-    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":5,\"prev\":\"x\"}\n";
+    let text = format!("{{\"task\":\"T1\"}}\n{{\"task\":\"T1\",\"v\":{NEWER},\"prev\":\"x\"}}\n");
     let mut writer = home.open(TABLE.lifecycle_from);
-    home.write(text);
+    home.write(&text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-merge", QUEUED)),
-        (
-            Class::Unavailable,
-            "line 2 is schema version 5, newer than this team-model's 4: build the current teamd"
-                .to_owned()
-        )
+        (Class::Unavailable, newer_words(2))
     );
     assert_eq!(home.text(), text);
 }
@@ -1090,12 +1098,14 @@ fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
 #[test]
 fn a_newer_version_line_above_the_last_one_refuses_the_append() {
     let home = Home::new();
-    let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":5}\n{\"task\":\"T2\"}\n";
+    let text = format!(
+        "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":{NEWER}}}\n{{\"task\":\"T2\"}}\n"
+    );
     let mut writer = home.open(TABLE.lifecycle_from);
-    home.write(text);
+    home.write(&text);
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-log", DONE)).1,
-        "line 1 is schema version 5, newer than this team-model's 4: build the current teamd"
+        newer_words(1)
     );
     assert_eq!(home.text(), text);
 }
@@ -1313,7 +1323,7 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
         task_events(&home.held(), "T3").expect("no lines"),
         Vec::<Value>::new()
     );
-    home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":5}\n");
+    home.write(&newer_line());
     assert_eq!(
         task_events(&home.held(), "T1")
             .expect_err("a newer line")
@@ -1340,9 +1350,8 @@ fn task_events_and_tasks_of_read_a_moved_repos_url_as_its_new_owners() {
 #[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
-    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":5}\n");
-    let words =
-        "line 2 is schema version 5, newer than this team-model's 4: build the current teamd";
+    home.write(&format!("{{\"task\":\"T1\"}}\n{}", newer_line()));
+    let words = newer_words(2);
     let errors = [
         check_contract(&home.platform, &home.ledger()).map(|_| ()),
         check_lifecycle(&home.platform, &home.ledger(), None).map(|_| ()),
@@ -1352,13 +1361,13 @@ fn every_reader_refuses_a_newer_version_line() {
         let error = error.expect_err("refused");
         assert_eq!(
             (error.class, error.to_string()),
-            (Class::Unavailable, words.to_owned())
+            (Class::Unavailable, words.clone())
         );
         assert!(matches!(
             error.reason,
             Reason::Ledger(LedgerReason::NewerSchema {
                 line: 2,
-                version: 5
+                version: NEWER
             })
         ));
     }
@@ -1411,9 +1420,7 @@ fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_wi
         last_event(&home.held(), answered("T3")).expect("none"),
         None
     );
-    home.write(&format!(
-        "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":5}}\n"
-    ));
+    home.write(&format!("{first}\n{}", newer_line()));
     assert_eq!(
         last_event(&home.held(), answered("T2"))
             .expect_err("a newer line")

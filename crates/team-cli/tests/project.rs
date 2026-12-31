@@ -14,6 +14,7 @@ required_checks = ["test"]
 local_checks = ["make check"]
 changed_tests = "run the tests"
 branch_ci = "ci.yml"
+kept_pictures = "docs/pictures"
 task_dir = ".scratch/task"
 docs = ["AGENTS.md"]
 toolkits = ["browser"]
@@ -136,6 +137,39 @@ fn a_project_prints_as_json_with_its_rooted_paths_and_a_key_prints_bare_or_as_js
         said(&fixture.run(&["alpha", "required_checks"])),
         (Some(0), "[\n  \"test\"\n]\n".into(), String::new())
     );
+}
+
+#[test]
+fn kept_pictures_prints_the_directory_or_an_empty_line_and_check_refuses_a_bad_one() {
+    let fixture = Fixture::new(Some(REGISTRY));
+    assert_eq!(
+        said(&fixture.run(&["alpha", "kept_pictures"])),
+        (Some(0), "docs/pictures\n".into(), String::new())
+    );
+    assert_eq!(
+        said(&fixture.run(&["beta", "kept_pictures"])),
+        (Some(0), "\n".into(), String::new())
+    );
+    let (_, whole, _) = said(&fixture.run(&["beta"]));
+    assert!(
+        whole.contains("  \"branch_ci\": \"\",\n  \"kept_pictures\": \"\",\n"),
+        "{whole}"
+    );
+    let bad = Fixture::new(Some(
+        &REGISTRY.replace("\"docs/pictures\"", "\"docs/pictures/\""),
+    ));
+    let line = "alpha.kept_pictures: must be a directory's path from the repository's root, with no / at its end and no empty or . part";
+    for words in [&["--check"][..], &["beta", "base"]] {
+        let (code, _, refusal) = said(&bad.run(words));
+        assert_eq!(code, Some(1), "{words:?}");
+        assert!(refusal.contains(line), "{words:?}: {refusal}");
+    }
+    let (_, help, _) = said(&fixture.run(&["--help=full"]));
+    let at = |key: &str| {
+        help.find(&format!("\n  {key} "))
+            .unwrap_or_else(|| panic!("the help lists no {key}"))
+    };
+    assert!(at("branch_ci") < at("kept_pictures") && at("kept_pictures") < at("uptime"));
 }
 
 #[test]

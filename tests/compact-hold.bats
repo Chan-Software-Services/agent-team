@@ -59,9 +59,9 @@ age() {
   mv "$record.aged" "$record"
 }
 
-# The log's events, one "<event>" or "<event> <why>" per line.
+# The log's events, one "<event>", "<event> <why>" or "summary <chars>" per line.
 logged() {
-  [[ ! -e $log ]] || jq -r '[.event, .why // empty] | join(" ")' "$log"
+  [[ ! -e $log ]] || jq -r '[.event, .why // .chars // empty] | join(" ")' "$log"
 }
 
 # clock <epoch seconds>: HH:MM in UTC.
@@ -71,13 +71,25 @@ clock() {
 
 held_text="compact-hold: this auto-compaction waits for the coordinator's stow (team-stowed lets it run)"
 keep="every promise made to Daniel; and each open task's id with what it waits on."
+dropped="no finished task, no merged pull request, no lesson"
 
 stowed_text() {
-  echo "The coordinator stowed at $(clock "$(jq .stowed_at "$record")") UTC (team-stowed), so the disk holds its decisions up to then. Keep in this summary, word for word: every decision or answer Daniel gave after that time, with its Discord message id; $keep"
+  echo "The coordinator stowed at $(date -u -d "@$(jq .stowed_at "$record")" '+%Y-%m-%d %H:%M') UTC (team-stowed), so the disk holds what came before then. Copy word for word only what came after the stow: each decision or answer of Daniel's, with its Discord message id, each promise made to them, and each wait an open task began since, with the task's id. For what came before the stow, name its file or id and leave its text out: open tasks by id, promises by their team owe or team-current id, lessons by their memory file or their ticket in tasks/. Carry nothing over from an earlier summary that the ledger, tasks/ or the memory holds: $dropped. Keep word for word whatever you cannot place before that stow. Keep the whole summary under 20,000 characters."
 }
 
+# unstowed_text <why> [<the last stow's time>]: with no stow time, the text holds no exception.
 unstowed_text() {
-  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep Begin the next turn by running the stow skill on what this summary holds."
+  local exception=''
+  [[ -z ${2:-} ]] || exception=" The exception is what an earlier summary carried that you know came before the last stow, at $(date -u -d "@$2" '+%Y-%m-%d %H:%M') UTC (team-stowed), which is on disk: name its file or id, leave its text out, and carry over nothing of it that the ledger, tasks/ or the memory holds: $dropped. Keep word for word whatever you cannot place before that stow."
+  echo "The coordinator did not stow before this compaction ($1). Keep in this summary, word for word: every decision or answer Daniel gave in this conversation, with its Discord message id; $keep$exception Begin the next turn by running the stow skill on what this summary holds."
+}
+
+# summary <epoch seconds> <content> [<jq object of more fields>]: append to the transcript the
+# entry a compaction writes to it, in Claude Code's shape.
+summary() {
+  jq -cn --arg at "$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%S.684Z)" --arg content "$2" --argjson more "${3:-{\}}" \
+    '{type: "user", isSidechain: false, isCompactSummary: true, isVisibleInTranscriptOnly: true,
+      timestamp: $at, message: {role: "user", content: $content}} + $more' >>"$transcript"
 }
 
 # reply <tokens>: the transcript's latest main-conversation reply read that many tokens, a third
@@ -172,6 +184,38 @@ broken() {
   assert_equal "$(logged)" $'held\ntold\nreleased timeout'
 }
 
+@test "an unstowed compaction after a stow leaves out only what is known to come before that stow" {
+  local at
+  auto -2
+  stowed_now
+  auto -0
+  # A stow days old, so only its date says which day its time is of.
+  age '.stowed_at = $now - 200000' '.released_at = $now - 199999'
+  at=$(jq .stowed_at "$record")
+  auto -2
+  tool
+  age '.told_at = $now - 900'
+  auto -0
+  assert_equal "$output" "$(unstowed_text "it was held 15 minutes after the tell" "$at")"
+  reply 300000
+  auto -2
+  auto -0
+  assert_equal "$output" "$(unstowed_text "the conversation reached 300k tokens" "$at")"
+}
+
+@test "a later compaction on one stow keeps what it cannot place before it, and names the stow's day" {
+  auto -2
+  stowed_now
+  auto -0
+  # No new stow: the next summary's writer may see the stow only inside the one before.
+  auto -0
+  assert_equal "$output" "$(stowed_text)"
+  # A stow days old and no release since, as a manual compaction can find it.
+  age '.stowed_at = $now - 200000' '.released_at = null'
+  manual -0
+  assert_equal "$output" "$(stowed_text)"
+}
+
 @test "a hold whose conversation's last reply read 300k tokens runs with the unstowed instructions" {
   reply 299997
   auto -2
@@ -219,8 +263,83 @@ broken() {
   auto -0
   age '.released_at = .stowed_at + 1'
   manual -0
-  assert_equal "$output" "$(unstowed_text "no stow was recorded")"
+  assert_equal "$output" "$(unstowed_text "no stow was recorded" "$(jq .stowed_at "$record")")"
   assert_equal "$(logged)" $'held\ntold\nstowed\nreleased stowed'
+}
+
+@test "the first tool call after a release logs the length of the summary that was written, once" {
+  local earlier="the summary of the compaction before this one" text="the summary this compaction wrote, invented"
+  auto -2
+  stowed_now
+  summary $((TEAM_COMPACT_HOLD_NOW - 1)) "$earlier"
+  auto -0
+  summary "$TEAM_COMPACT_HOLD_NOW" "$text"
+  # Neither a subagent's summary nor a line that only quotes the mark is the coordinator's.
+  summary "$TEAM_COMPACT_HOLD_NOW" "a subagent's" '{"isSidechain": true}'
+  jq -cn '{type: "user", message: {content: "\"isCompactSummary\": true"}}' >>"$transcript"
+  prompt
+  turn_end
+  assert_equal "$(logged)" $'held\nstowed\nreleased stowed'
+  tool
+  assert_equal "$output$stderr" ""
+  assert_equal "$(logged)" $'held\nstowed\nreleased stowed\n'"summary ${#text}"
+  assert_equal "$(jq -c 'select(.event == "summary") | keys' "$log")" '["at","chars","event","session"]'
+  assert_equal "$(grep -c 'invented' "$log")" 0
+  tool
+  assert_equal "$output$stderr" ""
+  assert_equal "$(logged)" $'held\nstowed\nreleased stowed\n'"summary ${#text}"
+}
+
+@test "a tool call that tells a new hold logs the length the release before it still owes" {
+  local text="a summary, invented"
+  auto -2
+  stowed_now
+  auto -0
+  summary "$TEAM_COMPACT_HOLD_NOW" "$text"
+  age '.stowed_at = $now - 600'
+  auto -2
+  tool
+  assert_contains "$output" "held until you stow"
+  assert_equal "$(logged)" $'held\nstowed\nreleased stowed\nheld\ntold\n'"summary ${#text}"
+}
+
+@test "no summary length is logged for a session never held" {
+  stowed_now
+  auto -0
+  summary "$TEAM_COMPACT_HOLD_NOW" "a summary, invented"
+  tool
+  assert_equal "$output$stderr" ""
+  assert_equal "$(logged)" stowed
+}
+
+@test "a release with no summary to read logs no length, and no later tool call looks again" {
+  local released=$'held\nstowed\nreleased stowed' unread
+  auto -2
+  stowed_now
+  auto -0
+  # No transcript at the first tool call: one written after it is not looked for.
+  tool
+  assert_equal "$output$stderr" ""
+  summary "$TEAM_COMPACT_HOLD_NOW" "written after the first tool call"
+  tool
+  assert_equal "$(logged)" "$released"
+
+  # Only an older compaction's summary, one with no time, one with no text, or no JSON at all.
+  for unread in older timeless textless unparsed; do
+    rm "$transcript" "$record" "$log"
+    auto -2
+    stowed_now
+    auto -0
+    case $unread in
+      older) summary $((TEAM_COMPACT_HOLD_NOW - 1)) "the summary before" ;;
+      timeless) summary "$TEAM_COMPACT_HOLD_NOW" "a summary" '{"timestamp": null}' ;;
+      textless) summary "$TEAM_COMPACT_HOLD_NOW" "" '{"message": {"content": 7}}' ;;
+      unparsed) echo '{"isCompactSummary": true, "timestamp": ' >"$transcript" ;;
+    esac
+    tool
+    assert_equal "$unread $output$stderr" "$unread "
+    assert_equal "$unread $(logged)" "$unread $released"
+  done
 }
 
 @test "a tool call with no hold standing, or after the stow, tells nothing" {

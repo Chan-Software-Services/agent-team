@@ -27,7 +27,7 @@ In the commands the account is `team`; any other name works, since nothing in th
 - Discord and Remote Control work as before.
 - A step that needs `sudo`, or Homebrew on a Mac, is run in Daniel's own account: the bootstrap and the doctor print the command.
   Read each before running it, since it comes from the team's account and runs as root.
-  Only these kinds are expected: `pacman -S --needed` or `brew install` and `brew upgrade` with package names, the installs of `treehouse` and `op` into `/usr/local/bin`, `loginctl enable-linger`, the doctor's clock, time zone and Docker veth settings, on a Linux host that lacks one the id range or the user-namespace setting that `rootless-docker` names, `gpasswd -d` that takes the account out of the `docker` group, and what this SOP itself says.
+  Only these kinds are expected: `pacman -S --needed` or `brew install` and `brew upgrade` with package names, the installs of `treehouse` and `op` into `/usr/local/bin`, `loginctl enable-linger`, the doctor's clock, time zone and Docker veth settings, on a Linux host that lacks one the id range or the user-namespace setting that `rootless-docker` names, `gpasswd -d` that takes the account out of the `docker` group, the lead slice's root step (`sops/resources.md`, "The root step"), and what this SOP itself says.
   A package is judged by its name, and one that is not known is asked about.
   A program for `/usr/local/bin` comes from its maker alone: `op` from `https://cache.agilebits.com/`, `treehouse` from `https://github.com/kunchenguid/treehouse/releases/`; where the old set-up has put both there already, no such command is due.
   Run nothing else, and do not take a command for right because the team's own code holds it.
@@ -87,7 +87,7 @@ In the team account's shell (`ssh vps-team`):
    Each `sudo` command it prints is run in Daniel's own account.
 4. Its secrets step, once Daniel's approver waits ("1Password on a headless host"): `~/agent-team/bin/team-secrets restore`, in a second window of the same `tmux`, and one `yes` to the approver for all the files.
    When a file still fails, `team-secrets restore` offers a paste: that file's content is then typed in the team account, where it is kept anyway.
-5. Its last stages: `~/agent-team/bin/team zone set <Daniel's zone>` and `~/agent-team/bin/team-capacity install`, as on any headless host.
+5. Its last stages: `~/agent-team/bin/team zone set <Daniel's zone>` and the steps of `sops/machine-setup.md`, "The team's resources, once it runs here", as on any headless host.
 
 ### 4. Rehearse
 

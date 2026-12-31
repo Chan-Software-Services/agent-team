@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
-    FindingsFate, FindingsListAnswer, FindingsNumbersQuery, FindingsRecordRequest,
-    FindingsTriageRequest,
+    FindingsApplyAnswer, FindingsApplyRequest, FindingsApplyStep, FindingsFate, FindingsListAnswer,
+    FindingsLookQuery, FindingsNumbersQuery, FindingsRecordRequest, FindingsTriageRequest,
 };
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::bodies::STORE;
@@ -305,6 +305,44 @@ fn a_notes_look_projects_review_stores_two_bodies_and_lists_the_users_mark() {
 }
 
 #[test]
+fn the_look_answers_a_list_to_read_only_when_it_is_asked_for_one() {
+    let marked = json!({"ts": AT, "task": "T7", "event": "review", "verdict": "pass",
+        "head": HEAD, "change": [3, 5]});
+    let closed = json!({"ts": AT, "task": "T7", "event": "closed", "worktree": "/w/T7"});
+    let home = Home::new(&[opened("T7", "looked"), marked, closed]).held();
+    common::write_registry(&home.records(), &[("looked", "notes_look = true\n")]);
+    let served = home.serve();
+    served
+        .client
+        .findings_record(&recording("T7", "looked"))
+        .expect("recorded");
+    let asked = |list| {
+        served
+            .client
+            .findings_look(&FindingsLookQuery {
+                project: "looked".to_owned(),
+                list,
+            })
+            .expect("the answer")
+    };
+
+    assert_eq!(asked(false).list, None);
+    let answer = asked(true);
+    assert_eq!(answer.look.project, "looked");
+    assert_eq!(answer.look.waiting, 2);
+    let list = answer.list.expect("the list");
+    assert!(list.starts_with("# notes look list "), "{list}");
+    assert!(
+        list.contains("\n# project looked\n") && list.contains("\n# notes 2, shards 1\n"),
+        "{list}"
+    );
+    assert!(
+        list.contains(&format!("T7/{AT}/3\t")) && list.contains("note: the first."),
+        "{list}"
+    );
+}
+
+#[test]
 fn triage_gives_a_finding_its_fate_once_and_the_list_shows_it() {
     let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]).held();
     let served = home.serve();
@@ -317,6 +355,7 @@ fn triage_gives_a_finding_its_fate_once_and_the_list_shows_it() {
             finding: format!("T7/{AT}/{finding}"),
             fate,
             proposal: proposal.map(str::to_owned),
+            pattern: None,
         })
     };
     assert_eq!(
@@ -413,7 +452,7 @@ fn numbers_count_the_projects_window_from_the_ledger_and_refuse_an_unknown_proje
             "deepest_chain": 0, "deepest_chain_task": null, "notes_recorded": 0,
             "notes_user": 0, "notes_dropped": 0, "notes_expired": 0, "notes_taken": 0,
             "notes_taken_left": 0, "notes_taken_left_percent": null,
-            "notes_left_by_their_reviews": 0, "tasks_merged": 0, "reviews": 0})
+            "notes_left_by_their_reviews": 0, "tasks_merged": 0, "reviews": 0, "looks": []})
     );
     assert_eq!(
         asked("nope", None).expect_err("refused").to_string(),
@@ -444,6 +483,7 @@ fn record_and_triage_are_refused_off_the_lease_and_while_it_cannot_be_read() {
             finding: format!("T7/{AT}/3"),
             fate: FindingsFate::Drop,
             proposal: None,
+            pattern: None,
         })
         .expect_err("refused")
         .to_string();
@@ -519,6 +559,8 @@ fn expire(local: &Local, writer: &mut Writer, clock: &FakeClock) -> Vec<String> 
         Changed::Recorded { .. }
         | Changed::Triaged(_)
         | Changed::Listed(_)
+        | Changed::Looked { .. }
+        | Changed::Planned(_)
         | Changed::Numbered { .. } => {
             panic!("another answer")
         }
@@ -585,9 +627,8 @@ fn at_a_heartbeat_mark_a_pending_finding_14_days_past_its_review_expires_and_its
     assert_eq!(local.ledger().len(), recorded + 2);
 }
 
-#[test]
-fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
-    let local = Local::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]);
+fn recorded(events: &[Value]) -> (Local, Writer, FakeClock) {
+    let local = Local::new(events);
     let mut writer = local.writer();
     let clock = FakeClock::new("2026-11-15T12:00:00Z".parse().expect("a time"));
     let recording = team_core::findings::Recording {
@@ -609,18 +650,25 @@ fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
         &clock,
     )
     .expect("recorded");
+    (local, writer, clock)
+}
+
+fn body_reads(local: &Local) -> usize {
     let store = local.home.join(STORE);
-    let body_reads = || {
-        local
-            .platform
-            .operations()
-            .into_iter()
-            .filter(|operation| {
-                matches!(operation, team_platform::fake::Operation::Read { path } if path.starts_with(&store))
-            })
-            .count()
-    };
-    let before = body_reads();
+    local
+        .platform
+        .operations()
+        .into_iter()
+        .filter(|operation| {
+            matches!(operation, team_platform::fake::Operation::Read { path } if path.starts_with(&store))
+        })
+        .count()
+}
+
+#[test]
+fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
+    let (local, mut writer, clock) = recorded(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]);
+    let before = body_reads(&local);
     let Changed::Listed(listed) =
         findings::changed(local.platform.as_ref(), &mut writer, Change::List, &clock)
             .expect("listed")
@@ -634,5 +682,270 @@ fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
             .all(|found| found.head.as_deref() == Some(&HEAD[..8])),
         "each finding is noted from the body"
     );
-    assert_eq!(body_reads() - before, 1);
+    assert_eq!(body_reads(&local) - before, 1);
+}
+
+#[test]
+fn a_looks_list_and_its_plan_each_read_a_body_once_however_many_notes_it_holds() {
+    let (local, mut writer, clock) = recorded(&[
+        opened("T7", "proj"),
+        reviewed("T7", &[3, 5]),
+        json!({"ts": AT, "task": "T7", "event": "closed", "worktree": "/w/T7"}),
+        opened("T9", "proj"),
+    ]);
+    let before = body_reads(&local);
+    let look = Change::Look {
+        project: "proj".to_owned(),
+        list: true,
+    };
+    let Changed::Looked {
+        list: Some(list), ..
+    } = findings::changed(local.platform.as_ref(), &mut writer, look, &clock).expect("listed")
+    else {
+        panic!("another answer");
+    };
+    assert_eq!(body_reads(&local) - before, 1, "{list}");
+
+    let request = FindingsApplyRequest {
+        project: "proj".to_owned(),
+        task: "T9".to_owned(),
+        rows: format!(
+            "T7/{AT}/3\tpatch\tone\t-\t-\tit still stands\n\
+             T7/{AT}/5\tdrop\t-\t-\tharmless\tbin/a:3 reads well\n"
+        ),
+        list,
+        causes: "one\tS\tsmall\t3\t-\tmake one right\n".to_owned(),
+        bodies: [("one".to_owned(), "Make one right.\n".to_owned())].into(),
+    };
+    let before = body_reads(&local);
+    let Changed::Planned(plan) = findings::changed(
+        local.platform.as_ref(),
+        &mut writer,
+        Change::Apply(Box::new(request)),
+        &clock,
+    )
+    .expect("planned") else {
+        panic!("another answer");
+    };
+    assert!(
+        matches!(plan.steps.as_slice(), [FindingsApplyStep::Propose(_)]),
+        "{:?}",
+        plan.steps
+    );
+    assert!(plan.report.contains("(harmless)"), "{}", plan.report);
+    assert_eq!(body_reads(&local) - before, 1);
+}
+
+struct Looked {
+    served: Served,
+    request: FindingsApplyRequest,
+    _home: Home,
+}
+
+fn looked() -> Looked {
+    let home = Home::new(&[
+        opened("T7", "looked"),
+        reviewed("T7", &[3, 5]),
+        opened("T8", "looked"),
+        reviewed("T8", &[3, 5]),
+        json!({"ts": AT, "task": "T7", "event": "closed", "worktree": "/w/T7"}),
+        json!({"ts": AT, "task": "T8", "event": "closed", "worktree": "/w/T8"}),
+        opened("T9", "looked"),
+    ])
+    .held();
+    common::write_registry(&home.records(), &[("looked", "notes_look = true\n")]);
+    let served = home.serve();
+    for task in ["T7", "T8"] {
+        served
+            .client
+            .findings_record(&recording(task, "looked"))
+            .expect("recorded");
+    }
+    let list = served
+        .client
+        .findings_look(&FindingsLookQuery {
+            project: "looked".to_owned(),
+            list: true,
+        })
+        .expect("the list")
+        .list
+        .expect("its text");
+    let notes: Vec<&str> = list
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').next())
+        .collect();
+    assert_eq!(notes.len(), 4, "{list}");
+    let rows = notes
+        .iter()
+        .zip(["one", "two", "one", "two"])
+        .map(|(note, cause)| format!("{note}\tpatch\t{cause}\t-\t-\tit still stands\n"))
+        .collect();
+    let causes = "one\tS\tsmall\t3\t-\tmake one right\ntwo\tS\tsmall\t3\t-\tmake two right\n";
+    let request = FindingsApplyRequest {
+        project: "looked".to_owned(),
+        task: "T9".to_owned(),
+        list,
+        rows,
+        causes: causes.to_owned(),
+        bodies: ["one", "two"]
+            .map(|cause| (cause.to_owned(), format!("Make {cause} right.\n")))
+            .into(),
+    };
+    Looked {
+        served,
+        request,
+        _home: home,
+    }
+}
+
+fn send(client: &Client, step: &FindingsApplyStep) {
+    match step {
+        FindingsApplyStep::Propose(request) => client.queue_propose(request).map(drop),
+        FindingsApplyStep::Triage(request) => client.findings_triage(request).map(drop),
+        FindingsApplyStep::Amend(request) => client.queue_amend(request).map(drop),
+        FindingsApplyStep::Approve(request) => client.queue_approve(request).map(drop),
+        FindingsApplyStep::Drop(request) => client.queue_drop(request).map(drop),
+    }
+    .expect("the step is taken");
+}
+
+fn send_proposals(looked: &Looked) {
+    let planned = looked
+        .served
+        .client
+        .findings_apply(&looked.request)
+        .expect("planned");
+    assert_eq!(planned.steps.len(), 2, "{:?}", planned.steps);
+    for step in &planned.steps {
+        assert!(matches!(step, FindingsApplyStep::Propose(_)), "{step:?}");
+        send(&looked.served.client, step);
+    }
+}
+
+fn apply_whole(looked: &Looked) -> FindingsApplyAnswer {
+    for _round in 0..5 {
+        let planned = looked
+            .served
+            .client
+            .findings_apply(&looked.request)
+            .expect("planned");
+        if planned.steps.is_empty() {
+            return planned;
+        }
+        for step in &planned.steps {
+            send(&looked.served.client, step);
+        }
+    }
+    panic!("the apply did not end")
+}
+
+fn look_proposals(looked: &Looked) -> Vec<(String, String, String, String)> {
+    let mut proposals: Vec<(String, String, String, String)> = looked
+        .served
+        .client
+        .queue()
+        .expect("the queue")
+        .items
+        .into_iter()
+        .filter(|item| item.proposal.starts_with("looked-notes-"))
+        .map(|item| (item.proposal, item.state, item.readiness, item.body))
+        .collect();
+    proposals.sort();
+    proposals
+}
+
+fn note_fates(looked: &Looked) -> Vec<(String, Option<String>, Option<String>)> {
+    looked
+        .served
+        .client
+        .findings_list()
+        .expect("the findings")
+        .findings
+        .into_iter()
+        .map(|finding| (finding.finding, finding.fate, finding.proposal))
+        .collect()
+}
+
+#[test]
+fn an_apply_stopped_after_its_proposals_or_half_its_fates_readies_no_cause_and_reruns_to_the_same_end()
+ {
+    let unbroken = looked();
+    let ended = apply_whole(&unbroken);
+    assert_eq!(ended.left, Vec::<String>::new());
+    assert!(
+        look_proposals(&unbroken)
+            .iter()
+            .all(|(_, state, readiness, _)| state == "approved" && readiness == "ready"),
+        "{:?}",
+        look_proposals(&unbroken)
+    );
+
+    for fates_sent in [0, 2] {
+        let stopped = looked();
+        send_proposals(&stopped);
+        if fates_sent > 0 {
+            let fates = stopped
+                .served
+                .client
+                .findings_apply(&stopped.request)
+                .expect("planned");
+            for step in fates.steps.iter().take(fates_sent) {
+                assert!(matches!(step, FindingsApplyStep::Triage(_)), "{step:?}");
+                send(&stopped.served.client, step);
+            }
+        }
+        let fated = note_fates(&stopped)
+            .iter()
+            .filter(|(_, fate, _)| fate.is_some())
+            .count();
+        assert_eq!(fated, fates_sent);
+        let half_done = look_proposals(&stopped);
+        assert_eq!(half_done.len(), 2);
+        assert!(
+            half_done
+                .iter()
+                .all(|(_, state, readiness, _)| state == "proposed" && readiness != "ready"),
+            "{half_done:?}"
+        );
+
+        assert_eq!(apply_whole(&stopped), ended);
+        assert_eq!(look_proposals(&stopped), look_proposals(&unbroken));
+        assert_eq!(note_fates(&stopped), note_fates(&unbroken));
+    }
+}
+
+#[test]
+fn a_note_given_another_fate_between_the_proposals_and_the_fates_is_left_out_of_the_approved_body()
+{
+    let stopped = looked();
+    send_proposals(&stopped);
+    let other = note_fates(&stopped)
+        .into_iter()
+        .map(|(finding, _, _)| finding)
+        .find(|finding| finding.starts_with("T7/") && finding.ends_with("/3"))
+        .expect("T7's note 3");
+    stopped
+        .served
+        .client
+        .findings_triage(&FindingsTriageRequest {
+            finding: other.clone(),
+            fate: FindingsFate::Drop,
+            proposal: None,
+            pattern: None,
+        })
+        .expect("dropped by hand");
+
+    let ended = apply_whole(&stopped);
+    assert_eq!(
+        ended.left,
+        [format!("left: {other}: drop looked-t7-review-notes")]
+    );
+    let proposals = look_proposals(&stopped);
+    assert!(
+        proposals
+            .iter()
+            .all(|(_, state, _, body)| state == "approved" && !body.contains(&other)),
+        "{proposals:?}"
+    );
 }

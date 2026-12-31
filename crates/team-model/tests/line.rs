@@ -15,8 +15,10 @@ const WORD_FIRST: &str = "its writer put the word before the kind";
 const PLACE_FIRST: &str = "an owe's writer put where before since and key last";
 const BODY_LAST: &str = "the queue's writer put the body after the optional fields";
 const LINE_FIRST: &str = "the move of waiting.json put an item's line before its id";
+const PAIRS_GIVEN: &str = "a gate report's pairs are read and written as given, never typed first";
+const NOTE_FIRST: &str = "its writer put the note before the report's fields";
 
-const REORDERED: [(&str, &str, &str); 18] = [
+const REORDERED: [(&str, &str, &str); 21] = [
     ("answered", "id answer message act_key item", NUMBER_LAST),
     ("asked", "id text message", TS_LAST),
     ("asked", "id text script sha256 message", MESSAGE_LAST),
@@ -25,6 +27,16 @@ const REORDERED: [(&str, &str, &str); 18] = [
         "attachment-posted",
         "conversation_kind conversation message file",
         TS_LAST,
+    ),
+    (
+        "gate-run",
+        "approved cause head minutes note outcome run report_id report_kind report_session",
+        PAIRS_GIVEN,
+    ),
+    (
+        "gate-run",
+        "head outcome run report_id report_kind report_session",
+        PAIRS_GIVEN,
     ),
     ("inbox-posted", "place messages items note", LINE_FIRST),
     (
@@ -64,6 +76,11 @@ const REORDERED: [(&str, &str, &str); 18] = [
     ),
     ("question", "role chars message", POSTED_LAST),
     ("question", "role text", TS_LAST),
+    (
+        "ticket-done",
+        "ticket commits note report_id report_kind report_session",
+        NOTE_FIRST,
+    ),
     ("word-confirmed", "word", WORD_FIRST),
     ("word-deferred", "word reason", WORD_FIRST),
     ("word-voided", "word reason", WORD_FIRST),
@@ -75,14 +92,13 @@ fn written() -> Vec<String> {
     std::fs::read_to_string(&path)
         .expect("the fixture reads")
         .lines()
-        .map(str::to_owned)
+        .map(|line| {
+            line.replace(
+                r#","v":3,"prev":"#,
+                &format!(r#","v":{CURRENT_VERSION},"prev":"#),
+            )
+        })
         .collect()
-}
-
-fn at_the_current_version(line: &str) -> String {
-    let stamp = r#","v":3,"prev":"#;
-    assert_eq!(line.matches(stamp).count(), 1, "one version stamp: {line}");
-    line.replace(stamp, &format!(r#","v":{CURRENT_VERSION},"prev":"#))
 }
 
 fn object(line: &str) -> Map<String, Value> {
@@ -119,13 +135,12 @@ fn the_one_serializer_new_events_line_keeps_each_written_lines_bytes_but_the_reo
     let mut reordered = BTreeSet::new();
     for line in written() {
         let now = serialized(&line);
-        let expected = at_the_current_version(&line);
         assert_eq!(
             Value::Object(object(&now)),
-            Value::Object(object(&expected)),
+            Value::Object(object(&line)),
             "the fields and values"
         );
-        if now != expected {
+        if now != line {
             reordered.insert(shape(&line));
         }
     }
@@ -145,10 +160,7 @@ fn a_line_read_from_bash_keeps_its_own_order_its_nulls_and_its_unknown_fields() 
             given.shift_remove(stamped);
         }
         let event = NewEvent::read(&given, &writer).expect("the line reads");
-        assert_eq!(
-            event.line(&writer, &prev).expect("the line writes"),
-            at_the_current_version(&line)
-        );
+        assert_eq!(event.line(&writer, &prev).expect("the line writes"), line);
     }
     let given = object(
         r#"{"reason":"done","event":"proposal-dropped","extra":null,"task":"team","proposal":"a","ts":"2026-10-01T00:00:00Z"}"#,
@@ -156,8 +168,8 @@ fn a_line_read_from_bash_keeps_its_own_order_its_nulls_and_its_unknown_fields() 
     let event = NewEvent::read(&given, "team-queue").expect("the line reads");
     assert_eq!(
         event.line("team-queue", "0").expect("the line writes"),
-        at_the_current_version(
-            r#"{"reason":"done","event":"proposal-dropped","extra":null,"task":"team","proposal":"a","ts":"2026-10-01T00:00:00Z","writer":"team-queue","v":3,"prev":"0"}"#
+        format!(
+            r#"{{"reason":"done","event":"proposal-dropped","extra":null,"task":"team","proposal":"a","ts":"2026-10-01T00:00:00Z","writer":"team-queue","v":{CURRENT_VERSION},"prev":"0"}}"#
         )
     );
 }

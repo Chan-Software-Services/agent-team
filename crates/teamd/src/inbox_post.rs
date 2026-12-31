@@ -40,14 +40,6 @@ pub async fn post(
     shared: Arc<Shared>,
     request: PostInboxRequest,
 ) -> Result<PostInboxAnswer, Error> {
-    post_list(shared, request, false).await
-}
-
-pub async fn post_list(
-    shared: Arc<Shared>,
-    request: PostInboxRequest,
-    mention_owner: bool,
-) -> Result<PostInboxAnswer, Error> {
     let digest = match &request.assistant {
         Some(digest) => Some((
             read_part("--head", &digest.head)?,
@@ -128,13 +120,10 @@ pub async fn post_list(
             place: DoorPlace::Channel(channel),
             text: text.clone(),
             attachments: Vec::new(),
-            mentions: if mention_owner && index == 0 {
-                DoorMentions::Users
-            } else {
-                DoorMentions::None
-            },
-            mention_owner: mention_owner && index == 0,
+            mentions: DoorMentions::None,
+            mention_owner: false,
             flags: SUPPRESS_EMBEDS,
+            followed_by: Vec::new(),
         };
         let answered = posts::run(&shared, &named, job).await;
         let went_now = match answered {

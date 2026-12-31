@@ -13,6 +13,7 @@ use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::rename::wire_upcast;
 use team_model::role::Role;
+use team_model::upcast::CURRENT_VERSION;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -90,7 +91,7 @@ fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
     assert!((objects.len() as u64) < replay.report.total);
     assert_eq!(
         replay.report.versions.keys().collect::<Vec<_>>(),
-        ["0", "1", "2", "3", "4"]
+        ["0", "1", "2", "3", "4", "5"]
     );
     assert_eq!(
         replay.report.versions.values().sum::<u64>(),
@@ -169,7 +170,7 @@ fn a_torn_last_line_stops_the_replay_as_the_append_does() {
 fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
     let newer = format!(
         "{OPENED}\n{}\n",
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": 5})
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": CURRENT_VERSION + 1})
     );
     let error = replay::replay(newer.as_bytes()).expect_err("a newer line");
     assert_eq!(error.class, Class::Unavailable);
@@ -177,7 +178,7 @@ fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
         error.reason,
         Reason::from(LedgerReason::NewerSchema {
             line: 2,
-            version: 5
+            version: CURRENT_VERSION + 1
         })
     );
 }
@@ -227,6 +228,139 @@ fn a_voided_word_logged_again_is_listed_as_void() {
     assert_eq!(words[0].line, 4);
     assert_eq!(words[0].event, "merge-approved");
     assert_eq!(words[0].problems, ["word merge-approved/T1/103 is void"]);
+}
+
+#[test]
+fn an_old_ledgers_merge_words_settle_the_asks_and_keep_the_words_they_did_when_they_were_logged() {
+    let line = |second: u32, kind: &str, extra: &Value| {
+        let mut event = json!({
+            "ts": format!("2026-12-01T00:01:{second:02}Z"), "task": "T1", "event": kind,
+        });
+        if let (Value::Object(event), Value::Object(extra)) = (&mut event, extra) {
+            event.extend(extra.clone());
+        }
+        event.to_string()
+    };
+    let url = "https://github.com/o/r/pull/1";
+    let message = |id: &str| json!({"door": "discord", "id": id});
+    let lines = [
+        OPENED.to_owned(),
+        line(1, "pr", &json!({"url": url, "head": "a".repeat(40)})),
+        line(
+            2,
+            "asked",
+            &json!({"id": "merge", "text": format!("Merge {url}?")}),
+        ),
+        line(
+            3,
+            "asked",
+            &json!({"id": "other", "text": format!("Merge {url}2?")}),
+        ),
+        line(
+            4,
+            "merge-approved",
+            &json!({"url": url, "message": message("1001"), "head": "a".repeat(40)}),
+        ),
+        line(
+            5,
+            "merge-delegated",
+            &json!({"message": message("1002"), "channel": "2001"}),
+        ),
+        line(
+            6,
+            "merge-delegation-withdrawn",
+            &json!({"message": message("1003"), "channel": "2001"}),
+        ),
+        line(
+            7,
+            "word-voided",
+            &json!({"word": "merge-approved/T1/1001", "reason": "edited"}),
+        ),
+        line(
+            8,
+            "word-voided",
+            &json!({"word": "merge-delegated/T1/1002", "reason": "deleted"}),
+        ),
+    ];
+    let words_and_asks = |held: usize| {
+        let replay = replayed(&format!("{}\n", lines[..held].join("\n")));
+        assert!(replay.report.bad.is_empty(), "{:?}", replay.report.bad);
+        assert!(replay.report.unreadable.is_empty());
+        let words: Vec<String> = replay
+            .words
+            .all()
+            .iter()
+            .map(|word| format!("{} {}", word.id, word.state.name()))
+            .collect();
+        let state = &replay.lifecycles["T1"];
+        let asks: Vec<String> = state
+            .asks
+            .iter()
+            .map(|ask| ask.id.as_str().expect("an ask id").to_owned())
+            .collect();
+        let parks: Vec<String> = state.parks.iter().map(|park| park.id.clone()).collect();
+        let items: Vec<String> = replay
+            .items
+            .all()
+            .iter()
+            .map(|item| format!("{} {}", item.id, item.state.name()))
+            .collect();
+        (
+            words,
+            asks,
+            parks,
+            items,
+            format!("{:?} {:?}", state.status, state.phase),
+        )
+    };
+    let expected = |words: &[&str], asks: &[&str], parks: &[&str]| {
+        let owned = |names: &[&str]| {
+            names
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect::<Vec<_>>()
+        };
+        (
+            owned(words),
+            owned(asks),
+            owned(parks),
+            owned(&[
+                "request/T1/merge/2026-12-01T00:01:02Z opened",
+                "request/T1/other/2026-12-01T00:01:03Z opened",
+            ]),
+            "Open InReview".to_owned(),
+        )
+    };
+    assert_eq!(
+        words_and_asks(4),
+        expected(&[], &["merge", "other"], &["asked-1", "asked-2"])
+    );
+    assert_eq!(
+        words_and_asks(5),
+        expected(&["merge-approved/T1/1001 logged"], &["other"], &["asked-2"])
+    );
+    assert_eq!(
+        words_and_asks(7),
+        expected(
+            &[
+                "merge-approved/T1/1001 logged",
+                "merge-delegated/T1/1002 logged",
+            ],
+            &["other"],
+            &["asked-2"]
+        )
+    );
+    assert_eq!(
+        words_and_asks(9),
+        expected(
+            &[
+                "merge-approved/T1/1001 voided",
+                "merge-delegated/T1/1002 voided",
+            ],
+            &["other"],
+            &["asked-2"]
+        )
+    );
 }
 
 #[test]
