@@ -90,7 +90,7 @@ Per project:\n\
 \x20                  shell command of the project's builders through the program\n\
 \x20                  bin/lib/confine-session writes for the session, its shell and shell prefix,\n\
 \x20                  where the kernel refuses a delete outside the session's roots (default \"off\");\n\
-\x20                  its topic, planner and reviewer sessions run write-confined whatever it says\n\
+\x20                  its topic, planner, reviewer and lead sessions run write-confined whatever it says\n\
 \x20 design_watch     optional: true or false, whether teamd holds each new review-notes proposal\n\
 \x20                  (team findings record) for the weekly architecture review's triage and\n\
 \x20                  team-next pauses a churning task with a design-<head8> ask, and team-tickets\n\

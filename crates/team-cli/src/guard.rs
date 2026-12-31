@@ -1,24 +1,25 @@
 use std::any::Any;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use harness_claude_code::hook::{self, HookEvent};
 use serde::de::DeserializeOwned;
-use team_guard::{CANNOT, NAME, Outcome, ReaderFailure, Records, World};
+use team_guard::{CANNOT, Guard, Outcome, ReaderFailure, Records, World};
 use team_model::error::Error;
 use team_model::lease::{FENCE, Fenced, OFFLINE, Offline, PROBE, RECORD, Reading, Role, Time};
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 use crate::lease::{modified, now};
 
+pub(crate) mod lead;
+
 #[cfg(panic = "abort")]
-compile_error!(
-    "team guard fence must catch a panic and refuse the call: build with panic = \"unwind\""
-);
+compile_error!("team guard must catch a panic and refuse the call: build with panic = \"unwind\"");
 
 pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(45);
 const READER: &str = "fence_rules.py";
@@ -45,23 +46,61 @@ struct Host<'a> {
     settings: &'a Settings,
 }
 
-pub(crate) fn named(arguments: &[OsString]) -> bool {
-    arguments.get(1).is_some_and(|word| word == "guard")
-        && arguments.get(2).is_some_and(|word| word == "fence")
+pub(crate) fn named(arguments: &[OsString]) -> Option<Guard> {
+    if arguments.get(1)? != "guard" {
+        return None;
+    }
+    match arguments.get(2)?.to_str()? {
+        "fence" => Some(Guard::Fence),
+        "lead" => Some(Guard::Lead),
+        _ => None,
+    }
 }
 
 pub(crate) fn held(
+    guard: Guard,
     settings: &Settings,
+    stdin: &mut dyn Read,
     stderr: &mut dyn Write,
-    call: impl FnOnce(&mut dyn Write) -> u8,
+    call: impl FnOnce(&mut dyn Read, &mut dyn Write) -> u8,
 ) -> u8 {
-    panic::catch_unwind(AssertUnwindSafe(|| call(&mut *stderr))).unwrap_or_else(|panic| {
-        let why = format!(
-            "{NAME} stopped on a bug ({}); {CANNOT}",
-            panic_message(panic.as_ref())
-        );
-        finish(&Outcome::unable(&why), settings, stderr)
-    })
+    let mut heard = Heard {
+        stdin,
+        input: Vec::new(),
+    };
+    let code = panic::catch_unwind(AssertUnwindSafe(|| call(&mut heard, &mut *stderr)))
+        .unwrap_or_else(|panic| {
+            let why = format!(
+                "{} stopped on a bug ({}); {CANNOT}",
+                guard.name(),
+                panic_message(panic.as_ref())
+            );
+            finish(&Outcome::unable(guard, &why), settings, stderr)
+        });
+    match guard {
+        Guard::Lead if code != 0 && heard.a_helper_stops() => lead::STOP_ANYWAY,
+        Guard::Lead | Guard::Fence => code,
+    }
+}
+
+struct Heard<'a> {
+    stdin: &'a mut dyn Read,
+    input: Vec<u8>,
+}
+
+impl Read for Heard<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.stdin.read(buffer)?;
+        self.input.extend(buffer.iter().take(count));
+        Ok(count)
+    }
+}
+
+impl Heard<'_> {
+    fn a_helper_stops(&mut self) -> bool {
+        let _ignored = panic::catch_unwind(AssertUnwindSafe(|| self.read_to_end(&mut Vec::new())));
+        matches!(hook::event(&self.input), Some(HookEvent::SubagentStop(_)))
+    }
 }
 
 fn panic_message(panic: &(dyn Any + Send)) -> &str {
@@ -74,8 +113,13 @@ fn panic_message(panic: &(dyn Any + Send)) -> &str {
         .unwrap_or("no message")
 }
 
-pub(crate) fn refuse_arguments(settings: &Settings, stderr: &mut dyn Write) -> u8 {
-    finish(&Outcome::arguments_refused(), settings, stderr)
+pub(crate) fn refuse_arguments(guard: Guard, settings: &Settings, stderr: &mut dyn Write) -> u8 {
+    finish(&Outcome::arguments_refused(guard), settings, stderr)
+}
+
+fn cannot_start(guard: Guard, error: &Error, settings: &Settings, stderr: &mut dyn Write) -> u8 {
+    let why = format!("{} cannot start ({error}); {CANNOT}", guard.name());
+    finish(&Outcome::unable(guard, &why), settings, stderr)
 }
 
 pub(crate) fn fence(
@@ -87,13 +131,7 @@ pub(crate) fn fence(
 ) -> u8 {
     let platform = match platform {
         Ok(platform) => platform,
-        Err(error) => {
-            return finish(
-                &Outcome::unable(&format!("{NAME} cannot start ({error}); {CANNOT}")),
-                settings,
-                stderr,
-            );
-        }
+        Err(error) => return cannot_start(Guard::Fence, &error, settings, stderr),
     };
     let mut input = Vec::new();
     if stdin.read_to_end(&mut input).is_err() {

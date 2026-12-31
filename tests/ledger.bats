@@ -39,10 +39,10 @@ after_opened() {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(jq -c 'del(.v, .writer, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
-  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 4
+  assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 5
   append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":4}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"writer":"team-thread","v":5}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
@@ -1282,6 +1282,20 @@ awaiting() {
   assert_equal "$(after_opened | wc -l)" "1"
 }
 
+@test "a trial meets the contract, written by team-log" {
+  opened_task T7 research
+  local at='"ts":"2026-10-31T02:00:00Z","task":"T7","event":"trial"' message='"message":{"door":"discord","id":"1564000000000000020"}'
+  append_as team-log "{$at,\"act\":\"started\",$message}"
+  assert_equal "$status" "0"
+  append_as team-log "{$at,$message}"
+  assert_contains "$output" "trial needs act"
+  append_as team-log "{$at,\"act\":\"started\",\"setup\":\"lead\",$message}"
+  assert_contains "$output" "a trial's setup is only for act dropped or ended, not \"started\""
+  append_as team-open "{$at,\"act\":\"started\",$message}"
+  assert_contains "$output" "trial events are written by team-log, not team-open"
+  assert_equal "$(after_opened | wc -l)" "1"
+}
+
 @test "a field its kind gives one writer is refused from the kind's other writers" {
   opened_task T7
   assert_equal "$(jq -c '.kinds.asked.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"script":"teamd","sha256":"teamd"}'
@@ -1540,12 +1554,12 @@ sha256_of() {
   sha256sum | cut -d' ' -f1
 }
 
-@test "a first append to an empty ledger is version 4, naming its writer, its prev the hash of nothing" {
+@test "a first append to an empty ledger is version 5, naming its writer, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":4,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"writer\":\"team-thread\",\"v\":5,\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {
@@ -1555,7 +1569,7 @@ sha256_of() {
   before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "4 $before"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "5 $before"
   # The lines before it are left byte for byte.
   assert_equal "$(head -n 1 "$TEAM_HOME/ledger.jsonl")" '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "conversation", "conversation": "1562"}'
 }

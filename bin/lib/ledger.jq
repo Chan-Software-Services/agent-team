@@ -3022,12 +3022,12 @@ def team_sessions($tasks; $sessions):
          elif $events | is_open then "open" else "closed" end)}];
 
 # The live team sessions whose hooks a move of the code checkout changed, as {name, worker}, from
-# every task's events by id, the session list with every state (claude agents --json --all) and
-# the settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and
-# the assistant, by their settings, and each worker of an open task by the shared worker settings,
-# its role's and the hooks file of each toolkit its launch named, or of any toolkit when no launch
-# names the session. A load check's probe in T0 is none, and neither is a stopped session, which
-# nothing wakes; any other, an idle one a message wakes among them, keeps the hooks it started
+# every task's events by id, the session list with every state (claude agents --json --all) and the
+# settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and the
+# assistant, by their settings, and each worker of an open task by the shared worker settings, its
+# role's and the hooks and settings files of each toolkit its launch named, or of any toolkit when
+# no launch names the session. A load check's probe in T0 is none, and neither is a stopped session,
+# which nothing wakes; any other, an idle one a message wakes among them, keeps the hooks it started
 # with. A name listed more than once, an earlier round's beside the latest, counts once, as the
 # session of its latest launch.
 def hooks_changed_sessions($tasks; $sessions; $changed):
@@ -3041,7 +3041,7 @@ def hooks_changed_sessions($tasks; $sessions; $changed):
             | select(.value.event == "launch" and live_session(.value.session; [$session]) != null)] | last) as $launch
         | {name, worker: true, at: ($launch.key // -1), files: (["settings/worker.json", "settings/\(.role).json"]
             + if $launch == null then [$changed[] | select(startswith("toolkits/"))]
-              else [$launch.value.toolkits[]? | "toolkits/\(.)/hooks/hooks.json"] end)}
+              else [$launch.value.toolkits[]? | "toolkits/\(.)/" + ("hooks/hooks.json", "settings.json")] end)}
       end) as $listed ({}; if .[$listed.name] == null or .[$listed.name].at < $listed.at then .[$listed.name] = $listed else . end)
   | [.[] | select(any(.files[]; IN($changed[]))) | {name, worker}];
 

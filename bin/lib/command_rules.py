@@ -29,21 +29,21 @@ command-guard puts after "Blocked by command-guard: ", and the allowed way the r
 delete row's refusal names of its own (a relative path read from a cd's directory) or
 team-home-write's for a git push it cannot read plainly, null for every row but redirection-unread,
 role-assigned, seam-assigned, coordinator-commands (for the assistant's team inbox), repo-create,
-assistant-browser-env, assistant-browser, force-push, docker-run, team-home-git, team-home-write,
-gate-delete, decode-unread, env-unread, heredoc-early-end and the kill and delete rows; where, for a
-call of more than one line, "It stands on line <n> of the call: <the line>", for a call row the line
-or lines it names of its own, for any other the first line whose own walk runs the refused command,
-else the first holding each of its words (one outside a heredoc's body first), and, after a
-heredoc's closing line, "; the heredoc opened on line <n> (<its operator and marker>) ended at line
-<n>, so Bash runs the lines after it as commands", with ", and line <n> is <marker> again: that
-heredoc may have ended earlier than you meant" when a later line is its closing line again, ending
-in a full stop; null for a call of one line, or when no line of it holds the refused command, a call
-row names none or only the walk with backslash-newlines dropped finds it. It prints nothing when no
-row refuses, and exits 0 either way. Any error of its own exits 1 with one line on stderr,
-"command_rules.py: <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised,
-so the hook refuses: a guard that cannot decide refuses. A RecursionError's message names Python's
-recursion limit, which its own does not: "RecursionError: a reading nested deeper than Python's
-recursion limit of <n> frames".
+lead-services, assistant-browser-env, assistant-browser, force-push, docker-run, team-home-git,
+team-home-write, gate-delete, decode-unread, env-unread, heredoc-early-end and the kill and delete
+rows; where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for
+a call row the line or lines it names of its own, for any other the first line whose own walk runs
+the refused command, else the first holding each of its words (one outside a heredoc's body first),
+and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and marker>)
+ended at line <n>, so Bash runs the lines after it as commands", with ", and line <n> is <marker>
+again: that heredoc may have ended earlier than you meant" when a later line is its closing line
+again, ending in a full stop; null for a call of one line, or when no line of it holds the refused
+command, a call row names none or only the walk with backslash-newlines dropped finds it. It prints
+nothing when no row refuses, and exits 0 either way. Any error of its own exits 1 with one line on
+stderr, "command_rules.py: <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row
+raised, so the hook refuses: a guard that cannot decide refuses. A RecursionError's message names
+Python's recursion limit, which its own does not: "RecursionError: a reading nested deeper than
+Python's recursion limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
@@ -80,14 +80,14 @@ The rows, in order:
   capture-script: the frontend toolkit's capture script, a command named ui-capture, or run by
     node, deno (run), bun (run), npx, source or . past their options. Reason: it is Daniel's own
     sessions'.
-  role-assigned: an assignment of AGENT_TEAM_ROLE or AGENT_TEAM_TASK (+= too), or of an element
-    of either (AGENT_TEAM_ROLE[0]=x), alone, before a command or through env; either, or an
-    element, named by export, declare, typeset, local, readonly, let, read, mapfile or readarray;
+  role-assigned: an assignment of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP (+= too),
+    or of an element of one (AGENT_TEAM_ROLE[0]=x), alone, before a command or through env; one, or
+    an element, named by export, declare, typeset, local, readonly, let, read, mapfile or readarray;
     or by printf -v. Reason: a worker's role and task are its settings' (bin/lib/team.sh's
     worker_refusal reads them). Its allowed way: run the command with no role or task assigned,
     leaving unrun one that refuses your role, and a test sets another role in its own code
     (ROLE_WAY).
-  role-unset: either, or an element of either, named by unset, or either by env's -u (alone or
+  role-unset: one of the three, or an element of one, named by unset, or one by env's -u (alone or
     ending a short cluster, its value joined or next) or --unset. The same reason.
   login-assigned: an assignment of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (LOGIN_VARIABLES,
     bin/lib/github-login.sh's), in every form role-assigned reads, by the same reader. Reason: a
@@ -180,6 +180,10 @@ The rows, in order:
     and gh-axi's same, so its clones, downloads, gh pr checks, gh browse and gh status are refused
     too, by any path or wrapper its settings' gh deny rules never matched. Reason: a GitHub write,
     which a topic session never makes (<what it read, as the assistant's row says it>).
+  lead-services, for a lead's session alone (AGENT_TEAM_SETUP lead), in each call that is not a
+    helper's (Context.lead_own): gh or gh-axi with any words, reads too, and git push past git's own
+    options, in any repository. Reason: the lead has no GitHub login (<gh, gh-axi or git push>). Its
+    allowed way: have a helper do it.
   assistant-browser-env, for the assistant alone, a call row: unread, any call whose text, as
     written or unquoted as repo-create reads it, names a CHROME_DEVTOOLS_AXI_ variable, a search
     among them, but for two plain forms, told by the characters around them, in quoted text and a
@@ -214,8 +218,9 @@ The rows, in order:
     rules they replace in settings/worker.json and assistant.settings.json did (the coordinator,
     which runs no command-guard, keeps its own).
   The broker row, bin/lib/broker_rules.py's broker-write (its header holds its wording), for a
-    topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
-    a broker outside that confinement to write the host (systemd-run, systemctl's start and
+    topic, planner or reviewer session and every call of a lead's session (AGENT_TEAM_SETUP lead)
+    alone, whose shell the kernel write-confines: a call asking a broker outside that confinement to
+    write the host (systemd-run, systemctl's start and
     unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
     host path, a docker volume create binding one, a docker cp to one), before docker-run so a host
     mount is refused as a broker's write. Reason: a broker outside this session's confinement would
@@ -469,7 +474,7 @@ import fence_rules  # noqa: E402
 import kill_rules  # noqa: E402
 import outbound  # noqa: E402
 
-ROLE_VARIABLES = ("AGENT_TEAM_ROLE", "AGENT_TEAM_TASK")
+ROLE_VARIABLES = ("AGENT_TEAM_ROLE", "AGENT_TEAM_TASK", "AGENT_TEAM_SETUP")
 # The names that choose a session's GitHub login, bin/lib/github-login.sh's LOGIN_VARIABLES.
 LOGIN_VARIABLES = ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")
 # The ledger's test seams: the teamd bash runs (bin/lib/teamd.sh) and teamd's lifecycle_from.
@@ -518,6 +523,9 @@ class Row:
 # A session id's first 8 characters, which name a background session's job directory.
 JOB_ID = re.compile(r"[A-Za-z0-9-]{8}")
 
+# The agent type of a lead's helper, as the hook's input names it.
+LEAD_HELPER = "lead:helper"
+
 
 class Context:
     """The call's context, each part read on a row's first use of it, so only a call with a kill, a
@@ -526,12 +534,14 @@ class Context:
     the git top level of cwd; the job tmp, $CLAUDE_JOB_DIR/tmp when it is a directory, else
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
     the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
-    role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook passes,
-    resolved when it is a directory, which the team-home-git row reads; and the commands the call
-    runs (walked), call_commands' walk of the text, which refusal and the decode-unread row read;
-    and joined, the context of the same call with each backslash-newline of its text dropped, as
-    Bash drops them, whose walk and readings refusal and the decode-unread row read too. The
-    assistant's session is read the same way, so its worktree is its directory, the team home."""
+    role, AGENT_TEAM_ROLE, empty in a gate agent; the setup, AGENT_TEAM_SETUP, lead in a lead's
+    session; whether the call is that lead's own (lead_own); the team home, TEAM_HOME, which the
+    hook passes, resolved when it is a directory, which the team-home-git row reads; and the
+    commands the call runs (walked), call_commands' walk of the text, which refusal and the
+    decode-unread row read; and joined, the context of the same call with each backslash-newline of
+    its text dropped, as Bash drops them, whose walk and readings refusal and the decode-unread row
+    read too. The assistant's session is read the same way, so its worktree is its directory, the
+    team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
@@ -598,6 +608,17 @@ class Context:
     @functools.cached_property
     def role(self):
         return self.environ.get("AGENT_TEAM_ROLE", "")
+
+    @functools.cached_property
+    def setup(self):
+        return self.environ.get("AGENT_TEAM_SETUP", "")
+
+    @functools.cached_property
+    def lead_own(self):
+        """Whether the call is a lead's session's and no helper's: a helper's names its agent_id and
+        the agent_type lead:helper, and any other subagent's is held as the lead's."""
+        helper = self.call.get("agent_id") and self.call.get("agent_type") == LEAD_HELPER
+        return self.setup == broker_rules.LEAD_SETUP and not helper
 
     @functools.cached_property
     def team_home(self):
@@ -983,6 +1004,8 @@ TOPIC_GITHUB_READS = {
     },
 }
 TOPIC_GITHUB_REASON = "a GitHub write, which a topic session never makes ({})"
+LEAD_REASON = "the lead has no GitHub login ({})"
+LEAD_WAY = "have a helper do it"
 
 
 def _cobra_commands(args):
@@ -1128,6 +1151,24 @@ def _topic_github_write(command, context):
     if context is None or context.role != "topic":
         return None
     return _gh_write(command, TOPIC_GITHUB_READS, TOPIC_GITHUB_REASON)
+
+
+def _lead_services(command, context):
+    """A lead's own gh, gh-axi or git push, the reason naming which.
+
+    An exception Daniel approved to the review rule on guard rows: it reads only the program names
+    the walk finds written out, so it misses one held in a variable, run by a script or named by a
+    git alias. A call it misses meets a second lock: in the lead's shell GH_TOKEN is a word that is
+    no token, which gh and its credential helper take before any login, unless the call clears it."""
+    if context is None or not context.lead_own:
+        return None
+    for words in heads(command):
+        name = command_name(words[0]) if words else None
+        if name in GITHUB_CLIS:
+            return LEAD_REASON.format(name)
+        if _git_push(words) is not None:
+            return LEAD_REASON.format("git push")
+    return None
 
 
 BROWSER_ENV_REASON = "a call naming a chrome-devtools-axi variable in neither of its two plain forms"
@@ -2102,10 +2143,14 @@ ROWS = (
     Row(
         "role-assigned",
         _assigned(ROLE_VARIABLES),
-        ROLE_REASON.format("an assignment of AGENT_TEAM_ROLE or AGENT_TEAM_TASK"),
+        ROLE_REASON.format("an assignment of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP"),
         ROLE_WAY,
     ),
-    Row("role-unset", _unset(ROLE_VARIABLES), ROLE_REASON.format("an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK")),
+    Row(
+        "role-unset",
+        _unset(ROLE_VARIABLES),
+        ROLE_REASON.format("an unset of AGENT_TEAM_ROLE, AGENT_TEAM_TASK or AGENT_TEAM_SETUP"),
+    ),
     Row(
         "login-assigned",
         _assigned(LOGIN_VARIABLES),
@@ -2143,6 +2188,7 @@ ROWS = (
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
     Row("topic-github-write", _topic_github_write, None),
+    Row("lead-services", _lead_services, None, LEAD_WAY),
     Row("assistant-browser-env", _browser_env, None, BROWSER_ENV_WAY, call=True),
     Row("assistant-browser", _browser, BROWSER_REASON, BROWSER_WAY),
     Row("upload", _upload, outbound.REASON),

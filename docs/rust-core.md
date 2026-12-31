@@ -101,7 +101,7 @@ One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; eve
 
 Events are one closed enum in `team-model`, one variant per kind.
 A schema for clients that are not Rust is generated from `team-model`'s contract table, which tests hold equal to the enum, as `ledger-contract.json` is the contract today; step 5b generates it from the enum itself.
-Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b, 4 with the `setting` kind), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
+Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4, 3 from step 5b, 4 with the `setting` kind, 5 with the `trial` kind), `team-model` upcasts an older line to the current one, each version's step run in order, and the ledger is never rewritten (H271 Q4).
 Lines written before step 2 carry none and read as version 0.
 Every line names its writer, the script or the engine's program that logged it, from schema version 3; a kind the enum does not name is refused at every version, but for the two historical kinds on a version 0 line; and a change that adds a kind or a field a fold reads raises the version ([ADR 2026-12-27-an-event-records-the-fact-its-readers-would-guess](adr/2026-12-27-an-event-records-the-fact-its-readers-would-guess.md)).
 The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
@@ -1021,7 +1021,7 @@ A proposal, which each step confirms for its own crates:
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`; the adapter also the ports |
 | `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform`; an adapter also the other ports |
 | `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`fetch-sites`, `stacks-docker`, `provider-anthropic`) | `team-model`; an adapter also the ports |
-| `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
+| `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path, the fence check and the check that holds a lead's session to helpers that write, of which step 7 holds the fence and T1130 the lead's ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema, the report tool's input schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
 | `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models`, `team zone` and `team check`, which read the config and the code checkout themselves, `team guide`, which reads the checkout itself, `team screens`, which reads the config and the kept pictures in a project's primary checkout itself, `team day roll --dry-run`, which replays a team home's ledger itself through `team-core`'s fold (`team day`'s list and its `add`, `done`, `keep`, `drop` and `date` are clients of `teamd`), `team memory regroup --print-map` and `team memory check`, which read a project's memory directory themselves, through `team-core`'s reader, and `team memory mark`, which reads the files it is given itself (`team memory due` and `team memory revise` are clients of `teamd`); `team preference list` without `--proposed` or `--json`, which reads `preferences.md` itself; `team word approves`, which reads the answer it judges on stdin itself and asks no `teamd`; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-core`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
@@ -1610,6 +1610,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/inbox-rules` | `team-model` | `none` | 5b | The inbox's derived items, the jq oracle's reading until step 5b ports the fold; it reads the ledger once and hands `team-tickets` each task's events; it folds each open task once a run, which step 5b has by its stored fold and need not keep |
 | `bin/lib/kill_rules.py` | `retires` | `harness` | 8 | On Linux, where the kernel is to hold a signal; macOS keeps it until its confinement is decided |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5c | |
+| `bin/lib/lead-check/` | `team-cli` | `harness` | 8 | With `team-load-check` |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
 | `bin/lib/ledger-lines.awk` | `team-model` | `none` | 5b | Picks the ledger's lines `ledger_read` reads in its modes `open`, `sweep` and `worded`; deleted with the last jq reader |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
@@ -1755,6 +1756,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
 | `ticket-done` | `team-log`, `teamd` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
+| `trial` | `team-log` | `team-core`, on Daniel's word, a `cause` on the coordinator's call | `none` |
 | `trial-marked` | `team-land` | `team-core` | `vcs` |
 | `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |
@@ -1867,7 +1869,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
 | `crates/team-model/rules/*.toml` | the code | `team-model` | `none` | 5a | Config: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
-| `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json`, `toolkits/*/.claude-plugin/plugin.json` | the code | `stays` | `harness` | - | A toolkit's MCP servers, hooks and language servers, which the harness's launch carries |
+| `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json`, `toolkits/*/.claude-plugin/plugin.json`, `toolkits/lead/settings.json` | the code | `stays` | `harness` | - | A toolkit's MCP servers, hooks, language servers and session settings, which the harness's launch carries |
 | `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
 | `/run/agent-team-op/` | the machine | `stays` | `none` | - | The socket of `bin/team-op-approve`, in a directory only root makes |

@@ -53,6 +53,16 @@ One look a prototype offers, named by a letter, or a letter and a number, that n
 **Pick**:
 The option Daniel chose, kept with the plan as the target of the build.
 
+**Setup**:
+How a build task's builder works in the trial of builder setups: `sonnet`, a Sonnet builder, `opus`, an Opus one, or `lead`, an Opus lead with its helpers.
+Its role is `builder` in all three.
+
+**Draw**:
+The pick that gives a task its setup when it is opened.
+
+**Rescue**:
+The fresh Opus builder that takes a task over after two failed fix rounds.
+
 **Ruling**:
 A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the post on the task's merge, the close post and the digest unless trivial.
 
@@ -77,6 +87,15 @@ What one session is started with.
 **Session**:
 One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation).
 It has a team session id, and its harness's own id is an attribute.
+
+**Lead**:
+The main session of a `lead` task's builder, which writes no code itself and gives each change to a helper.
+
+**Helper**:
+A Haiku subagent of a lead.
+
+**Hold**:
+A helper's sole claim on a file, from its first write there, by a tool or by its shell, until it and every process its calls left running have ended.
 
 **Report**:
 A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
@@ -190,7 +209,7 @@ A mark on a session that has read outside text, which narrows what it may do.
 A check run before a tool call or a git operation, which can refuse it.
 
 **Write set**:
-The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold; in a lead's session a shell call has its own, by who makes it.
 
 **Standing way**:
 The same act, refused in one form, taken in a form the guards read structurally, or, after a refusal that gives no reason, once more without what it does not need.

@@ -333,6 +333,7 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
         json!(["team-answer", "team-log", "team-ui"]),
     );
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
+        assert_eq!(kinds.shift_remove("trial"), Some(json!({})));
         for kind in [
             "merge-delegated",
             "merge-delegation-withdrawn",
@@ -911,6 +912,46 @@ fn t278_a1_a_part_merged_then_a_builders_ticket_reads_building() {
         json!({"role": "builder", "session": "b2", "report": "05"}),
     );
     assert_eq!(ledger.phase(), "building");
+}
+
+#[test]
+fn a_trials_event_is_taken_on_an_open_research_task_in_every_phase_and_moves_no_phase_and_no_park()
+{
+    let started = json!({"act": "started", "message": {"door": "discord", "id": "1564"}});
+    let mut ledger = Ledger::new();
+    ledger.opened("research");
+    for (kind, fields, want) in [
+        ("held", json!({"reason": "OS update"}), "planning"),
+        ("plan-approved", json!({"by": "Daniel"}), "building"),
+        (
+            "pr",
+            json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111"}),
+            "in-review",
+        ),
+        (
+            "review",
+            json!({"verdict": "pass", "head": "1111111"}),
+            "awaiting-merge",
+        ),
+    ] {
+        ledger.on(kind, fields);
+        let before = (
+            ledger.json()["since"].clone(),
+            ledger.json()["parks"].clone(),
+        );
+        assert_eq!(ledger.problems("trial", started.clone()), strings(&[]));
+        ledger.on("trial", started.clone());
+        assert_eq!(ledger.state().phase.name(), want);
+        assert_eq!(ledger.park_ids(), strings(&["held-1"]), "{want}");
+        assert_eq!(
+            (
+                ledger.json()["since"].clone(),
+                ledger.json()["parks"].clone()
+            ),
+            before,
+            "{want}"
+        );
+    }
 }
 
 #[test]

@@ -57,8 +57,8 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_4_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 4);
+fn the_current_version_is_5_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 5);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -320,7 +320,7 @@ fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 5, newer than this team-model's 4: build the current teamd"
+        "line 7 is schema version 6, newer than this team-model's 5: build the current teamd"
     );
 }
 

@@ -7,7 +7,8 @@
 # the session tmp, which the domain lets it write, to the hook, which Claude Code runs outside the
 # domain after each Bash call and at the session's stop, and which appends each to the ledger as
 # the script that spooled it once every check holds. No other kind is relayed, so a write-confined
-# session logs nothing else, and a session that forges a spool line gets nothing appended.
+# session logs nothing else, and a session that forges a spool line gets nothing appended. A lead's
+# shell runs in the domain too, but a builder logs no walk-message, so the hook relays none for it.
 #
 # The spool is one line per event, {"writer": <script>, "event": <event>}, appended under an
 # exclusive flock on the spool itself; the hook takes the same lock, renames the spool to

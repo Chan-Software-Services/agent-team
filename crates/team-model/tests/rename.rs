@@ -208,7 +208,7 @@ fn each_field_version_1_types_as_an_id_is_a_door_reference_in_its_new_name() {
     }
 }
 
-const ADDED_AT_VERSION_2: &[&str] = &["merge-delegated", "merge-delegation-withdrawn"];
+const ADDED_AT_VERSION_2: &[&str] = &["merge-delegated", "merge-delegation-withdrawn", "trial"];
 
 #[test]
 fn each_door_reference_is_an_id_of_the_contract_or_a_list_of_them() {

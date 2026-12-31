@@ -91,7 +91,7 @@ fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
     assert!((objects.len() as u64) < replay.report.total);
     assert_eq!(
         replay.report.versions.keys().collect::<Vec<_>>(),
-        ["0", "1", "2", "3", "4"]
+        ["0", "1", "2", "3", "4", "5"]
     );
     assert_eq!(
         replay.report.versions.values().sum::<u64>(),

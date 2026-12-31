@@ -153,6 +153,7 @@ queued team-merge url head
 dequeued team-merge url head reason
 trial-unmarked team-land url head trial reason since checks
 trial-marked team-land url head trial
+trial team-log act
 history-rewritten team-clean-messages branch old_head head
 gate-lane-cleared team-clean-messages branch head tag
 caught-up team-catch-up url from head base
@@ -237,7 +238,7 @@ TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")
   assert_equal "$actual" "$expected"
-  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string","autocompact_arm":"string"}'
+  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string","autocompact_arm":"string","rescue":"boolean","tickets":"number"}'
   assert_equal "$(jq -c '.kinds.review.required.verdict' "$CONTRACT")" '["pass","findings"]'
   assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"message":"id","item":"number","act_key":"string"}'
   assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"message":"id","script":"string","sha256":"string","tickets":"array"}'
@@ -297,7 +298,7 @@ TABLE
       return 1
     }
   done
-  grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
+  grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, builder_setup \(sonnet\|opus\|lead\), caused_by, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
   grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), user \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), confirmed \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held where the project'"'"'s design_watch or notes_look is true, for the architecture review'"'"'s triage or the notes look, and never sent back; empty or absent for none; user: the numbers of the plain notes about a fault a user of the product would hit, .*; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; confirmed: the changed paths outside the approved plan.s scope that the reviewer confirms .*; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
@@ -311,7 +312,7 @@ TABLE
   grep -Eq '^  walk-message +team-thread, team-ui +-; optional message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional conversation_kind \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
   grep -Eq '^  merge-approved +teamd +url, message \(id\); optional head, item \(number\), act_key; pushed at once  \(Retired \(T1093\).*team-log refuses a new one.*\)$' <<<"$output"
-  grep -Eq '^  launch +team-worker +role \(coordinator\|assistant\|assistant-read\|planner\|builder\|reviewer\|ops\|topic\), session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of that trial the builder ran in, which only a launch made during the trial carries; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
+  grep -Eq '^  launch +team-worker +role \(coordinator\|assistant\|assistant-read\|planner\|builder\|reviewer\|ops\|topic\), session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm, rescue \(boolean\), tickets \(number\)  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of that trial the builder ran in, which only a launch made during the trial carries; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
   grep -Eq '^  answered +team-log, teamd +id, answer; optional message \(id\), item \(number\), act_key; pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team answer --item alone\)$' <<<"$output"
   grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
@@ -663,8 +664,9 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   # The retired kinds, which team-log refuses, are left out; branch-renamed names a new branch of
   # the task's project that names the task; retro-change a retro Daniel answered;
   # a kind with one_of sets the first field of each (a question its text); a paused its cause, a
-  # held Daniel's message and a resumed all=true, which team-log requires of each; plan-approved
-  # the coordinator's, of the task's plan, and plan-approval-withdrawn, after it, its withdrawal;
+  # held or a trial Daniel's message and a resumed all=true, which team-log requires of each;
+  # plan-approved the coordinator's, of the task's plan, and plan-approval-withdrawn, after it, its
+  # withdrawal;
   # merge-default-withdrawn scope=task, and merge-default-restored, after it, gives it back. The
 # granting words teamd writes for team-log's line (team word log) count as team-log's.
   plan_registry
@@ -680,7 +682,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
           elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
-      (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
+      (select($k == "paused") | "cause=limit"), (select($k == "held" or $k == "trial") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
     [[ $kind != plan-approved ]] || plan_ruling T14
@@ -688,7 +690,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
-  assert_equal "$count" "27"
+  assert_equal "$count" "28"
   check_passes_unchained
 }
 
@@ -2454,6 +2456,51 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
+@test "the trial of builder setups is logged act by act: Daniel's message on each but a cause, the setup on a dropped or an ended, the bug and its cause on a cause" {
+  opened_task T14 research
+  run_bin -0 team-log T14 trial act=started message=1564000000000000020
+  run_bin -0 team-log T14 trial act=dropped setup=lead message=1564000000000000021
+  run_bin -0 team-log T14 trial act=extended message=1564000000000000022
+  run_bin -0 team-log T14 trial act=ended setup=opus message=1564000000000000023
+  local cause
+  for cause in T31 T31:base T31:production none unknown; do
+    run_bin -0 team-log T14 trial act=cause bug=T40 cause="$cause"
+  done
+  assert_equal "$(logged_after 2 | jq -r '[.event, .act, .setup // .bug // "-", .cause // .message.id] | join(" ")')" "$(printf '%s\n' \
+    "trial started - 1564000000000000020" "trial dropped lead 1564000000000000021" \
+    "trial extended - 1564000000000000022" "trial ended opus 1564000000000000023" \
+    "trial cause T40 T31" "trial cause T40 T31:base" "trial cause T40 T31:production" \
+    "trial cause T40 none" "trial cause T40 unknown")"
+  run_bin -0 team-log --check
+  local before act
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 trial act=paused message=1564000000000000020
+  assert_contains "$output" "act must be one of started, dropped, extended, ended, cause"
+  for act in started extended; do
+    run_bin -1 team-log T14 trial act="$act"
+    assert_equal "$output" "team-log: a trial's $act is Daniel's word, and needs message, the id of Daniel's message saying so"
+    run_bin -1 team-log T14 trial act="$act" setup=opus message=1564000000000000020
+    assert_contains "$output" "a trial's setup is only for act dropped or ended, not \"$act\""
+  done
+  for act in dropped ended; do
+    run_bin -1 team-log T14 trial act="$act" setup=opus
+    assert_equal "$output" "team-log: a trial's $act is Daniel's word, and needs message, the id of Daniel's message saying so"
+    run_bin -1 team-log T14 trial act="$act" message=1564000000000000020
+    assert_equal "$output" "team-log: a trial's $act needs setup=, one of sonnet, opus, lead"
+  done
+  run_bin -1 team-log T14 trial act=dropped setup=haiku message=1564000000000000020
+  assert_contains "$output" "setup must be one of sonnet, opus, lead"
+  run_bin -1 team-log T14 trial act=cause cause=T31
+  assert_equal "$output" "team-log: a trial's cause needs bug=T<n>, the bug's task"
+  run_bin -1 team-log T14 trial act=cause bug=40 cause=T31
+  assert_equal "$output" "team-log: a trial's cause needs bug=T<n>, the bug's task"
+  for cause in "" cause=31 cause=T31:dev cause=None; do
+    run_bin -1 team-log T14 trial act=cause bug=T40 ${cause:+"$cause"}
+    assert_equal "$output" "team-log: a trial's cause needs cause=, one of T<n>, T<n>:base, T<n>:production, none, unknown"
+  done
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
 @test "an ops answer's relay is logged by hand on the ops session's done, and only there" {
   open_t7
   logs_events '{"task":"T7","event":"done","role":"ops","session":"T7-ops","relay":{"door":"discord","id":"1564000000000000007"}}' \
@@ -2565,7 +2612,7 @@ origin_subject() {
           elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
-      (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
+      (select($k == "paused") | "cause=limit"), (select($k == "held" or $k == "trial") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
     [[ $kind != plan-approved ]] || plan_ruling T14

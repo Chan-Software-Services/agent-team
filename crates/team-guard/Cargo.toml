@@ -1,7 +1,7 @@
 [package]
 name = "team-guard"
 version = "0.1.0"
-description = "The agent team's guard hooks: the fence that keeps a machine that lost the lease from acting"
+description = "The agent team's guard hooks: the fence that keeps a machine that lost the lease from acting, and the one that keeps a builder's lead from the code and its helpers from each other's files"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

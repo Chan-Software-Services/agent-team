@@ -13,7 +13,7 @@ use crate::event::{
     MergeDefaultWithdrawn, MergeDelegated, MergeDelegationWithdrawn, MergePreapproved,
     MergeStanding, MergeStandingWithdrawn, MergeWordRefused, Merged, Opened, Paused,
     PlanApprovalWithdrawn, PlanApproved, Queued, Resumed, RetroChange, RetroSchedule, StowFailed,
-    Stowed, Stowing, TicketDone, TrialMarked, TrialUnmarked, Waiting, WorktreeAdded,
+    Stowed, Stowing, TicketDone, Trial, TrialMarked, TrialUnmarked, Waiting, WorktreeAdded,
     WorktreeReturned,
 };
 use crate::ids::TEAM_TASK;
@@ -384,6 +384,7 @@ pub static TABLE: Table = Table {
         row(Dequeued::KIND, None, None),
         row(TrialUnmarked::KIND, None, None),
         row(TrialMarked::KIND, None, None),
+        row(Trial::KIND, None, None),
         row(Asked::KIND, None, Some(Effect::Ask)),
         row(Answered::KIND, None, Some(Effect::Settle)),
         row(MergeApproved::KIND, None, Some(Effect::Settle)),

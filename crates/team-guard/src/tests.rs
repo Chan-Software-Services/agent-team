@@ -5,7 +5,8 @@ use team_model::lease::{Act, Fenced, Offline, Probe, Reading, Role, State, Time}
 use team_model::zone::Shown;
 
 use super::{
-    CLASSES, Decision, Outcome, ReaderFailure, Records, UnknownClass, World, acts, fence, triggers,
+    CLASSES, Decision, Guard, Outcome, ReaderFailure, Records, UnknownClass, World, acts, fence,
+    triggers,
 };
 
 const NOW: &str = "2026-12-05T10:00:00Z";
@@ -469,7 +470,7 @@ fn the_report_line_names_the_guard_its_verdict_checks_and_row() {
 
 #[test]
 fn a_wrong_argument_refuses_at_arguments_with_the_usage() {
-    let outcome = Outcome::arguments_refused();
+    let outcome = Outcome::arguments_refused(Guard::Fence);
     assert_eq!(
         lines(&outcome),
         [
@@ -507,7 +508,10 @@ fn a_record_written_at_the_probed_tip_needs_no_lease_in_the_probe() {
 
 #[test]
 fn a_guard_that_cannot_start_refuses_at_arguments_saying_why() {
-    let outcome = Outcome::unable("team guard fence cannot start (HOME is not set); try later");
+    let outcome = Outcome::unable(
+        Guard::Fence,
+        "team guard fence cannot start (HOME is not set); try later",
+    );
     assert_eq!(
         lines(&outcome),
         [
