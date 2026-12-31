@@ -20,7 +20,7 @@ On a builder's branch and on a pull request to `dev`, CI runs the checks the cha
 On a trial commit it runs every bats file, every toolkit test, every script's shellcheck and the lease's whole spec, and the Rust workspace's checks when a change reaches a Rust path, else its crates' tests alone.
 A pull request to `main`, which has no queue, a run by hand that asks for it and any event the rule does not know run everything too.
 `tests/ci-base` says which of the two a run is and what it compares with, and a base it cannot read fails the run.
-The Rust workspace on a trial commit is the one exception: it compares with the commit the queue built on.
+The Rust workspace on a trial commit is an exception: it compares with the commit the queue built on, as the `future-clock` and `data` jobs do there.
 No whole suite runs on the machine but one: the bats suite on the MacBook, once a night, only while it holds the team, under the heavy-run lock and a time limit.
 On the machine a worker runs the tests its change reaches, by their names, and a check of each script it changed, as `tests/README.md` says.
 The team's test tool refuses a run of a whole test file unless it is told why, and keeps the reason.
