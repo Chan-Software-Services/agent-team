@@ -68,20 +68,8 @@ impl NewEvent {
         object.insert("ts".to_owned(), Value::from(self.ts.as_str()));
         object.insert("task".to_owned(), Value::from(self.task.as_str()));
         object.insert("event".to_owned(), Value::from(self.kind.kind()));
-        match self.kind.fields() {
-            Ok(Value::Object(fields)) => {
-                object.extend(fields);
-                Ok(object)
-            }
-            Ok(
-                Value::Null
-                | Value::Bool(_)
-                | Value::Number(_)
-                | Value::String(_)
-                | Value::Array(_),
-            ) => Err(self.unwritable("its fields are no object")),
-            Err(error) => Err(self.unwritable(&error.to_string())),
-        }
+        object.extend(written_fields(&self.kind)?);
+        Ok(object)
     }
 
     pub fn line(&self, writer: &str, prev: &str) -> Result<String, Error> {
@@ -90,13 +78,23 @@ impl NewEvent {
         object.insert("prev".to_owned(), Value::from(prev));
         Ok(compact(&Value::Object(object)))
     }
+}
 
-    fn unwritable(&self, problem: &str) -> Error {
-        Error::from(LedgerReason::EventRefused(vec![format!(
-            "a {} event does not serialize: {problem}",
-            self.kind.kind()
-        )]))
+pub(super) fn written_fields(kind: &EventKind) -> Result<Map<String, Value>, Error> {
+    match kind.fields() {
+        Ok(Value::Object(fields)) => Ok(fields),
+        Ok(
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_),
+        ) => Err(unwritable(kind, "its fields are no object")),
+        Err(error) => Err(unwritable(kind, &error.to_string())),
     }
+}
+
+fn unwritable(kind: &EventKind, problem: &str) -> Error {
+    Error::from(LedgerReason::EventRefused(vec![format!(
+        "a {} event does not serialize: {problem}",
+        kind.kind()
+    )]))
 }
 
 fn stamp(object: &mut Map<String, Value>, writer: &str) {
