@@ -1,9 +1,10 @@
 #![cfg(test)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use team_core::items;
+use team_core::items::pictures::{self, Section};
 use team_core::replay::{self, Machine, Replay};
 use team_model::ids::{ItemId, TaskId, WordId};
 
@@ -488,7 +489,7 @@ fn a_question_is_its_files_text_trimmed_and_its_ping_line_is_its_first_or_the_op
     );
     assert_eq!(
         items::with_script("Run it?", Path::new("/w/run.sh"), "ab12"),
-        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
+        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord that plainly approves it, such as \"yes\", \"approved\" or \"do it as recommended\", or, by its number on the waiting list, \"<number> yes\"."
     );
 }
 
@@ -651,4 +652,240 @@ fn a_task_holds_an_answer_to_an_ask_until_the_word_it_came_by_is_voided() {
     assert!(holds(&[&asked, &answered]));
     assert!(!holds(&[&asked, &answered, &voided]));
     assert!(holds(&[&asked, &answered, &voided, &again]));
+}
+
+fn at_root(named: &str) -> Option<PathBuf> {
+    named.starts_with('/').then(|| PathBuf::from(named))
+}
+
+fn section(text: &str, pictures: &[&str]) -> Section {
+    Section {
+        text: text.to_owned(),
+        pictures: pictures.iter().map(PathBuf::from).collect(),
+    }
+}
+
+#[test]
+fn a_text_with_no_pictures_line_is_left_whole() {
+    let text = "Which name?\n\n**Q1** - **Name**: which one?\nThe Pictures: of last week are gone.";
+    assert_eq!(pictures::read(text, 10, at_root), Ok(None));
+}
+
+#[test]
+fn each_question_takes_its_own_pictures_and_their_lines_name_the_looks() {
+    let text = "Two shapes.\n\n**Q1** - **Shape**: which one?\n  - **Pictures:** /a/1A-phone.png, /a/1A-desk.png,/a/1B-phone.png, /a/1B-phone.png\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\n- Pictures: /a/red.png\n";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.text,
+        "Two shapes.\n\n**Q1** - **Shape**: which one?\nPictures: 1A, 1B\n\n**Q2** - **Name**: which name?\n\n**Q3** - **Colour**: which one?\nPictures: red.png\n"
+    );
+    assert_eq!(pictured.first, section("Two shapes.", &[]));
+    assert_eq!(
+        pictured.followed_by,
+        [
+            section(
+                "**Q1** - **Shape**: which one?\nPictures: 1A, 1B",
+                &["/a/1A-phone.png", "/a/1A-desk.png", "/a/1B-phone.png"]
+            ),
+            section("**Q2** - **Name**: which name?", &[]),
+            section(
+                "**Q3** - **Colour**: which one?\nPictures: red.png",
+                &["/a/red.png"]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_round_with_no_text_before_its_first_question_starts_with_that_question() {
+    let text = "**Q1** - **Shape**: which one?\nPictures: /a/A-phone.png";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(
+            "**Q1** - **Shape**: which one?\nPictures: A",
+            &["/a/A-phone.png"]
+        )
+    );
+    assert_eq!(pictured.followed_by, []);
+}
+
+#[test]
+fn a_text_with_pictures_and_no_question_is_one_section() {
+    let text = "Which shape?\nPictures: /a/A-phone.png\nSay the letter.";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(
+            "Which shape?\nPictures: A\nSay the letter.",
+            &["/a/A-phone.png"]
+        )
+    );
+    assert_eq!(pictured.followed_by, []);
+}
+
+#[test]
+fn a_line_inside_a_code_fence_starts_no_question_and_names_no_picture() {
+    let asked = "**Q1** - **Form**: does this form read well?\n```\n**Q2**\nPictures: gone.png\n```\n  ~~~\n**Q3**\n  ~~~";
+    let text = format!("{asked}\nPictures: /a/A-phone.png");
+    let pictured = pictures::read(&text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.first,
+        section(&format!("{asked}\nPictures: A"), &["/a/A-phone.png"])
+    );
+    assert_eq!(pictured.followed_by, []);
+    assert_eq!(
+        pictures::read("```\nPictures: /a/A-phone.png\n```", 10, at_root),
+        Ok(None)
+    );
+}
+
+fn faults_of(text: &str) -> Vec<String> {
+    let faults = pictures::read(text, 10, at_root).expect_err("faults");
+    faults.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn a_one_line_fence_and_the_other_fences_mark_hide_no_picture() {
+    for before in ["```team x```", "```\n~~~\n```", "~~~\n```\n~~~"] {
+        let text = format!("**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png");
+        let pictured = pictures::read(&text, 10, at_root)
+            .expect("no fault")
+            .expect("pictured");
+        assert_eq!(
+            pictured.first,
+            section(
+                &format!("**Q1** - Run it?\n{before}\nPictures: A"),
+                &["/a/A-phone.png"]
+            )
+        );
+        assert_eq!(pictured.followed_by, []);
+    }
+}
+
+#[test]
+fn a_fence_closes_only_on_a_bare_run_of_its_own_mark_at_least_as_long_as_its_opener() {
+    for before in [
+        "```\n```bash\n**Q2** - quoted\n```",
+        "````\n```\n**Q2** - quoted\n```\n````",
+        "```bash\n**Q2** - quoted\n  ````  ",
+    ] {
+        let text = format!("**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png");
+        let pictured = pictures::read(&text, 10, at_root)
+            .expect("no fault")
+            .expect("pictured");
+        assert_eq!(
+            pictured.first,
+            section(
+                &format!("**Q1** - Run it?\n{before}\nPictures: A"),
+                &["/a/A-phone.png"]
+            )
+        );
+        assert_eq!(pictured.followed_by, []);
+    }
+}
+
+#[test]
+fn a_pictures_line_after_a_fence_that_never_closes_is_refused() {
+    for before in ["```", "```\n```bash\n**Q2** - quoted\n```\n```"] {
+        assert_eq!(
+            faults_of(&format!(
+                "**Q1** - Run it?\n{before}\nPictures: /a/A-phone.png"
+            )),
+            [
+                "the line \"Pictures: /a/A-phone.png\" stands after a code fence that never closes, so close the fence"
+            ]
+        );
+    }
+}
+
+fn second_line(place: &str, line: &str) -> String {
+    format!(
+        "{place} has a second Pictures: line, \"{line}\": a question starts with a line **Q<n>**, and one question names all its pictures on one line"
+    )
+}
+
+#[test]
+fn a_heading_that_starts_no_question_cannot_put_a_picture_on_another_questions_message() {
+    let headings = [
+        ("**1** - Shape?", "**2** - Colour?"),
+        ("**Q1. Shape?**", "**Q2. Colour?**"),
+        ("**Q1 - Shape?**", "**Q2 - Colour?**"),
+        ("**1. Shape?**", "**2. Colour?**"),
+        ("**1.** Shape?", "**2.** Colour?"),
+        ("### Q1. Shape?", "### Q2. Colour?"),
+    ];
+    let read: Vec<(&str, Result<(), Vec<String>>)> = headings
+        .iter()
+        .map(|(first, second)| {
+            let text =
+                format!("{first}\nPictures: /a/A-phone.png\n\n{second}\nPictures: /a/A-desk.png");
+            let faults = pictures::read(&text, 10, at_root)
+                .map(|_| ())
+                .map_err(|faults| faults.iter().map(ToString::to_string).collect());
+            (*first, faults)
+        })
+        .collect();
+    let refused: Vec<(&str, Result<(), Vec<String>>)> = headings
+        .iter()
+        .map(|(first, _)| {
+            (
+                *first,
+                Err(vec![second_line("the round", "Pictures: /a/A-desk.png")]),
+            )
+        })
+        .collect();
+    assert_eq!(read, refused);
+}
+
+#[test]
+fn a_part_takes_one_pictures_line_and_a_heading_alone_is_not_refused() {
+    assert_eq!(
+        faults_of("**Q1** - Shape?\nPictures: /a/A-phone.png\n  - **Pictures:** /a/B-phone.png  "),
+        [second_line("Q1", "- **Pictures:** /a/B-phone.png")]
+    );
+    let text = "**1** - Shape?\n\n**Q2** - Colour?\nPictures: /a/A-desk.png\n\n**3** - Name?";
+    let pictured = pictures::read(text, 10, at_root)
+        .expect("no fault")
+        .expect("pictured");
+    assert_eq!(
+        pictured.followed_by,
+        [section(
+            "**Q2** - Colour?\nPictures: A\n\n**3** - Name?",
+            &["/a/A-desk.png"]
+        )]
+    );
+}
+
+#[test]
+fn every_fault_of_the_pictures_is_given_together() {
+    let text = "Pictures: gone.png\n\n**Q1**\nPictures: /a/A-1.png, /a/B-1.png, /a/C-1.png\n\n**Q2**\nPictures:\n\n**Q3**\nPictures: /b/A-2.png, /b/A-3.png";
+    let faults = pictures::read(text, 2, at_root).expect_err("faults");
+    assert_eq!(
+        faults.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        [
+            "the round names gone.png, which is no file at an absolute or ~/ path",
+            "Q2 names an empty path, which is no file at an absolute or ~/ path",
+            "Q1 names 3 pictures, and one question takes 2",
+            "A is named under both Q1 and Q3, and a name means one look in the whole ask",
+        ]
+    );
+}
+
+#[test]
+fn two_pictures_of_different_things_under_one_name_in_two_questions_are_refused() {
+    let text = "**Q1** - **List**: better now?\nPictures: /a/before-list.png\n\n**Q2** - **Head**: better now?\nPictures: /a/before-head.png";
+    let faults = pictures::read(text, 10, at_root).expect_err("faults");
+    assert_eq!(
+        faults.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["before is named under both Q1 and Q2, and a name means one look in the whole ask"]
+    );
 }

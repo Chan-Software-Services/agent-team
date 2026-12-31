@@ -374,37 +374,23 @@ no hand-off for DONE gate"
   assert_equal "$(grep -c 're-gates a base merge' <<<"$stderr")" 1
 }
 
-# question_line <question file> <role> [<more of the ask>]: the last line for the question report
-# $id.
+# question_line <question file> <role>: the last line for the question report $id.
 question_line() {
-  echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file $1 --from $2${3:-}"
+  echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file $1 --from $2"
 }
 
-@test "a planner's question whose file names pictures is asked with each attached, from a file of its own that names the options" {
+@test "a planner's question whose file names pictures is asked by that file, with nothing attached and no copy of it" {
   launched f0000001 "" '[]' planner
   local dir=$wt/.scratch/task round shots
   round=$dir/questions-2.md shots=$dir/looks/list/shots
   mkdir -p "$shots"
-  touch "$shots"/{B1-phone,B1-desktop,B2-phone,C1-phone,D1-phone}.png
-  printf '%s\n' "3 questions." "" "**Q3** - **List**: which?" \
-    "Pictures: $shots/B1-phone.png, $shots/B1-desktop.png, $shots/B2-phone.png" "Recommended: B1" "" \
-    "**Q4** - **Head**: which?" "  **Pictures:** $shots/C1-phone.png, $shots/B2-phone.png" "" \
-    "**Q5** - **Foot**: which?" "- Pictures: $shots/D1-phone.png" >"$round"
+  touch "$shots"/{B1-phone,C1-phone}.png
+  printf '%s\n' "2 questions." "" "**Q3** - **List**: which?" "Pictures: $shots/B1-phone.png" "" \
+    "**Q4** - **Head**: which?" "- **Pictures:** $shots/C1-phone.png" >"$round"
   sends planner question "text=$round"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "${lines[-1]}" "$(question_line "$dir/questions-2-ask.md" planner \
-    " --attach $shots/B1-phone.png --attach $shots/B1-desktop.png --attach $shots/B2-phone.png --attach $shots/C1-phone.png --attach $shots/D1-phone.png")"
-  assert_equal "$(cat "$dir/questions-2-ask.md")" "3 questions.
-
-**Q3** - **List**: which?
-Pictures: B1, B2
-Recommended: B1
-
-**Q4** - **Head**: which?
-Pictures: C1, B2
-
-**Q5** - **Foot**: which?
-Pictures: D1"
+  assert_equal "${lines[-1]}" "$(question_line "$round" planner)"
+  assert_equal "$(ls "$dir"/*.md)" "$round"
   # A brief names the round from ~, and a rerun prints the same.
   local ask=${lines[-1]} first=$id
   sends planner question "text=~${round#"$HOME"}"
@@ -448,9 +434,9 @@ opens() {
   mkdir -p "$dir" "$odd"
   echo '{}' | tee "$dir/page.json" >"$odd/page.json"
   event blocked '{reason: "an earlier one", cause: "worker", role: "planner", session: "f0000001"}'
-  sends planner blocked what=open-prototype "why=$dir ~${odd#"$HOME"} B2"
+  sends planner blocked what=open-prototype "why=$dir ~${odd#"$HOME"} 2B1"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "${lines[-1]}" "no hand-off for BLOCKED open-prototype: run $(opens "--dir $dir --dir $wt/.scratch/task/odd\\;name --option B2"), then team post --interview T7 --file <a file with the link it prints>, then team-log T7 resumed id=blocked-2"
+  assert_equal "${lines[-1]}" "no hand-off for BLOCKED open-prototype: run $(opens "--dir $dir --dir $wt/.scratch/task/odd\\;name --option 2B1"), then team post --interview T7 --file <a file with the link it prints>, then team-log T7 resumed id=blocked-2"
   # No option named: the first of the latest round is drawn.
   sends planner blocked what=open-prototype "why=$dir"
   run_bin -0 team-next T7 --report "$id"
@@ -477,52 +463,15 @@ opens() {
   assert_equal "${lines[-1]}" "no hand-off for BLOCKED"
 }
 
-@test "a question's own file of its ask is never written through a link, in its name or in a directory above it" {
+@test "a question's missing picture is left to team ask to name, and a file with no pictures line asks with no file of its own" {
   launched f0000001 "" '[]' planner
-  local dir=$wt/.scratch/task outside=$BATS_TEST_TMPDIR/outside
-  mkdir -p "$dir/shots"
-  touch "$dir/shots/B1-phone.png"
-  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $dir/shots/B1-phone.png" >"$dir/questions-2.md"
-  echo "a known line" >"$outside"
-  ln -s "$outside" "$dir/questions-2-ask.md"
-  sends planner question "text=$dir/questions-2.md"
-  run_bin -1 team-next T7 --report "$id"
-  assert_contains "$output" "is a link"
-  assert_equal "$(<"$outside")" "a known line"
-  run -1 grep -F 'team ask' <<<"$output"
-  # The same file named through a linked directory, inside the worktree and out of it.
-  rm "$dir/questions-2-ask.md"
-  mkdir "$BATS_TEST_TMPDIR/away"
-  cp "$dir/questions-2.md" "$BATS_TEST_TMPDIR/away/"
-  ln -s "$BATS_TEST_TMPDIR/away" "$dir/linked"
-  sends planner question "text=$dir/linked/questions-2.md"
-  run_bin -1 team-next T7 --report "$id"
-  assert_contains "$output" "is reached through a link"
-  run -1 test -e "$BATS_TEST_TMPDIR/away/questions-2-ask.md"
-}
-
-@test "a question's missing picture or 11th one is named with no ask printed, and a file with no pictures line asks as before" {
-  launched f0000001 "" '[]' planner
-  local dir=$wt/.scratch/task round n pictures=''
+  local dir=$wt/.scratch/task round
   round=$dir/questions-1.md
   mkdir -p "$dir/shots"
-  for n in {1..11}; do
-    touch "$dir/shots/B$n-phone.png"
-    pictures+="${pictures:+, }$dir/shots/B$n-phone.png"
-  done
-  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $pictures" "**Q2** - **Head**: which?" \
-    "Pictures: $dir/shots/B1-phone.png, $dir/shots/C1-phone.png" >"$round"
+  printf '%s\n' "**Q1** - **List**: which?" "Pictures: $dir/shots/B1-phone.png" >"$round"
   sends planner question "text=$round"
-  run_bin -1 team-next T7 --report "$id"
-  assert_contains "$output" "Q1 names 11 pictures, and one Discord message takes 10"
-  assert_contains "$output" "Q2 names $dir/shots/C1-phone.png, which is missing"
-  run -1 grep -F 'team ask' <<<"$output"
-  run -1 test -e "$dir/questions-1-ask.md"
-  # Ten under each of two questions is no question over the limit.
-  printf '%s\n' "**Q1** - **List**: which?" "Pictures: ${pictures%, *}" "**Q2** - **Head**: which?" \
-    "Pictures: ${pictures#*, }" >"$round"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "$(grep -o -e '--attach' <<<"${lines[-1]}" | wc -l)" 11
+  assert_equal "${lines[-1]}" "$(question_line "$round" planner)"
   printf '%s\n' "**Q1** - **List**: which?" "Recommended: the first" >"$round"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "${lines[-1]}" "$(question_line '<question>' '<role>')"

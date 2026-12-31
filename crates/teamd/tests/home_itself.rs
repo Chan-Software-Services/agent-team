@@ -5,23 +5,13 @@ mod home;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use home::{Home, place_of_root, until};
-use serde_json::json;
-use team_api::wire::AppendRequest;
+use home::{Home, place_of_root, ran, until};
 use team_platform::{Platform, ProcessSpec, Stdio};
 use teamd::background::Background;
 
+const RAN_AT: &str = "2026-12-01T00:00:00Z";
 const SEEN_WITHIN: Duration = Duration::from_secs(20);
 const STALE: &str = "a view nobody kept\n";
-
-fn ran(id: &str) -> AppendRequest {
-    AppendRequest {
-        writer: "team-run-approved".to_owned(),
-        event: json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "ran", "id": id, "exit": 0}),
-        wait_seconds: Some(5),
-        key: None,
-    }
-}
 
 #[test]
 fn a_second_serve_on_one_root_sees_the_first_ones_ledger() {
@@ -29,7 +19,7 @@ fn a_second_serve_on_one_root_sees_the_first_ones_ledger() {
     let first = home.serve(&[]);
     first
         .client()
-        .append(&ran("a1"))
+        .append(&ran("a1", RAN_AT))
         .expect("the request is accepted");
     first.stop();
 
@@ -42,7 +32,7 @@ fn a_second_serve_on_one_root_sees_the_first_ones_ledger() {
 #[test]
 fn a_line_appended_outside_the_engine_is_one_the_engine_reads() {
     let home = Home::new();
-    home.append_outside(&ran("a1").event.to_string());
+    home.append_outside(&ran("a1", RAN_AT).event.to_string());
 
     let engine = home.serve(&[]);
 
@@ -122,7 +112,7 @@ fn an_engine_whose_clock_stands_elsewhere_takes_a_request_that_needs_the_lease()
     );
     engine
         .client()
-        .append(&ran("a1"))
+        .append(&ran("a1", RAN_AT))
         .expect("the request is accepted");
 
     home.move_clock("2026-03-02T12:00:00Z");
@@ -133,7 +123,7 @@ fn an_engine_whose_clock_stands_elsewhere_takes_a_request_that_needs_the_lease()
     );
     engine
         .client()
-        .append(&ran("a2"))
+        .append(&ran("a2", RAN_AT))
         .expect("the request is accepted a day on");
 }
 

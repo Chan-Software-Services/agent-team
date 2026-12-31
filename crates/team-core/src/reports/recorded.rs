@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use team_model::contract::{
     APPENDED_FIELDS, REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD,
 };
-use team_model::event::Done;
+use team_model::event::{Done, Review};
 use team_model::report::{Outcome, Verdict};
 
 use super::intake;
@@ -26,11 +26,7 @@ impl Recorded {
     pub fn verdict(&self) -> Verdict {
         let pending: Vec<Value> = match &self.review {
             Some(Value::Object(review)) if self.kind == "verdict" => {
-                let mut pending = Map::new();
-                pending.insert("task".to_owned(), Value::from(self.task.as_str()));
-                pending.insert("event".to_owned(), Value::from("review"));
-                pending.extend(review.clone());
-                vec![Value::Object(pending)]
+                vec![Review::pending(&self.task, review)]
             }
             _ => Vec::new(),
         };

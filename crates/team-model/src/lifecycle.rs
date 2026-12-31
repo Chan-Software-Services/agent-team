@@ -13,7 +13,7 @@ use crate::event::{
     MergeDefaultWithdrawn, MergeDelegated, MergeDelegationWithdrawn, MergePreapproved,
     MergeStanding, MergeStandingWithdrawn, MergeWordRefused, Merged, Opened, Paused,
     PlanApprovalWithdrawn, PlanApproved, Queued, Resumed, RetroChange, RetroSchedule, StowFailed,
-    Stowed, Stowing, TicketDone, TrialMarked, TrialUnmarked, Waiting, WorktreeAdded,
+    Stowed, Stowing, TicketDone, Trial, TrialMarked, TrialUnmarked, Waiting, WorktreeAdded,
     WorktreeReturned,
 };
 use crate::ids::TEAM_TASK;
@@ -188,7 +188,7 @@ pub struct Table {
     pub causes: &'static [CauseRow],
 }
 
-pub const TEAM_ABOUT: &str = "A line whose task is team (item-numbered, inbox-posted, each kind of a proposal's but proposal-opened, ledger-accepted, preference, or an effect's, an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
+pub const TEAM_ABOUT: &str = "A line whose task is team (item-numbered, inbox-posted, each kind of a proposal's but proposal-opened, ledger-accepted, preference, setting, or an effect's, an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
 
 pub const GENERATED: &str = "by team-model's lifecycle table (crates/team-model); edit the table, then run teamd generate lifecycle > bin/lib/lifecycle.json";
 
@@ -318,6 +318,13 @@ pub static TABLE: Table = Table {
             false,
         ),
         path_row(
+            "notes-look",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
             "topic",
             Phase::Planning,
             PlanRule::None,
@@ -377,6 +384,7 @@ pub static TABLE: Table = Table {
         row(Dequeued::KIND, None, None),
         row(TrialUnmarked::KIND, None, None),
         row(TrialMarked::KIND, None, None),
+        row(Trial::KIND, None, None),
         row(Asked::KIND, None, Some(Effect::Ask)),
         row(Answered::KIND, None, Some(Effect::Settle)),
         row(MergeApproved::KIND, None, Some(Effect::Settle)),
@@ -1980,7 +1988,9 @@ fn ends_launch(event: &Value, launch: &Running) -> bool {
     if launch.ticket.is_null() {
         (is(kind, Done::KIND) && same(get(event, "role"), &launch.role))
             || (is(kind, crate::event::Review::KIND) && is(&launch.role, "reviewer"))
-            || ((is(kind, TicketDone::KIND) || is(kind, crate::event::Pr::KIND))
+            || ((is(kind, TicketDone::KIND)
+                || (is(kind, crate::event::Pr::KIND)
+                    && get(event, "on_pass") != &Value::Bool(true)))
                 && is(&launch.role, "builder"))
     } else {
         (is(kind, Done::KIND) && same(get(event, "session"), &launch.session))

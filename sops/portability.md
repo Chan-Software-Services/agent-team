@@ -73,13 +73,15 @@ Two repositories hold the team, each checked out on every machine:
 
 `team-timers enable` has one job every 5 minutes run `team-timers run` on the holder (`teamd`'s service `agent-team-teamd`, a systemd user unit on Linux and a LaunchAgent on macOS, plus `caffeinate -i` on a Mac): probe GitHub, renew the lease once the last renewal is 15 minutes old or is stamped more than 60 seconds ahead of the clock, checkpoint on each run (once the last checkpoint is 5 minutes old, less a minute for the timer's slack, or is stamped more than 60 seconds ahead of the clock) right after the renewal, so no slower step widens the window of records not yet on origin, then take a reading of the machine's load with the team's use per task and place its sessions in their slices (`team-capacity sample` and `place`), and hold the team to its resource level (`team-level tick`, `sops/resources.md`).
 Between the checkpoint and the capacity step it reads the ledger once for lines no reader can parse, looks in the live session list for a session named `coordinator`, runs `team-sweep --json` and remembers since when it has seen each finding, and writes its health record, `health.json` in `~/.local/state/agent-team/`, which `team-timers health` reads and the health line of the list `team inbox --post` posts, the doctor's `health` line and the sweep's `checkpoint-stale` and `health` findings show.
-When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the machine's cores have been full for an hour, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
+When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the machine's cores have been full for an hour, the ledger holds a line no reader can parse, or another step but `services` fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
+The `services` step, which reads `teamd service status`, posts nothing: two failed runs in a row make it a sweep finding for the coordinator (`sops/repairs.md`).
 A post made in an earlier holding of the lease gets no such edit: the first run after the lease comes back closes it, and posts afresh if the cause still stands.
 On a desktop host it never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
 On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
 It also removes leftover stacks and stops idle ones, unless `stack.json` turns that off, and runs `team-janitor` daily once Daniel turns that on (`sops/docker.md`, "The heartbeat's steps").
 It is enabled only on the holder: `team-resume` enables it, `team-handoff` disables it, and a run on a machine that does not hold the lease changes nothing.
+`teamd` also has a heartbeat of its own that looks after the machine's settings (`sops/repairs.md`).
 
 ## Checkpoints
 
@@ -203,6 +205,10 @@ The first three are on the MacBook before the drills (`sops/drills.md`, "The sec
    The machine's load never refuses a re-homing: every open task is re-homed whatever the level, and what is admitted is each relaunch (`team-worker`, `sops/resources.md`), by the level's budget, by the week being under its reserve and, for a stowed task, by the cores not being full, so a role with no room waits for the sweep's `level-resume` finding.
 6. The coordinator's `resume` skill reads the report, catches up on Discord messages sent while no coordinator listened, relaunches each stowed role with a `resume` brief (which says what became of the uncommitted changes), and each ticket builder of a parallel phase with `team-next T<n> --fill`, logs `resumed all=true`, and posts what resumed and what did not, and whether the assistant started.
 7. Daniel pins the coordinator and the assistant in `claude agents`.
+
+Before a machine that has not held the team before starts a builder as a lead with helpers, the coordinator runs `team-load-check --setup lead` there and starts none until it passes, since what holds a lead is that machine's kernel, its Claude Code and its guard.
+Its PASS names each hold it could not exercise, which that run does not prove.
+The hold after a stopped call (`stopped-hold`) is one of them on every run with today's Claude Code (seen on 2.1.354): its stop of a helper also ends what that helper's calls left running, so no process is left to hold anything.
 
 ## A shutdown: a handoff to the same machine
 

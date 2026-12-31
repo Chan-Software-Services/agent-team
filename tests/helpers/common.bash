@@ -252,6 +252,12 @@ check_passes_unchained() {
   run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
 }
 
+# schema_version: the ledger's current schema version, one per step of the checkout's upcast
+# chain (crates/team-model/src/upcast.rs), so a test need not change when it is raised.
+schema_version() {
+  sed -n 's/^const STEPS: \[Step; \([0-9][0-9]*\)\].*/\1/p' "$REPO_ROOT/crates/team-model/src/upcast.rs"
+}
+
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
 # copy (link_shared), but for bin/lib/review-app, bin/lib/review-app-repos and
 # bin/lib/worker-login: a copy has the reviewer App and the worker login off, and lists no
@@ -2448,17 +2454,31 @@ rule_text_matches() {
   [[ $2 == $1 ]] || [[ ${#stars} -eq 1 && $1 == *' *' && $2 == "${1% \*}" ]]
 }
 
+# A settings file's Bash deny rules, a line each, as this shell last read them, and the file's text
+# then, each by the file's path.
+declare -gA DENY_TEXT=() DENY_RULES=()
+
 # Whether one of the settings file <file>'s Bash deny rules matches <command> in one of its
 # deny_forms, as rule_text_matches says, the whole model untraced: denied_in <file> <command>
+# The rules are read once a shell, and again once the file's text differs, so a test that writes a
+# settings file is answered by what it holds. The rules and forms are walked as arrays: a
+# redirection for each rule costs many times the matching.
 denied_in() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced denied_in "$@"; return; }
-  local pattern form forms
-  forms=$(deny_forms "$2")
-  while IFS= read -r pattern; do
-    while IFS= read -r form; do
+  local text rules pattern form patterns forms
+  text=$(<"$1") || return 1
+  if [[ ${DENY_TEXT[$1]-} != "$text" ]]; then
+    rules=$(jq -r '.permissions.deny[] | select(startswith("Bash(")) | .[5:-1]' <<<"$text") || return 1
+    DENY_TEXT[$1]=$text DENY_RULES[$1]=$rules
+  fi
+  [[ -n ${DENY_RULES[$1]} ]] || return 1
+  mapfile -t patterns <<<"${DENY_RULES[$1]}"
+  mapfile -t forms <<<"$(deny_forms "$2")"
+  for pattern in "${patterns[@]}"; do
+    for form in "${forms[@]}"; do
       rule_text_matches "$pattern" "$form" && return 0
-    done <<<"$forms"
-  done < <(jq -r '.permissions.deny[] | select(startswith("Bash(")) | .[5:-1]' "$1")
+    done
+  done
   return 1
 }
 

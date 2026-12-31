@@ -8,11 +8,15 @@
 #               controllers, since the level's limits need the slice; it warns when
 #               agent-team.slice is not installed, a gate daemon unit lacks its drop-in, a running
 #               gate daemon is outside the slice, a live team session runs outside its task's
-#               slice, or the limits applied are not the recorded level's or the slice's CPU quota
-#               not theirs, each naming its fix (team-capacity install, Daniel's yes,
-#               team-capacity place, or team-level apply); else passes, naming the live team
-#               sessions in it ("systemd backend: agent-team.slice holds the team, 2 live team
-#               sessions in it"). On macOS passes with "macOS backend, admission and stow only: no
+#               slice, the slice of the coordinator, the assistant and teamd is not set up or not
+#               in effect (team-capacity --help, under check, lists each case), or the limits
+#               applied are not the recorded level's or the slice's CPU quota not theirs, each
+#               naming its fix (such as team-capacity install, Daniel's yes, team-capacity
+#               place, team-level apply, a restart of teamd or of a session, a reload of the
+#               user manager, or the root step in sops/resources.md); else passes, naming
+#               the live team sessions in it ("systemd backend: agent-team.slice holds the
+#               team, 2 live team sessions in it"). On macOS
+#               passes with "macOS backend, admission and stow only: no
 #               cgroups, so no hard CPU or memory limit holds the team's sessions, heavy runs or
 #               gate; the team's containers' CPU is held with docker update, and their memory
 #               within Docker Desktop's VM". On any OS, fails on a malformed capacity.json or

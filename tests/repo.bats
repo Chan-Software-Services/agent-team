@@ -225,11 +225,6 @@ ledger.jsonl: a record
 sops/machine-setup.md: a record"
 }
 
-# A worktree made before the team dropped CodeGraph (T1012) may still hold its index, about 100 MB.
-@test "a leftover CodeGraph index at the root is ignored" {
-  run -0 git -C "${REPO_ROOT:?}" check-ignore .codegraph/codegraph.db
-}
-
 # The toolchain rustup installs in every checkout: the pinned stable release, with the components
 # rust-analyzer resolves the standard library with and the check runs.
 @test "rust-toolchain.toml pins Rust 1.100.0, the minimal profile, rustfmt, clippy, rust-analyzer and rust-src" {
@@ -1549,11 +1544,19 @@ lock_holds_none_before() { # <package> <version> [<major>]
   lock_holds_none_before @hono/node-server 2.1.6
 }
 
-# servers/ takes hono 4.13.16 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
-# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2), which the same two parents allow;
-# tests/toolkits/servers-hono.test.mjs checks both still serve with it.
-@test "servers/package-lock.json holds no hono before 4.13.16" {
-  lock_holds_none_before hono 4.13.16
+# servers/ takes hono 4.13.26 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
+# GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2, GHSA-fchq-xxfc-3c5m), which the
+# same two parents allow; tests/toolkits/servers-hono.test.mjs checks both still serve with it.
+@test "servers/package-lock.json holds no hono before 4.13.26" {
+  lock_holds_none_before hono 4.13.26
+}
+
+# servers/ takes domutils 4.1.0 or later (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf,
+# GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp). htmlparser2
+# 10 (under linkedom) asks for ^3, which has no fixed release, so servers/package.json overrides it;
+# tests/toolkits/servers-domutils.test.mjs checks htmlparser2 and linkedom still read pages with it.
+@test "servers/package-lock.json holds no domutils before 4.1.0" {
+  lock_holds_none_before domutils 4.1.0
 }
 
 # servers/ takes mongodb 7.8.0 or later (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm), the driver the
@@ -1604,6 +1607,38 @@ toolkit_role() {
   [[ -f $file ]] || { echo "$file is missing" >&2; return 1; }
   assert_equal "$(head -n 1 "$file")" "## The $1 toolkit"
   awk 'NR > 1 && NF' "$file"
+}
+
+# The builder setups' trial measures Haiku helpers under an Opus lead, so what the helper runs on is
+# the trial's own and no default's: a change here changes what the week measures.
+@test "the lead toolkit's one agent is a helper on Haiku at high effort, compacting at 100000 tokens, with the file tools, Bash and Skill" {
+  local file=$REPO_ROOT/toolkits/lead/agents/helper.md
+  assert_equal "$(ls "$REPO_ROOT/toolkits/lead/agents")" helper.md
+  assert_equal "$(jq -r .name "$REPO_ROOT/toolkits/lead/.claude-plugin/plugin.json")" lead
+  assert_equal "$(awk '/^---$/ { n++; next } n == 1 && !/^description: /' "$file")" "name: helper
+tools: [Read, Grep, Glob, Edit, Write, Bash, Skill]
+model: haiku
+effort: high
+autoCompactWindow: 100000"
+}
+
+@test "a lead is sent to its manual, which in at most 60 lines says how a wave ends, who tests, commits and pushes, that nothing is left running and that a prompt holds no code" {
+  local manual=$REPO_ROOT/sops/builder-lead.md phrase
+  assert_contains "$(toolkit_role lead builder)" 'read `~/agent-team/sops/builder-lead.md` before anything else'
+  (($(wc -l <"$manual") <= 60)) || { echo "$manual is longer than 60 lines" >&2; return 1; }
+  for phrase in 'A prompt describes a change and holds no code.' '**End each wave with one helper alone.**' \
+    'Where your role, your brief or a skill says to edit, run a build, format, test, commit, merge or push, a helper does that step.' \
+    'runs the tests your brief names on the whole of the wave, and commits' \
+    'Merging the base, pushing and opening the PR are each such a helper'"'"'s step too.' \
+    'no helper is live and nothing they started runs.'; do
+    grep -qF -- "$phrase" "$manual" || { echo "$manual does not say: $phrase" >&2; return 1; }
+  done
+}
+
+# The lead's guard rewrites each helper's shell call to name its write set, and Claude Code keeps
+# one hook's updatedInput alone, so a second hook that rewrote a call would drop the set.
+@test "no script, settings file or toolkit but the lead's guard answers a hook with updatedInput" {
+  run -1 git -C "${REPO_ROOT:?}" grep -l updatedInput -- bin settings toolkits '*.settings.json' ':!toolkits/lead/README.md'
 }
 
 # Every agent-team change keeps docs/rust-core.md true, which the builder makes so and the reviewer
@@ -1754,12 +1789,12 @@ skill_shell_files() {
 }
 
 # The tools the sessions run send usage data off the machine unless told not to (T43's audit):
-# lavish-axi's analytics, codegraph's telemetry and Chrome DevTools MCP's Google usage statistics.
+# lavish-axi's analytics and Chrome DevTools MCP's Google usage statistics.
 @test "the worker, coordinator and assistant settings turn off the tools' telemetry" {
   local file
   for file in "${SETTINGS[@]}"; do
-    assert_equal "$(jq -c '.env | {LAVISH_AXI_TELEMETRY, CODEGRAPH_TELEMETRY, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS}' "$REPO_ROOT/$file")" \
-      '{"LAVISH_AXI_TELEMETRY":"0","CODEGRAPH_TELEMETRY":"0","CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS":"1"}'
+    assert_equal "$(jq -c '.env | {LAVISH_AXI_TELEMETRY, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS}' "$REPO_ROOT/$file")" \
+      '{"LAVISH_AXI_TELEMETRY":"0","CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS":"1"}'
   done
 }
 
@@ -1835,7 +1870,9 @@ pretooluse_problems() {
 # soon, and the hook that only informs (team hook) fails open, soon.
 @test "every PreToolUse guard hook blocks on its failure, team hook never does, and each has a timeout, in every settings and toolkit hooks file" {
   local files=() bad=$BATS_TEST_TMPDIR/bad.json
-  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
+  # The lead toolkit's settings are a layer team-worker adds to a lead's own, no file a session
+  # loads.
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT" && echo toolkits/lead/settings.json)
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
@@ -1850,7 +1887,8 @@ scratch-only-edits 30
 session-records-guard 60
 team guard fence --assistant 60
 team guard fence --coordinator 60
-team guard fence 60"
+team guard fence 60
+team guard lead --dir @CONFINE_DIR@ --prompt @PROMPT_FILE@ 120"
   # The check names the file and the hook of each entry left open, or of team hook's set to block.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
@@ -2633,6 +2671,22 @@ COMMANDS
   done
 }
 
+@test "the deny model reads a settings file's rules once, and again once the file changes" {
+  local settings=$BATS_TEST_TMPDIR/settings.json reads=$BATS_TEST_TMPDIR/reads command
+  echo '{"permissions": {"deny": ["Bash(tool *)"]}}' >"$settings"
+  jq() { echo read >>"$reads"; command jq "$@"; }
+  for command in "tool x" "tool y" "tool z"; do
+    denied_in "$settings" "$command" || { echo "not denied: $command" >&2; return 1; }
+  done
+  if denied_in "$settings" "other x"; then echo "denied: other x" >&2; return 1; fi
+  assert_equal "$(wc -l <"$reads")" 1
+  # Changed in place, to rules of the same size.
+  echo '{"permissions": {"deny": ["Bash(else *)"]}}' >"$settings"
+  if denied_in "$settings" "tool x"; then echo "judged by the rules before the change: tool x" >&2; return 1; fi
+  denied_in "$settings" "else x" || { echo "judged by the rules before the change: else x" >&2; return 1; }
+  assert_equal "$(wc -l <"$reads")" 2
+}
+
 # Claude Code strips a command's wrappers before it matches a deny rule, so a rule naming a bare
 # command refuses it behind any of them; deny_forms models that, so a "stays allowed" test cannot
 # pass on a command Claude Code refuses.
@@ -3052,8 +3106,9 @@ ci_jq_problems() {
     elif [[ $(sed -n 's/^      JQ_SHA256: //p' <<<"$block") != "$sha" ]]; then
       echo "$id: JQ_SHA256 differs from the first job's"
     fi
-    # The install step, its version check, then the tests, in that order.
-    grep -xE '      - name: Install jq \$\{\{ env.JQ_VERSION \}\}|      - run: jq --version|.*tests/run (bats|toolkits).*' <<<"$block" \
+    # The install step, its version check, then the tests, in that order; a line that lists runs
+    # none.
+    grep -xE '      - name: Install jq \$\{\{ env.JQ_VERSION \}\}|      - run: jq --version|.*tests/run (bats|toolkits).*' <<<"$runs" \
       | sed -E 's/.*Install jq.*/install/; s/.*jq --version/version/; s/.*tests\/run.*/tests/' | uniq | tr '\n' ' ' \
       | grep -qx 'install version tests ' || echo "$id: does not install jq and print its version before its tests"
   done
@@ -3071,6 +3126,7 @@ jobs:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
     steps:
+      - run: tests/run bats --changed "$base" --list >"$RUNNER_TEMP/bats.txt"
       - name: Install jq ${{ env.JQ_VERSION }}
       - run: jq --version
       - run: tests/run bats --shard "$SHARD/3"
@@ -3158,7 +3214,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|rust [--changed [<base>] [--list]|--tests]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -3180,6 +3236,12 @@ YAML
   if sed '1,/^jobs:$/d' "$ci" | grep -nE '^    name:'; then echo "a job's name replaces its id as its check's" >&2; return 1; fi
 }
 
+# One job of ci.yml, its comments left out: ci_job <id>
+ci_job() {
+  sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" |
+    sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#'
+}
+
 # The jobs some job of the workflow <ci> needs, one per line, sorted: ci_needed <ci>
 ci_needed() {
   sed -n '/^jobs:$/,$s/^    needs: //p' "$1" | tr -d '[]' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort -u
@@ -3190,20 +3252,18 @@ ci_needed() {
 # failed plan or build, which skips the shards, fails it.
 @test "each shard job is needed by the job its name begins with, beside future-clock and shard-plan, which always runs and passes only on their success" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id shards
-  # Each job's block, from its "  <id>:" line to the next job's.
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   shards=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\)-shards:$/\1/p' "$ci")
   assert_equal "$shards" test
   for id in $shards; do
-    job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/$SHARDS"' || { echo "$id-shards runs no shard" >&2; return 1; }
-    job_block "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
-    job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
-    job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
-    job_block "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
-    job_block "$id" | grep -qxF "          PLAN_RESULT: \${{ needs.shard-plan.result }}" || { echo "$id reads no result of shard-plan" >&2; return 1; }
-    job_block "$id" | grep -qxF "        run: '[[ \$PLAN_RESULT == success && \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
+    ci_job "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
+    ci_job "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
+    ci_job "$id-shards" | grep -qxF '          tests/run bats --shard "$SHARD/$SHARDS" ${PICK_BASE:+--files "$RUNNER_TEMP/timings/selected.txt"}' || { echo "$id-shards runs no shard" >&2; return 1; }
+    ci_job "$id" | grep -qx "    needs: \[shard-plan, $id-shards, future-clock\]" || { echo "$id does not need shard-plan, $id-shards and future-clock" >&2; return 1; }
+    ci_job "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
+    ci_job "$id" | grep -qxF "          PLAN_RESULT: \${{ needs.shard-plan.result }}" || { echo "$id reads no result of shard-plan" >&2; return 1; }
+    ci_job "$id" | grep -qxF "        run: '[[ \$PLAN_RESULT == success && \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
   done
 }
 
@@ -3217,11 +3277,10 @@ ci_needed() {
 # shards' time limit.
 @test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard shard-plan plans for them, and test waits for it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block plan
-  job_block() { sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
-  block=$(job_block future-clock)
-  plan=$(job_block shard-plan)
+  block=$(ci_job future-clock)
+  plan=$(ci_job shard-plan)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
-  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
+  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(ci_job test-shards | grep -x '    timeout-minutes: .*')"
   grep -qxF '    needs: shard-plan' <<<"$block"
   grep -qxF '      fail-fast: false' <<<"$block"
   grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}'
@@ -3247,7 +3306,7 @@ ci_needed() {
   # The base reaches the outputs only as a full sha, so an input with a newline sets none.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -c 'GITHUB_OUTPUT' <<<"$plan")" 3
+  assert_equal "$(grep -c 'GITHUB_OUTPUT' <<<"$plan")" 4
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1 | grep -qxF '          echo "base=$base" >>"$GITHUB_OUTPUT"'
   grep -qxF '      clock_base: ${{ steps.base.outputs.base }}' <<<"$plan"
   grep -qxF '      clock_count: ${{ steps.clock.outputs.count }}' <<<"$plan"
@@ -3265,9 +3324,10 @@ ci_needed() {
   grep -qxF '          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -' <<<"$block"
   grep -qxF '          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -' <<<"$block"
   if grep -n 'jq-linux-amd64' <<<"$block"; then echo "future-clock installs the static jq binary" >&2; return 1; fi
-  # The input is the dispatch's one, optional and empty by default.
-  assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      (clock-base|  required|  default):')" \
-    $'      clock-base:\n        required: false\n        default: ""'
+  # clock-base is optional and empty by default. The dispatch's one other input, whole, widens a run
+  # to every check and is off by default.
+  assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      ([a-z_-]+|  type|  required|  default):')" \
+    $'      clock-base:\n        required: false\n        default: ""\n      whole:\n        type: boolean\n        required: false\n        default: false'
 }
 
 # Every shard splits by one timings file, which shard-plan writes from the merge queue's latest
@@ -3278,9 +3338,8 @@ ci_needed() {
 # repository's git config.
 @test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run that landed, and only shard-plan's step that reads them is given a token for the Actions API" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards step
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
-  plan=$(job_block shard-plan | grep -v '^ *#')
-  shards=$(job_block test-shards | grep -v '^ *#')
+  plan=$(ci_job shard-plan)
+  shards=$(ci_job test-shards)
   # The workflow's token reads the contents alone; shard-plan's reads the Actions runs too.
   assert_equal "$(sed -n '/^permissions:$/,/^[^ ]/p' "$ci" | sed '$d')" $'permissions:\n  contents: read'
   assert_equal "$(sed -n '/^    permissions:$/,/^    [^ ]/p' <<<"$plan" | sed '$d' | sed 's/ *#.*//')" $'    permissions:\n      contents: read\n      actions: read'
@@ -3301,7 +3360,7 @@ ci_needed() {
   grep -qxF '            cp tests/timings.tsv timings/timings.tsv' <<<"$plan"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$plan"
   grep -qxF '          name: timings' <<<"$plan"
-  grep -qxF '          path: timings/timings.tsv' <<<"$plan"
+  grep -qxF '          path: timings' <<<"$plan"
   # Every shard waits for it and downloads its timings over tests/timings.tsv before it runs.
   grep -qxF '    needs: shard-plan' <<<"$shards"
   grep -qx '      - uses: actions/download-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$shards"
@@ -3311,8 +3370,8 @@ ci_needed() {
   (($(grep -n 'actions/download-artifact' <<<"$shards" | head -n 1 | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
   # How many shards there are, shard-plan plans from the same timings, for the CPUs of its runner,
   # the image the shards run on, and hands on as its outputs.
-  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"' <<<"$plan"
-  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" >>' <<<"$plan" | cut -d: -f1)))
+  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" ${BASE:+--files timings/selected.txt} >>"$GITHUB_OUTPUT"' <<<"$plan"
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" ${BASE:+' <<<"$plan" | cut -d: -f1)))
   grep -qxF '        id: plan' <<<"$plan"
   grep -qxF '      count: ${{ steps.plan.outputs.count }}' <<<"$plan"
   grep -qxF '      shards: ${{ steps.plan.outputs.shards }}' <<<"$plan"
@@ -3328,11 +3387,272 @@ ci_needed() {
   ids=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
   for id in $ids; do
     [[ $id != shard-plan ]] || continue
-    if job_block "$id" | grep -v '^ *#' | grep -niE 'permissions:|actions:|token|secrets|tojson|\bgh (run|api|workflow)\b'; then
+    if ci_job "$id" | grep -niE 'permissions:|actions:|token|secrets|tojson|\bgh (run|api|workflow)\b'; then
       echo "$id reads the Actions API or takes a permission" >&2
       return 1
     fi
   done
+}
+
+# One named step of a job of ci.yml: ci_step <job> <name>
+ci_step() {
+  ci_job "$1" | awk -v first="      - name: $2" '/^      - / { on = ($0 == first) } on'
+}
+
+# A checkout of a merge commit whose first parent is origin/dev, which is $picked_base, for the
+# steps that pick what a run checks: the real tests/ci-base, and a tests/run and a tests/shards that
+# log to asked what they were asked, and what a --list finds changed in the checkout. It has the two
+# toolkit test files tests/toolkits/a.test.mjs and b.test.mjs, and a tests/lease-spec and a bats
+# that log to asked too.
+picking_checkout() {
+  local tree own
+  picking=$BATS_TEST_TMPDIR/picking
+  mkdir -p "$picking/checkout/tests/toolkits" "$picking/checkout/tests/vendor/bats-core/bin"
+  touch "$picking/checkout/tests/toolkits/a.test.mjs" "$picking/checkout/tests/toolkits/b.test.mjs"
+  git init -q -b work "$picking/checkout"
+  echo /tests/ >"$picking/checkout/.git/info/exclude"
+  tree=$(git -C "${picking:?}/checkout" mktree </dev/null)
+  picked_base=$(git -C "${picking:?}/checkout" commit-tree -m base "$tree")
+  own=$(git -C "${picking:?}/checkout" commit-tree -p "$picked_base" -m own "$tree")
+  git -C "${picking:?}/checkout" update-ref refs/remotes/origin/dev "$picked_base"
+  git -C "${picking:?}/checkout" update-ref HEAD \
+    "$(git -C "${picking:?}/checkout" commit-tree -p "$picked_base" -p "$own" -m merge "$tree")"
+  link_shared ci-base "$REPO_ROOT/tests/ci-base" "$picking/checkout/tests/ci-base"
+  shared_make picking-tests-run <<'RUN_STAND_IN'
+#!/usr/bin/env bash
+echo "$*${TESTS_CHANGED_FILES+, TESTS_CHANGED_FILES=$TESTS_CHANGED_FILES}" >>"$ASKED"
+[[ $* == *--list ]] || exit 0
+git status --porcelain --untracked-files=all >>"$ASKED"
+[[ $1 != bats ]] || STAND_IN_LIST=${STAND_IN_BATS_LIST-$STAND_IN_LIST}
+printf '%s' "$STAND_IN_LIST"
+exit "$STAND_IN_EXIT"
+RUN_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-tests-run" "$picking/checkout/tests/run"
+  shared_make picking-tests-shards <<'SHARDS_STAND_IN'
+#!/usr/bin/env bash
+echo "shards $1 ${*:3}" | sed 's/ $//' >>"$ASKED"
+SHARDS_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-tests-shards" "$picking/checkout/tests/shards"
+  shared_make picking-tests-lease-spec <<'LEASE_STAND_IN'
+#!/usr/bin/env bash
+echo "lease-spec${*:+ $*}" >>"$ASKED"
+[[ $* != *--list ]] || printf '%s' "$STAND_IN_LEASE_LIST"
+LEASE_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-tests-lease-spec" "$picking/checkout/tests/lease-spec"
+  shared_make picking-bats <<'BATS_STAND_IN'
+#!/usr/bin/env bash
+echo "one file: $*" >>"$ASKED"
+BATS_STAND_IN
+  ln -f "$BATS_RUN_TMPDIR/shared/picking-bats" "$picking/checkout/tests/vendor/bats-core/bin/bats"
+}
+
+# Start a run's jobs afresh in that checkout, with what a --list prints and exits with:
+# picking_run <list> <exit>
+picking_run() {
+  rm -rf "${picking:?}/temp" "${picking:?}/checkout/timings"
+  mkdir "$picking/temp"
+  : >"$picking/asked"
+  : >"$picking/output"
+  : >"$picking/env"
+  picking_env=(STAND_IN_LIST="$1" STAND_IN_EXIT="$2" ASKED="$picking/asked"
+    GITHUB_OUTPUT="$picking/output" GITHUB_ENV="$picking/env" RUNNER_TEMP="$picking/temp")
+}
+
+# Run one step's script as GitHub runs a run: step, with these variables too:
+# picking_step <job> <name> [<name>=<value>]...
+picking_step() {
+  ci_step "$1" "$2" >"$picking/step.yml"
+  run_block <"$picking/step.yml" >"$picking/step.sh"
+  sed -n 's/^        run: \([^|]\)/\1/p' "$picking/step.yml" >>"$picking/step.sh"
+  [[ -s $picking/step.sh ]] || { echo "$1 has no run: step named $2" >&2; return 1; }
+  run env -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u WHOLE -u TESTS_CHANGED_FILES \
+    "${picking_env[@]}" "${@:3}" bash -c 'cd "$1" && bash -e ../step.sh' _ "$picking/checkout"
+}
+
+# picking_step where the step's if: holds, as GitHub reads it: with what the pick step handed on,
+# and what the steps before wrote to GITHUB_ENV, which the script gets too. An if: with anything but
+# those, the event's name and strings, compared and joined, fails the case.
+picking_step_if() {
+  local condition answer met=0 handed=()
+  mapfile -t handed <"$picking/env"
+  condition=$(ci_step "$1" "$2" | sed -n 's/^        if: //p' | sed -E "s/github\.event_name/\$GITHUB_EVENT_NAME/g
+    s/env\.([A-Z_]+)/\${\1:-}/g; s/steps\.pick\.outputs\.([a-z]+)/\${pick_\1:-}/g")
+  if [[ -n $condition ]]; then
+    mapfile -t -O "${#handed[@]}" handed < <(sed 's/^/pick_/' "$picking/output")
+    answer=$(env "${handed[@]}" "${@:3}" bash -uc "[[ $condition ]]" 2>&1) || met=$?
+    [[ $met -le 1 && -z $answer ]] || { echo "the if: of $2 cannot be read here: $answer" >&2; return 1; }
+    # A step GitHub skips fails nothing.
+    ((met == 0)) || { run true; return 0; }
+  fi
+  picking_step "$1" "$2" "${handed[@]}" "${@:3}"
+}
+
+# Which bats files the shards run and which scripts shellcheck reads: those the change reaches on a
+# pull request to dev and on a builder's branch, and every one where a change lands or is released,
+# and by hand when asked. The steps' own scripts run here, over a stand-in tests/run, with what each
+# event gives them.
+@test "CI runs the bats files and checks the scripts a change reaches on a pull request to dev and on a branch, and every one on a trial commit, a pull request to main and by hand with whole" {
+  local label event ref whole queue base picked asked plan shards pick
+  picking_checkout
+  while IFS='|' read -r label event ref whole queue base asked; do
+    picking_run $'tests/a.bats\ntests/b.bats\n' 0
+    picking_step shard-plan 'Pick the bats files the change reaches' GITHUB_EVENT_NAME="$event" \
+      GITHUB_BASE_REF="$ref" WHOLE="$whole" QUEUE_BASE_SHA="$queue"
+    assert_equal "$label: $status" "$label: 0"
+    picked=$(sed -n 's/^base=//p' "$picking/output")
+    assert_equal "$label: ${picked/$picked_base/dev}" "$label: $base"
+    if [[ -n $base ]]; then
+      assert_contains "$output" "2 bats files"
+      assert_contains "$output" $'tests/a.bats\ntests/b.bats'
+    fi
+    picking_step shard-plan 'Plan the shards' BASE="$picked"
+    assert_equal "$label: $status" "$label: 0"
+    # The shard reads the artifact's copy of what the plan's job wrote.
+    mv "$picking/checkout/timings" "$picking/temp/timings"
+    picking_step test-shards "Run the shard's bats files" GITHUB_EVENT_NAME="$event" \
+      PICK_BASE="$picked" SHARD=2 SHARDS=3
+    assert_equal "$label: $status" "$label: 0"
+    picking_step shellcheck 'Check the shell scripts' GITHUB_EVENT_NAME="$event" \
+      GITHUB_BASE_REF="$ref" WHOLE="$whole"
+    assert_equal "$label: $status" "$label: 0"
+    assert_equal "$label: $(sed "s/$picked_base/dev/g; s|$picking/temp|temp|g" "$picking/asked" | paste -sd';')" \
+      "$label: $asked"
+    # Whatever list there is, the artifact has it.
+    case $event:$base in
+      *:dev) assert_equal "$(<"$picking/temp/timings/selected.txt")" $'tests/a.bats\ntests/b.bats' ;;
+      merge_group:) assert_equal "$(ls "$picking/temp/timings")" changed.txt ;;
+      *) assert_equal "$(ls "$picking/temp/timings")" '' ;;
+    esac
+  done <<'CASES'
+a pull request to dev|pull_request|dev|||dev|bats --changed dev --list;shards plan --files timings/selected.txt;bats --shard 2/3 --files temp/timings/selected.txt;shellcheck --changed dev
+a builder's branch|workflow_dispatch||false||dev|bats --changed dev --list;shards plan --files timings/selected.txt;bats --shard 2/3 --files temp/timings/selected.txt;shellcheck --changed dev
+a trial commit|merge_group|||bbb222||bats --changed bbb222 --list;shards plan;bats --shard 2/3, TESTS_CHANGED_FILES=temp/timings/changed.txt;shellcheck
+a pull request to main|pull_request|main||||shards plan;bats --shard 2/3;shellcheck
+by hand with whole|workflow_dispatch||true|||shards plan;bats --shard 2/3;shellcheck
+CASES
+  # What GitHub gives those steps: the inputs, the queue's base, and one base from the plan to
+  # every shard, so no shard reads a base of its own.
+  plan=$(ci_job shard-plan) shards=$(ci_job test-shards)
+  pick=$(ci_step shard-plan 'Pick the bats files the change reaches')
+  grep -qxF '        id: pick' <<<"$pick"
+  grep -qxF '          WHOLE: ${{ inputs.whole }}' <<<"$pick"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$pick"
+  ci_step shard-plan 'Plan the shards' | grep -qxF '          BASE: ${{ steps.pick.outputs.base }}'
+  grep -qxF '      base: ${{ steps.pick.outputs.base }}' <<<"$plan"
+  ci_step test-shards "Run the shard's bats files" | grep -qxF '          PICK_BASE: ${{ needs.shard-plan.outputs.base }}'
+  if grep -n 'ci-base' <<<"$shards"; then echo "a shard names a base of its own" >&2; return 1; fi
+  ci_step shellcheck 'Check the shell scripts' | grep -qxF '          WHOLE: ${{ inputs.whole }}'
+  assert_equal "$(ci_job shellcheck | grep -A3 'uses: actions/checkout@' | tail -n +2)" \
+    $'        with:\n          fetch-depth: 0\n          persist-credentials: false'
+  # The list is made first, before a step writes a file that --changed would read as the change's.
+  assert_equal "$(grep '^      - ' <<<"$plan" | sed -n 2p)" '      - name: Pick the bats files the change reaches'
+  # Only the shards and the toolkits job hand a run the list of what --changed would run.
+  assert_equal "$(grep -v '^ *#' "$REPO_ROOT/.github/workflows/ci.yml" | grep -c TESTS_CHANGED_FILES)" 2
+  assert_equal "$(ci_job test-shards | grep -c TESTS_CHANGED_FILES):$(ci_job toolkits | grep -c TESTS_CHANGED_FILES)" 1:1
+}
+
+@test "CI's shard-plan fails when it cannot make the list the shards run, and only warns when a trial commit's count of what --changed would miss has none" {
+  local step='Pick the bats files the change reaches'
+  picking_checkout
+  # A list cut short with a base: no base is handed on, and the job fails.
+  picking_run $'tests/a.bats\n' 1
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output")" 1:
+  # On a trial commit the list only counts, so the run goes on, with no list cut short.
+  picking_run $'tests/a.bats\n' 1
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=merge_group QUEUE_BASE_SHA=bbb222
+  assert_equal "$status:$(<"$picking/output")" 0:base=
+  assert_contains "$output" '::warning'
+  assert_equal "$(ls "$picking/checkout/timings")" ''
+  # A change that reaches no bats file hands on an empty list, never a blank line.
+  picking_run '' 0
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output")" "0:base=$picked_base"
+  assert_contains "$output" '0 bats files'
+  assert_equal "$(wc -c <"$picking/checkout/timings/selected.txt")" 0
+  # A base that cannot be read, here with no origin/dev, is no reason to run less or more.
+  picking_run '' 0
+  git -C "${picking:?}/checkout" update-ref -d refs/remotes/origin/dev
+  picking_step shard-plan "$step" GITHUB_EVENT_NAME=workflow_dispatch QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output"):$(<"$picking/asked")" 1::
+}
+
+# The toolkits job runs the toolkit tests the change can affect on a pull request to dev and on a
+# builder's branch, and every one where a change lands or is released, and by hand when asked. The
+# code follow's file, which needs the real cargo that only this job gives it, runs with every
+# toolkit test and where --changed picks it. Its set-up, but for the two steps that save a cache,
+# and its two browser steps run always.
+@test "CI's toolkits job runs the toolkit tests a change can affect on a pull request to dev and on a branch, every one on a trial commit, a pull request to main and by hand with whole, and the code follow with them or when picked" {
+  local label event ref whole queue list bats_list base asked picked job step
+  # shellcheck disable=SC2034 # the cases name these four lists, read as ${!list} and ${!bats_list}
+  local all=$'tests/toolkits/a.test.mjs\ntests/toolkits/b.test.mjs\n' some=$'tests/toolkits/b.test.mjs\n'
+  # shellcheck disable=SC2034 # as above
+  local picked_follow=$'tests/a.bats\ntests/code-follow-cargo.bats\n' other=$'tests/code-follow-cargo.bats.md\n'
+  picking_checkout
+  while IFS='|' read -r label event ref whole queue list bats_list base asked; do
+    picking_run "${!list}" 0
+    picking_step toolkits 'Pick the toolkit tests the change can affect' GITHUB_EVENT_NAME="$event" \
+      GITHUB_BASE_REF="$ref" WHOLE="$whole" QUEUE_BASE_SHA="$queue" STAND_IN_BATS_LIST="${!bats_list}"
+    assert_equal "$label: $status" "$label: 0"
+    picked=$(sed -n 's/^base=//p' "$picking/output")
+    assert_equal "$label: ${picked/$picked_base/dev}" "$label: $base"
+    [[ -z $base ]] || assert_contains "$output" "$(grep -c . <<<"${!list%$'\n'}") of 2 toolkit test files"
+    picking_step_if toolkits 'Run the toolkit tests' GITHUB_EVENT_NAME="$event" PICK_BASE="$picked"
+    assert_equal "$label: $status" "$label: 0"
+    picking_step_if toolkits 'Follow the code checkout with the real cargo' GITHUB_EVENT_NAME="$event"
+    assert_equal "$label: $status" "$label: 0"
+    assert_equal "$label: $(sed "s/$picked_base/dev/g; s|$picking/temp|temp|g" "$picking/asked" | paste -sd';')" \
+      "$label: $asked"
+  done <<'CASES'
+a pull request to dev that changes no toolkit|pull_request|dev|||some|other|dev|toolkits --changed dev --list;bats --changed dev --list;toolkits --changed dev
+a pull request to dev that changes a toolkit|pull_request|dev|||all|other|dev|toolkits --changed dev --list;bats --changed dev --list;toolkits --changed dev;one file: tests/code-follow-cargo.bats
+a pull request to dev that reaches the code follow|pull_request|dev|||some|picked_follow|dev|toolkits --changed dev --list;bats --changed dev --list;toolkits --changed dev;one file: tests/code-follow-cargo.bats
+a builder's branch|workflow_dispatch||false||some|other|dev|toolkits --changed dev --list;bats --changed dev --list;toolkits --changed dev
+a trial commit|merge_group|||bbb222|some|other||toolkits --changed bbb222 --list;toolkits, TESTS_CHANGED_FILES=temp/changed-toolkits.txt;one file: tests/code-follow-cargo.bats
+a pull request to main|pull_request|main|||some|other||toolkits;one file: tests/code-follow-cargo.bats
+by hand with whole|workflow_dispatch||true||some|other||toolkits;one file: tests/code-follow-cargo.bats
+CASES
+  # What GitHub gives those steps, over the whole history, which the base needs.
+  job=$(ci_job toolkits)
+  step=$(ci_step toolkits 'Pick the toolkit tests the change can affect')
+  grep -qxF '        id: pick' <<<"$step"
+  grep -qxF '          WHOLE: ${{ inputs.whole }}' <<<"$step"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$step"
+  ci_step toolkits 'Run the toolkit tests' | grep -qxF '          PICK_BASE: ${{ steps.pick.outputs.base }}'
+  assert_equal "$(grep -A3 'uses: actions/checkout@' <<<"$job" | tail -n +2)" \
+    $'        with:\n          fetch-depth: 0\n          persist-credentials: false'
+  # The pick comes first, before a step writes a file that --changed would read as the change's, and
+  # no later step writes jq there either, since the tests' own --changed reads the checkout again.
+  assert_equal "$(grep '^      - ' <<<"$job" | sed -n 2p)" '      - name: Pick the toolkit tests the change can affect'
+  if grep -nE '(mkdir|-o) "?jq-bin|\$PWD/jq-bin' <<<"$job"; then echo "the toolkits job writes jq in its checkout" >&2; return 1; fi
+  # Every other step runs on every event, but the caches' saves, which a trial commit skips.
+  assert_equal "$(awk '/^      - /{ step = $0 } /^        if: /{ print step }' <<<"$job")" \
+    "      - name: Save Playwright's pinned browsers
+      - name: Save the browsers' system libraries' packages
+      - name: Follow the code checkout with the real cargo"
+}
+
+@test "CI's toolkits job fails when it cannot make the lists its picks need, and only warns when a trial commit's count of what --changed would miss has none" {
+  local step='Pick the toolkit tests the change can affect'
+  picking_checkout
+  # A list cut short with a base: no pick is handed on, and the job fails.
+  picking_run $'tests/toolkits/a.test.mjs\n' 1
+  picking_step toolkits "$step" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output")" 1:
+  # On a trial commit the list only counts, so every test runs, with no list cut short.
+  picking_run $'tests/toolkits/a.test.mjs\n' 1
+  picking_step toolkits "$step" GITHUB_EVENT_NAME=merge_group QUEUE_BASE_SHA=bbb222
+  assert_equal "$status:$(sed -n 's/^base=//p' "$picking/output")" 0:
+  assert_contains "$output" '::warning'
+  assert_equal "$(ls "$picking/temp")" ''
+  picking_step_if toolkits 'Run the toolkit tests' GITHUB_EVENT_NAME=merge_group PICK_BASE=
+  assert_equal "$status:$(tail -n 1 "$picking/asked")" \
+    "0:toolkits, TESTS_CHANGED_FILES=$picking/temp/changed-toolkits.txt"
+  # A base that cannot be read, here with no origin/dev, is no reason to run less or more.
+  picking_run '' 0
+  git -C "${picking:?}/checkout" update-ref -d refs/remotes/origin/dev
+  picking_step toolkits "$step" GITHUB_EVENT_NAME=workflow_dispatch QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/output"):$(<"$picking/asked")" 1::
 }
 
 # The teamd, team and door-discord that the shards and future-clock run are built once per run, by
@@ -3341,9 +3661,8 @@ ci_needed() {
 # before they run bats, so tests/helpers/common.bash builds nothing in them.
 @test "shard-plan ends by building teamd, team and door-discord once for the shards and future-clock, which run them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job runs
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   # The steps after the timings' upload, the last of the plan's own.
-  block=$(job_block shard-plan | sed '1,/^          retention-days: 30$/d')
+  block=$(ci_job shard-plan | sed '1,/^          retention-days: 30$/d')
   grep -qxF '          rustup toolchain install' <<<"$block"
   grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
@@ -3355,7 +3674,7 @@ ci_needed() {
   # Every job that runs tests/run bats needs it, puts its binaries in the checkout's
   # target/release/, where teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
-    job=$(job_block "$id")
+    job=$(ci_job "$id")
     # A job that only lists the files it would run (--list) runs none.
     runs=$(grep -v -e '--list' <<<"$job" || true)
     grep -q 'tests/run bats' <<<"$runs" || continue
@@ -3410,7 +3729,7 @@ ci_needed() {
   grep -qxF '            [[ -n $fix ]]' <<<"$block"
   grep -qxF '            bash -c "$fix"' <<<"$block"
   grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
-  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Run the toolkit tests' <<<"$block" | cut -d: -f1)))
   # The loop is the job's only install from the lock's download entries.
   assert_equal "$(grep -c 'download_' <<<"$block")" 1
   for tool in mongodump mongorestore mongoimport; do
@@ -3428,7 +3747,7 @@ ci_needed() {
   grep -qxF '          [[ -n $fix ]]' <<<"$block"
   grep -qxF '          bash -c "$fix"' <<<"$block"
   grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
-  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run shellcheck' <<<"$block" | cut -d: -f1)))
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '          tests/run shellcheck ${base:+--changed "$base"}' <<<"$block" | cut -d: -f1)))
   install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
   [[ $install == *' curl '*'/shellcheck/releases/download/'*'.local/bin/shellcheck'* ]] || { echo "tools.lock has no command for shellcheck: $install" >&2; return 1; }
   if grep -nE 'SHELLCHECK_|shellcheck-v[0-9]' "$ci"; then echo "ci.yml holds a second copy of the pin" >&2; return 1; fi
@@ -3459,8 +3778,8 @@ ci_needed() {
   assert_equal "$(grep -oE 'uses: actions/cache[a-z/]*' <<<"$block" | cut -d' ' -f2)" \
     $'actions/cache/restore\nactions/cache/restore\nactions/cache/save\nactions/cache/save'
   # Restored before the install, saved after it and before the tests.
-  assert_equal "$(grep -oE 'actions/cache/[a-z]+|tests/playwright-deps|run: tests/run toolkits' <<<"$block" | uniq)" \
-    $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nrun: tests/run toolkits'
+  assert_equal "$(grep -oE 'actions/cache/[a-z]+|tests/playwright-deps|name: Run the toolkit tests' <<<"$block" | uniq)" \
+    $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nname: Run the toolkit tests'
 }
 
 # A narrower include, or an exclude, turns the comment checker off for the files left out with every
@@ -3492,12 +3811,13 @@ installs_comment_check() {
   if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
 }
 
-# The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
-# commit only what reaches a Rust path since its base (a pull request's merge commit's first parent,
-# or the merge group's base), so it reports on every PR and skips that check on any other, and by
-# hand the whole workspace; its cargo-nextest and cargo-deny are tools.lock's pins, each archive
-# checked by the lock's SHA-256, and its comment-check is installed by the lock's own command.
-@test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
+# The rust job checks the Cargo workspace on Linux: where it has a base (on a pull request to dev
+# and a builder's branch tests/ci-base's, on a merge queue's trial commit the queue's) only what
+# reaches a Rust path since it, so it reports on every PR and skips that check on any other, and
+# with none the whole workspace; its cargo-nextest and cargo-deny are tools.lock's pins, each
+# archive checked by the lock's SHA-256, and its comment-check is installed by the lock's own
+# command.
+@test "CI's rust job runs tests/run rust on what a change reaches since its base, whole with none, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
@@ -3522,19 +3842,17 @@ installs_comment_check() {
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$ci" "$block" arch x86_64
-  # The toolchain rust-toolchain.toml pins, then the base, on a pull request the merge commit's
-  # first parent, then the check: --changed on a pull request and a trial commit, whole by hand.
+  # The toolchain rust-toolchain.toml pins, then the base, then the check: --changed with a base,
+  # whole with none.
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$block"
-  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
-  grep -qxF '          base=$QUEUE_BASE_SHA' <<<"$block"
-  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$block"
-  grep -qxF '          echo "RUST_BASE=$base" >>"$GITHUB_ENV"' <<<"$block"
-  assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
-    "        if: github.event_name != 'workflow_dispatch'
-        if: github.event_name != 'workflow_dispatch'
+  assert_equal "$(ci_step rust 'Name the base' | sed '/^        run: |$/,$d')" "      - name: Name the base
+        env:
+          WHOLE: \${{ inputs.whole }}
+          QUEUE_BASE_SHA: \${{ github.event.merge_group.base_sha }}"
+  assert_equal "$(grep -E "^        if: env\.RUST_BASE [!=]= ''\$|run: tests/run" <<<"$block")" \
+    "        if: env.RUST_BASE != ''
         run: tests/run rust --changed \"\$RUST_BASE\"
-        if: github.event_name == 'workflow_dispatch'
+        if: env.RUST_BASE == ''
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
@@ -3575,6 +3893,45 @@ installs_comment_check() {
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
 
+# What the rust job checks on each event: the steps' own scripts, where their if: holds, over a
+# stand-in tests/run and tests/lease-spec. The trial commit's base is the queue's, so the workspace
+# is picked there too, and the lease's spec is whole.
+@test "CI's rust job checks what a change reaches on a pull request to dev and on a branch alike, the whole lease's spec on a trial commit too, and all of both with no base" {
+  local label event ref whole queue lease asked name
+  picking_checkout
+  while IFS='|' read -r label event ref whole queue lease asked; do
+    [[ $label != *'level with dev' ]] || git -C "${picking:?}/checkout" update-ref refs/remotes/origin/dev HEAD
+    picking_run $'crates/a.rs\n' 0
+    for name in 'Name the base' 'Check what the change reaches' \
+      'Test the crates on a trial commit that reaches no Rust path' 'Check the whole workspace' \
+      "Name the lease spec's check" "Check the lease's spec" "Check the lease's whole spec"; do
+      picking_step_if rust "$name" GITHUB_EVENT_NAME="$event" GITHUB_BASE_REF="$ref" WHOLE="$whole" \
+        QUEUE_BASE_SHA="$queue" STAND_IN_LEASE_LIST="$lease"
+      assert_equal "$label, $name: $status $output" "$label, $name: 0 $output"
+    done
+    assert_equal "$label: $(sed "s/$picked_base/dev/g" "$picking/asked" | paste -sd';')" "$label: $asked"
+  done <<'CASES'
+a pull request to dev|pull_request|dev||||rust --changed dev;lease-spec --changed dev --list
+a pull request to dev that reaches the lease|pull_request|dev|||specs/a.qnt|rust --changed dev;lease-spec --changed dev --list;lease-spec --changed dev
+a builder's branch|workflow_dispatch||false|||rust --changed dev;lease-spec --changed dev --list
+a builder's branch that reaches the lease|workflow_dispatch||false||specs/a.qnt|rust --changed dev;lease-spec --changed dev --list;lease-spec --changed dev
+a trial commit|merge_group|||bbb222||rust --changed bbb222;rust --changed bbb222 --list;lease-spec
+a pull request to main|pull_request|main||||rust;lease-spec
+by hand with whole|workflow_dispatch||true|||rust;lease-spec
+a branch level with dev|workflow_dispatch||false|||rust;lease-spec
+CASES
+}
+
+@test "CI's rust job fails when it cannot name its base, and on a trial commit that names none" {
+  picking_checkout
+  picking_run '' 0
+  picking_step rust 'Name the base' GITHUB_EVENT_NAME=merge_group QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/env")" 1:
+  git -C "${picking:?}/checkout" update-ref -d refs/remotes/origin/dev
+  picking_step rust 'Name the base' GITHUB_EVENT_NAME=workflow_dispatch QUEUE_BASE_SHA=
+  assert_equal "$status:$(<"$picking/env")" 1:
+}
+
 # A crate's test may read a file that no Rust path names, so a trial commit runs the crates' tests
 # when the check of what its change reaches ran nothing.
 @test "CI's rust job runs the crates' tests on a trial commit that reaches no Rust path, right after its check" {
@@ -3607,7 +3964,7 @@ CASES
 }
 
 # The rust job holds the comment lines of bin/ and tests/ to the width on every event: with the
-# base "Name the base" names, the walk against it too, and by hand, with none, the whole tree.
+# base "Name the base" names, the walk against it too, and with none the whole tree.
 @test "CI's rust job holds the comment lines of bin/ and tests/ to the width, right after it names the base" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
@@ -3617,12 +3974,12 @@ CASES
         run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}'
 }
 
-# After the workspace, the rust job checks the lease's Quint spec: on a pull request only when a
-# change reaches a lease path, installing Java, Quint and Apalache only then, and on a trial commit
-# and by hand whole; Quint, Apalache and Quint's Rust evaluator at tests/lease-spec's versions, each
-# download checked by its sha256, and Apalache and the evaluator unpacked where Quint looks for
-# them, so Quint downloads nothing.
-@test "CI's rust job checks the lease's spec with pinned Java, Quint and Apalache, on a pull request only when a lease path changed" {
+# After the workspace, the rust job checks the lease's Quint spec: on a pull request to dev and a
+# builder's branch only when a change reaches a lease path, installing Java, Quint and Apalache only
+# then, and on a trial commit and with no base whole; Quint, Apalache and Quint's Rust evaluator at
+# tests/lease-spec's versions, each download checked by its sha256, and Apalache and the evaluator
+# unpacked where Quint looks for them, so Quint downloads nothing.
+@test "CI's rust job checks the lease's spec with pinned Java, Quint and Apalache, on a pull request and on a branch only when a lease path changed" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block line
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   grep -qxE '      JAVA_VERSION: "[0-9]+"' <<<"$block"
@@ -3647,15 +4004,15 @@ CASES
   while IFS= read -r line; do
     [[ $line == *'curl --retry 5 --retry-all-errors -fsSLo '* ]] || { echo "a curl that does not retry: $line" >&2; return 1; }
   done < <(grep 'curl ' <<<"$block")
-  # On a pull request, only when tests/lease-spec --changed lists a lease path; the install steps
-  # and the check only then, the check --changed on a pull request and whole otherwise.
+  # With a base, but on a trial commit, only when tests/lease-spec --changed lists a lease path; the
+  # install steps and the check only then, the check --changed there and whole otherwise.
   grep -qxF '            paths=$(tests/lease-spec --changed "$RUST_BASE" --list)' <<<"$block"
   assert_equal "$(grep -cxF "        if: env.LEASE_SPEC == '1'" <<<"$block")" 2
   assert_equal "$(grep -E 'LEASE_SPEC|run: tests/lease-spec' <<<"$block" | grep -v '^        if: env.LEASE_SPEC == .1.$')" \
     "          echo \"LEASE_SPEC=1\" >>\"\$GITHUB_ENV\"
-        if: env.LEASE_SPEC == '1' && github.event_name == 'pull_request'
+        if: env.LEASE_SPEC == '1' && env.RUST_BASE != '' && github.event_name != 'merge_group'
         run: tests/lease-spec --changed \"\$RUST_BASE\"
-        if: env.LEASE_SPEC == '1' && github.event_name != 'pull_request'
+        if: env.LEASE_SPEC == '1' && (env.RUST_BASE == '' || github.event_name == 'merge_group')
         run: tests/lease-spec"
   # After the workspace's check, and after the tools it needs.
   (($(grep -n 'run: tests/run rust$' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/lease-spec' <<<"$block" | head -n 1 | cut -d: -f1)))
@@ -3669,7 +4026,7 @@ CASES
   local ci=$REPO_ROOT/.github/workflows/ci.yml block
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   grep -qxF '      RUST_TOOLKIT_TESTS: require' <<<"$block"
-  (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
+  (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - name: Run the toolkit tests' <<<"$block" | cut -d: -f1)))
 }
 
 # The browser scope's case skips without AGENT_TEAM_LIVE_SYSTEMD=1, so this step alone runs it.
@@ -3837,15 +4194,16 @@ CASES
   assert_equal "$(<"$BATS_TEST_TMPDIR/head/output")" ''
 }
 
-# A checkout at <dir> with this checkout's bin/ and tests/run, for a pull request that is behind its
-# base: dev's last commit, which neither docs nor code holds, changes a Rust path, and the commit
-# before it, tagged pushed, is the base as it was when each of the two was pushed. The branch docs
-# changes no Rust path, and code changes one.
+# A checkout at <dir> with this checkout's bin/, tests/run and tests/ci-base, for a pull request
+# behind its base: dev's last commit, which neither docs nor code holds, changes a Rust path, and
+# the commit before it, tagged pushed, is the base as it was when each of the two was pushed. The
+# branch docs changes no Rust path, and code changes one.
 lagging_checkout() {
   local dir=$1 branch path
   mkdir -p "$dir/tests" "$dir/crates/own" "$dir/crates/later"
   copy_bin "$dir/bin"
   link_shared tests-run "$REPO_ROOT/tests/run" "$dir/tests/run"
+  link_shared ci-base "$REPO_ROOT/tests/ci-base" "$dir/tests/ci-base"
   git -C "${dir:?}" init -q -b dev
   git -C "${dir:?}" add -A
   git -C "${dir:?}" commit -qm base
@@ -3874,13 +4232,14 @@ pr_run() {
     case $expr in
       github.event_name) value=pull_request ;;
       github.event.pull_request.base.sha) value=$(git -C "${1:?}" rev-parse pushed) ;;
-      github.event.merge_group.base_sha) value='' ;;
+      github.event.merge_group.base_sha | inputs.whole) value='' ;;
       *) echo "no value for \${{ $expr }}" >&2; return 1 ;;
     esac
     vars+=("$name=$value")
   done < <(sed -n 's/^ *\([A-Z_]*\): \${{ \(.*\) }}$/\1 \2/p' <<<"$2")
   [[ ! -e $1.env ]] || mapfile -t set_by_steps <"$1.env"
-  (cd "$1" && env "${vars[@]}" "${set_by_steps[@]}" GITHUB_ENV="$1.env" GITHUB_OUTPUT="$1.output" bash -e -c "$3")
+  (cd "$1" && env GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=dev "${vars[@]}" "${set_by_steps[@]}" \
+    GITHUB_ENV="$1.env" GITHUB_OUTPUT="$1.output" bash -e -c "$3")
 }
 
 # The lines of one named step among a job's lines on stdin, none when it has no such step:
@@ -4009,10 +4368,18 @@ CASES
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
-  # It names the base by the rust job's own step, under a condition of its own.
-  assert_equal "$(named_step 'Name the base' <<<"$block" | sed '1,2d')" \
-    "$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' |
-      grep -v '^ *#' | named_step 'Name the base' | sed '1,2d')"
+  # Its base is ci.yml's rust job's on a pull request to dev and on a trial commit, and it always
+  # has one, as a run by hand skips the step.
+  assert_equal "$(named_step 'Name the base' <<<"$block")" "      - name: Name the base
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        env:
+          EVENT: \${{ github.event_name }}
+          QUEUE_BASE_SHA: \${{ github.event.merge_group.base_sha }}
+        run: |
+          base=\$QUEUE_BASE_SHA
+          [[ \$EVENT != pull_request ]] || base=\$(git rev-parse HEAD^1)
+          [[ -n \$base ]]
+          echo \"RUST_BASE=\$base\" >>\"\$GITHUB_ENV\""
   assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
         if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
@@ -4273,16 +4640,15 @@ CASES
 # file limit, so tests/run names the hung file before the job dies.
 @test "every CI job sets a whole-number timeout-minutes, above tests/run's file limit wherever it runs bats" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml file_limit id ids limits runs
-  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   file_limit=$(sed -n 's/.*file_minutes=\${TESTS_FILE_MINUTES:-\([0-9]*\)}.*/\1/p' "$REPO_ROOT/tests/run")
   [[ $file_limit =~ ^[1-9][0-9]*$ ]] || { echo "tests/run names no default file limit" >&2; return 1; }
   ids=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
   [[ -n $ids ]]
   for id in $ids; do
-    limits=$(job_block "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
+    limits=$(ci_job "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
     [[ $limits =~ ^[1-9][0-9]*$ ]] || { echo "$id sets no one whole-number timeout-minutes: '$limits'" >&2; return 1; }
     # A job that only lists the files it would run (--list) runs none.
-    runs=$(job_block "$id" | grep -v -e '^ *#' -e '--list' || true)
+    runs=$(ci_job "$id" | grep -v -e '--list' || true)
     if grep -q 'tests/run bats' <<<"$runs"; then
       ((limits > file_limit)) || { echo "$id runs bats with a $limits-minute limit, not above tests/run's $file_limit" >&2; return 1; }
     fi
@@ -4309,10 +4675,10 @@ CASES
       print max - min, top }' <<<"$split")
   read -r spread heaviest <<<"$loads"
   ((spread <= heaviest)) || { echo "the shards differ by $spread, more than the heaviest file's $heaviest" >&2; return 1; }
-  for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
+  for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x' '--shard 1/3 --files' '--shard 1/3 --files x y' '--shard 1/3 --list --files x' '--files x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|rust [--changed [<base>] [--list]|--tests]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4' 'plan 4 --files' 'plan 4 --files a b' 'plan 4 --list a'; do
@@ -4623,6 +4989,24 @@ changed_rebase() {
   assert_equal "$output" $'tests/manual.bats\ntests/repo.bats'
 }
 
+# tests/toolkit-reads reads the files under each of the three directories, so any one of them can
+# put an inward test off tests/toolkit-inward; the test that runs the scan is this checkout's own.
+@test "tests/run bats --changed reaches the inward tests' scan from toolkits/, servers/ and tests/toolkits/" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  cp "$REPO_ROOT/tests/toolkit-reads.bats" "$copy/tests/toolkit-reads.bats"
+  changed_rebase "$copy"
+  for path in toolkits/zz.md toolkits/frontend/proto/zz.mjs servers/zz.mjs tests/toolkits/zz.test.mjs \
+    tests/toolkits/helpers/zz.mjs tests/toolkit-reads tests/toolkit-inward; do
+    mkdir -p "$copy/${path%/*}"
+    echo '// new' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: "$'tests/repo.bats\ntests/toolkit-reads.bats'
+    rm "$copy/$path"
+  done
+}
+
 # A whole-suite path reaches every file: bin/lib/team.sh, and each file of bin/ it reads or runs
 # in its code, as every script that sources it does.
 @test "tests/run bats --changed reaches every file from bin/lib/team.sh and from each file it reads or runs" {
@@ -4639,6 +5023,111 @@ changed_rebase() {
     assert_equal "$output" "$(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)"
     git -C "${copy:?}" checkout -q -- "$path"
   done
+}
+
+# A bats file runs the built Rust programs without naming a crate, so what they are built from, the
+# list bin/lib/teamd.sh holds for a stale build, reaches every file, and is read from there: an
+# entry added to it does too. A crate's own tests/ directory, which no program is built from, does
+# not, while a tests directory deeper in its sources does.
+@test "tests/run bats --changed reaches every file from what the Rust programs are built from, but not from a crate's own tests" {
+  local copy=$BATS_TEST_TMPDIR/copy path sources every
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  mkdir -p "$copy/crates/zzcrate/src/tests" "$copy/crates/zzcrate/tests" "$copy/crates-other" "$copy/zzsource"
+  rm "$copy/bin/lib/teamd.sh"
+  sed -E 's/^(_teamd_sources=\(.*)\)$/\1 zzsource)/' "$REPO_ROOT/bin/lib/teamd.sh" >"$copy/bin/lib/teamd.sh"
+  mapfile -t sources < <(bash -c 'source "$1" && printf "%s\n" "${_teamd_sources[@]}"' _ "$copy/bin/lib/teamd.sh")
+  [[ " ${sources[*]} " == *" crates "*" zzsource "* ]]
+  changed_rebase "$copy"
+  every=$(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)
+  for path in "${sources[@]}" crates/zzcrate/src/lib.rs crates/zzcrate/src/tests/deep.rs crates/zzcrate/build.rs; do
+    [[ ! -d $copy/$path ]] || path+=/zznew
+    # A new file takes the place of one of bin/, which is a link to the shared copy.
+    rm -f "$copy/$path"
+    echo '# changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: $every"
+    rm "$copy/$path"
+    git -C "${copy:?}" checkout -q -- .
+  done
+  for path in crates/zzcrate/tests/api.rs crates-other/lib.rs; do
+    echo '// changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: tests/repo.bats"
+    rm "$copy/$path"
+  done
+}
+
+# What says how CI runs the suite reaches every file, as tests/run and tests/shards do.
+@test "tests/run bats --changed reaches every file from CI's workflow and from tests/ci-base, not from another workflow" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  mkdir -p "$copy/.github/workflows"
+  for path in .github/workflows/ci.yml tests/ci-base; do
+    echo '# changed' >"$copy/$path"
+    run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+    assert_equal "$path: $output" "$path: $(cd "$copy" && printf '%s\n' tests/*.bats | LC_ALL=C sort)"
+    rm "$copy/$path"
+  done
+  echo '# changed' >"$copy/.github/workflows/other.yml"
+  run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
+  assert_equal "$output" tests/repo.bats
+}
+
+# A list given to the shards is split as the whole suite is, so its files land in the shards that
+# tests/shards gives them, however the list orders or repeats them.
+@test "tests/run bats --shard --files runs its shard's files of the list, the shards' lists together the list, each file once" {
+  local copy=$BATS_TEST_TMPDIR/copy k split lists='' list=$BATS_TEST_TMPDIR/picked mine
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  # The last line has no newline.
+  printf 'tests/repo.bats\ntests/other.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-zzbeta.bats' >"$list"
+  split=$("$copy/tests/shards" 2)
+  for k in 1 2; do
+    mine=$(awk -F'\t' -v k="$k" '$1 == k { print $3 }' <<<"$split" | grep -xE 'tests/(repo|other|names-alpha|team-zzbeta)\.bats')
+    run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list" --list
+    assert_equal "$output" "$mine"
+    lists+=$output$'\n'
+    [[ ! -e $STUB_CALLS/bats-ran ]]
+    TEAM_JOBS=2 run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list"
+    assert_contains "$output" "bats: $(wc -l <<<"$mine") tests passed; 0 of $(wc -l <<<"$mine") files failed"
+    assert_equal "$(LC_ALL=C sort "$STUB_CALLS/bats-ran")" "$(LC_ALL=C sort <<<"${mine//tests\//}")"
+    rm "$STUB_CALLS/bats-ran"
+  done
+  assert_equal "$(LC_ALL=C sort <<<"${lists%$'\n'}")" $'tests/names-alpha.bats\ntests/other.bats\ntests/repo.bats\ntests/team-zzbeta.bats'
+
+  # A shard with none of the list's files, the list counting each once, and an empty list.
+  printf 'tests/repo.bats\ntests/repo.bats\n' >"$list"
+  k=$(awk -F'\t' '$3 == "tests/repo.bats" { print 3 - $1 }' <<<"$split")
+  run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list" --list
+  assert_equal "$output" ""
+  run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/2" --files "$list"
+  assert_equal "$(head -n 1 <<<"$output")" "bats: shard $k/2 has none of the 1 files listed"
+  : >"$list"
+  run -0 --separate-stderr "$copy/tests/run" bats --shard 1/2 --files "$list"
+  assert_equal "$(head -n 1 <<<"$output")" "bats: shard 1/2 has none of the 0 files listed"
+  [[ ! -e $STUB_CALLS/bats-ran ]]
+}
+
+@test "tests/run bats --shard --files refuses a list it cannot read, or a line that is no bats file of the checkout, and runs none" {
+  local copy=$BATS_TEST_TMPDIR/copy list=$BATS_TEST_TMPDIR/picked line
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  echo '@test "hidden" { true; }' >"$copy/tests/.hidden.bats"
+  for line in "$BATS_TEST_TMPDIR/none" "$BATS_TEST_TMPDIR"; do
+    run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$line"
+    assert_equal "$stderr" "run: cannot read the list of files $line"
+  done
+  for line in tests/none.bats repo.bats tests/run tests/../tests/repo.bats "$copy/tests/repo.bats" ' tests/repo.bats' tests/.hidden.bats ''; do
+    printf 'tests/repo.bats\n%s\ntests/other.bats\n' "$line" >"$list"
+    run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$list"
+    assert_equal "$stderr" "run: line 2 of $list is no tests/<name>.bats of $copy: '$line'"
+    assert_equal "$output" ""
+  done
+  run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1 --files "$list" --list
+  assert_equal "$output" ""
+  [[ ! -e $STUB_CALLS/bats-ran ]]
 }
 
 # The tools' lock and its jq module, which the library does not read, reach the files naming them
@@ -4774,7 +5263,7 @@ tests/repo.bats"
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|rust [--changed [<base>] [--list]|--tests]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -5133,7 +5622,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]|--tests]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--files <file>] [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits [--changed [<base>] [--list]]|rust [--changed [<base>] [--list]|--tests]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
@@ -5195,6 +5684,43 @@ limits_checkout() {
   link_shared tests-shards "$REPO_ROOT/tests/shards" "$1/tests/shards"
   link_shared bats-core "$REPO_ROOT/tests/vendor/bats-core" "$1/tests/vendor/bats-core"
   cp "$REPO_ROOT/tests/timings.tsv" "$1/tests/timings.tsv"
+}
+
+# TESTS_CHANGED_FILES is the list --changed would give, so a failure it lacks is one --changed would
+# have missed. It is a count and no check: the run passes and fails as without it. environ.bats
+# prints its environment through a failure, listed so that it gets no line of its own.
+@test "tests/run names each failed bats file that TESTS_CHANGED_FILES does not list, annotated under GitHub Actions, and no exit code or test sees it" {
+  local copy=$BATS_TEST_TMPDIR/copy list=$BATS_TEST_TMPDIR/changed text
+  unset TEAM_HOME GITHUB_ACTIONS TESTS_CHANGED_FILES
+  limits_checkout "$copy"
+  echo '@test "quick" { true; }' >"$copy/tests/quick.bats"
+  echo '@test "missed" { false; }' >"$copy/tests/missed.bats"
+  echo '@test "environ" { env | sed "s/^/env: /"; false; }' >"$copy/tests/environ.bats"
+  printf 'tests/repo.bats\ntests/environ.bats' >"$list"
+  text='tests/missed.bats failed, and --changed would have left it out'
+
+  TEAM_JOBS=3 TESTS_CHANGED_FILES=$list run -1 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep 'left it out' <<<"$output")" "$text"
+  assert_contains "$output" "bats: 1 tests passed; 2 of 3 files failed"
+  assert_contains "$output" "env: TEAM_JOBS=3"
+  [[ $output != *"env: TESTS_CHANGED_FILES"* ]]
+  GITHUB_ACTIONS=true TESTS_CHANGED_FILES=$list run -1 --separate-stderr "$copy/tests/run" bats --shard 1/1
+  assert_equal "$(grep 'left it out' <<<"$output")" "::warning title=bats file left out::$text"
+
+  # A list that cannot be read is one warning, on a run that fails and on one that passes.
+  text="tests/run: cannot read TESTS_CHANGED_FILES, $list.none, so no failed file is held to it"
+  TESTS_CHANGED_FILES=$list.none run -1 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "$text"
+  rm "$copy/tests/missed.bats" "$copy/tests/environ.bats"
+  GITHUB_ACTIONS=true TESTS_CHANGED_FILES=$list.none run -0 --separate-stderr "$copy/tests/run" bats
+  assert_equal "$(grep -E 'TESTS_CHANGED_FILES|left it out' <<<"$output")" "::warning title=bats changed list unread::$text"
+
+  # A passing file that is not on the list gets no line, nor does a run without the variable.
+  TESTS_CHANGED_FILES=$list run -0 --separate-stderr "$copy/tests/run" bats
+  [[ $output != *"left it out"* ]]
+  echo '@test "missed" { false; }' >"$copy/tests/missed.bats"
+  run -1 --separate-stderr "$copy/tests/run" bats
+  [[ $output != *"left it out"* && $output != *TESTS_CHANGED_FILES* ]]
 }
 
 @test "tests/run fails a bats test past TESTS_TEST_SECONDS by its name and the limit, and the other tests of its file still run" {
@@ -6999,6 +7525,18 @@ briefs_without_gotchas() {
   for path in bin/claude-assistant-read assistant-read.settings.json roles/assistant-read.md; do
     [[ -e $REPO_ROOT/$path ]] || { echo "$path is missing" >&2; return 1; }
     grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"$path" || { echo "bin/lib/guarded holds no guardrails@own line for $path" >&2; return 1; }
+  done
+}
+
+# What holds a lead to writing no code is its toolkit's settings and definition, so a change to
+# either merges only on a guard review's pass too.
+@test "each file of the lead toolkit is a guardrail" {
+  local path patterns
+  patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
+  for path in settings.json agents/helper.md roles/builder.md .claude-plugin/plugin.json; do
+    [[ -e $REPO_ROOT/toolkits/lead/$path ]] || { echo "toolkits/lead/$path is missing" >&2; return 1; }
+    grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"toolkits/lead/$path" ||
+      { echo "bin/lib/guarded holds no guardrails@own line for toolkits/lead/$path" >&2; return 1; }
   done
 }
 

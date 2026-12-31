@@ -47,19 +47,13 @@ fn a_role_is_each_role_prompt_and_nothing_else() {
 }
 
 #[test]
-fn only_the_roles_a_task_launches_and_reads_code_say_so() {
+fn only_the_roles_a_task_launches_say_so() {
     let launched: Vec<&str> = Role::ALL
         .iter()
         .filter(|role| role.is_launched_in_a_task())
         .map(|role| role.word())
         .collect();
     assert_eq!(launched, ["planner", "builder", "reviewer", "ops", "topic"]);
-    let reading: Vec<&str> = Role::ALL
-        .iter()
-        .filter(|role| role.reads_code())
-        .map(|role| role.word())
-        .collect();
-    assert_eq!(reading, ["planner", "builder", "reviewer"]);
 }
 
 #[test]

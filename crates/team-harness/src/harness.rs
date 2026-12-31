@@ -80,19 +80,6 @@ pub struct HarnessCapabilities {
     pub toolkit_lazy_load: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolCall {
-    pub tool: String,
-    pub command: Option<String>,
-    pub subagent: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SessionCalls {
-    pub calls: Vec<ToolCall>,
-    pub end_context: Option<u64>,
-}
-
 #[must_use]
 pub fn transcript_timed_out(session: &str, limit: Duration) -> Error {
     Error::from(PlatformReason::CommandTimedOut {
@@ -114,7 +101,6 @@ pub trait Harness {
         parse_after: Duration,
         limit: Duration,
     ) -> Result<Option<Activity>, Error>;
-    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error>;
     fn capabilities(&self) -> HarnessCapabilities;
 }
 

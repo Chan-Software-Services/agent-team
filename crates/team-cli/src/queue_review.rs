@@ -854,6 +854,7 @@ mod tests {
             findings: Vec::new(),
             roots: Vec::new(),
             audits: Vec::new(),
+            looks: Vec::new(),
         }
     }
 

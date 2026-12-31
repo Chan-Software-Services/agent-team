@@ -23,7 +23,6 @@ use team_model::event::NewEvent;
 use team_model::ids::{DoorRef, TaskId, Ts};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
-use team_model::word::WordState;
 use team_model::zone::Shown;
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -394,6 +393,7 @@ pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -
         mentions: DoorMentions::None,
         mention_owner: false,
         flags,
+        followed_by: Vec::new(),
     };
     let answered = posts::run(shared, "a notice's post", job).await;
     match answered {
@@ -598,7 +598,7 @@ fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
         ),
         word_wanted(
             &snapshot.notices,
-            snapshot.words.all(),
+            &snapshot.words,
             &shared.identity.started_at,
             now,
         ),
@@ -747,7 +747,7 @@ fn claim_of(detail: &Value) -> Option<Claim> {
 #[must_use]
 pub fn word_wanted(
     standing: &notices::Notices,
-    words: &[team_core::words::Word],
+    words: &team_core::words::Words,
     started: &str,
     now: Time,
 ) -> Vec<Wanted> {
@@ -758,8 +758,7 @@ pub fn word_wanted(
             .any(|notice| notice.source == WORD_SOURCE && notice.key == word.id.as_str())
     };
     words
-        .iter()
-        .filter(|word| word.state == WordState::Deferred)
+        .deferred()
         .filter(|word| stands_already(word) || has_stood(&word.since, started, now))
         .map(|word| {
             let message = word.id.as_str().rsplit('/').next().unwrap_or_default();

@@ -13,22 +13,22 @@ use crate::wire::{
     ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
     ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
     DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
-    EventsQuery, FindingsListAnswer, FindingsNumbersAnswer, FindingsNumbersQuery,
-    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
-    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
-    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
-    MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer,
-    MemoryRegroupRequest, MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer,
-    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
-    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest,
-    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer,
-    PreferenceProposeAnswer, PreferenceProposeRequest, PreferenceSettleAnswer,
-    PreferenceSettleRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
-    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueReadyRequest, QueueSetRequest,
-    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
-    ZoneSetRequest,
+    EventsQuery, FindingsApplyAnswer, FindingsApplyRequest, FindingsListAnswer, FindingsLookAnswer,
+    FindingsLookQuery, FindingsNumbersAnswer, FindingsNumbersQuery, FindingsRecordAnswer,
+    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
+    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
+    MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer, PreferenceProposeAnswer,
+    PreferenceProposeRequest, PreferenceSettleAnswer, PreferenceSettleRequest, QueueAmendRequest,
+    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptimeRunAnswer, UptimeStatusAnswer,
+    ZoneSetAnswer, ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -89,10 +89,6 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ReportShow => (
             None,
             Some(generator.subschema_for::<ReportShowAnswer>().to_value()),
-        ),
-        Verb::Uptake => (
-            Some(generator.subschema_for::<UptakeQuery>().to_value()),
-            Some(generator.subschema_for::<UptakeAnswer>().to_value()),
         ),
         Verb::Report => (
             Some(generator.subschema_for::<Report>().to_value()),
@@ -249,6 +245,14 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
                     .subschema_for::<FindingsNumbersAnswer>()
                     .to_value(),
             ),
+        ),
+        Verb::FindingsLook => (
+            Some(generator.subschema_for::<FindingsLookQuery>().to_value()),
+            Some(generator.subschema_for::<FindingsLookAnswer>().to_value()),
+        ),
+        Verb::FindingsApply => (
+            Some(generator.subschema_for::<FindingsApplyRequest>().to_value()),
+            Some(generator.subschema_for::<FindingsApplyAnswer>().to_value()),
         ),
         Verb::ConsultRecord => (
             Some(generator.subschema_for::<ConsultRecordRequest>().to_value()),

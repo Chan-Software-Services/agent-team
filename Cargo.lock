@@ -1898,6 +1898,7 @@ dependencies = [
  "getrandom 0.4.3",
  "harness-claude-code",
  "jiff 1.0.3",
+ "png",
  "serde",
  "serde_json",
  "team-api",

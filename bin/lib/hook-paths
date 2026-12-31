@@ -13,11 +13,11 @@
 #        hook-paths shim <file>
 #
 # The settings are the root's *.settings.json, settings/*.json, .claude/settings*.json,
-# bin/lib/gate-claude-settings.json and each toolkit's hooks/hooks.json. A hook runs a file of the
-# repository when its command, or one of its args, names it, double quotes aside, under
-# @TEAM_CODE@/, $HOME/agent-team/, ~/agent-team/, $CLAUDE_PROJECT_DIR/ or $CLAUDE_PLUGIN_ROOT/
-# (the toolkit's directory), either variable in braces or not; a path a command builds any other
-# way is not seen.
+# bin/lib/gate-claude-settings.json and each toolkit's hooks/hooks.json and settings.json. A hook
+# runs a file of the repository when its command, or one of its args, names it, double quotes
+# aside, under @TEAM_CODE@/, $HOME/agent-team/, ~/agent-team/, $CLAUDE_PROJECT_DIR/ or
+# $CLAUDE_PLUGIN_ROOT/ (the toolkit's directory), either variable in braces or not; a path a
+# command builds any other way is not seen.
 #
 #   removed   Names each file a hook of <base> runs that the merge of <head> into <base> (git
 #             merge-tree's) would not leave fit for the sessions that started before it and keep
@@ -78,7 +78,7 @@ commit_of() {
 settings_files() {
   local files
   files=$(git -C "$repo" ls-tree -r --name-only "$1") || untold "the files of $1 cannot be read"
-  grep -E '^([^/]+\.settings\.json|settings/[^/]+\.json|\.claude/settings[^/]*\.json|bin/lib/gate-claude-settings\.json|toolkits/[^/]+/hooks/hooks\.json)$' \
+  grep -E '^([^/]+\.settings\.json|settings/[^/]+\.json|\.claude/settings[^/]*\.json|bin/lib/gate-claude-settings\.json|toolkits/[^/]+/(hooks/hooks|settings)\.json)$' \
     <<<"$files" || true
 }
 

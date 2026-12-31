@@ -73,17 +73,19 @@ A further exception takes its own reason here and its own line in `tests/repo.ba
 
   Every other entry of the session tmp that the list does not name stays.
   When the ledger, the session list or the processes cannot be read, or not all of the `cache/` can, it stays too.
-- A worker's scratch that must be outside the home directory (a bats `TMPDIR`, a reviewer's test directory) goes under `$TMPDIR` in a confined session, whose `$TMPDIR` is its task's session tmp, since the kernel refuses its removals outside its roots, and a topic, planner or reviewer session's every write outside its write set (`$TMPDIR` in both), so bats could not clean up a run directory made anywhere else; that session tmp is removed whole once the task is closed.
+- A worker's scratch that must be outside the home directory (a bats `TMPDIR`, a reviewer's test directory) goes under `$TMPDIR` in a confined session, whose `$TMPDIR` is its task's session tmp, since the kernel refuses its removals outside its roots, and a topic, planner, reviewer or lead session's every write outside its write set (`$TMPDIR` in both), so bats could not clean up a run directory made anywhere else; that session tmp is removed whole once the task is closed.
 - On a machine with no confinement (no Landlock, or macOS with its Seatbelt switch off) such scratch is made as `mktemp -d /tmp/T<n>-<what>.XXXXXX`, which the task rule removes once the task is closed, though the worker itself cannot, since `command-guard` refuses its recursive delete outside its worktree and job tmp.
   While the task is open it is kept, so a resumed session finds its files.
 
 ## The sessions' tool caches
 
-The caches named below are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs, but for a topic's shell and a confined builder (below).
+The caches named below are made on disk, under `~/.cache/agent-team/sessions`, not in `/tmp`, which is memory where it is a tmpfs, but for a topic's shell, a confined builder and a lead (below).
 
-- Every worker but a confined builder, the coordinator, the assistant and a production read get `NODE_COMPILE_CACHE`, `PWTEST_CACHE_DIR` and `PUPPETEER_TMP_DIR` in their settings' env, so Node's compile cache, Playwright's transform cache and Puppeteer's browser profiles are made in a `tools` folder there (`session_tool_env`, `bin/lib/temp-files.sh`).
+- Every worker but a confined builder and a lead, the coordinator, the assistant and a production read get `NODE_COMPILE_CACHE`, `PWTEST_CACHE_DIR` and `PUPPETEER_TMP_DIR` in their settings' env, so Node's compile cache, Playwright's transform cache and Puppeteer's browser profiles are made in a `tools` folder there (`session_tool_env`, `bin/lib/temp-files.sh`).
   A task's sessions share `<task>/tools`; the coordinator, the assistant and a production read have `coordinator/tools`, `assistant/tools` and `assistant-read/tools`.
 - A confined builder (`confine = "on"`, or a `T0` check) gets none of the three: its shell may not delete or rename outside its roots, and that `tools` folder is outside them.
+- A lead gets none of the three either: its shell may write all of `~/.cache`, and its hooks, which run outside the confinement, would load the compiled code in a folder there.
+  The other sessions' `tools` folders are in `~/.cache` too, so a lead's shell can write them, as an unconfined builder's can.
 - In a write-confined session, a planner's and a reviewer's tools (Cargo, npm, pnpm, Go, pip, uv, and the three above) keep their caches in `<task>/<session>`, and a topic's keep the three above in its session tmp (`bin/lib/confine-writes`): one copy of the Cargo registry is 188 MB.
 - A task's folder goes when its session tmp does: `team-close` removes it at the close, `team-load-check` removes `T0`'s once it launched a session, but for its `--role ops` and `--role assistant-read` forms, and the sweep removes a closed task's that is left.
   The coordinator's, the assistant's and the read's `tools` folder is emptied at each launch of its role, which starts only while no other session of it runs.

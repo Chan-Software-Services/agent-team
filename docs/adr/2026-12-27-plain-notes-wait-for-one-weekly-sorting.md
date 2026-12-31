@@ -1,7 +1,7 @@
 ---
 layer: implementation
 kind: adr
-describes: [templates/briefs/review/, crates/team-core/src/findings.rs, crates/teamd/src/findings.rs, bin/team-next]
+describes: [templates/briefs/review/, crates/team-core/src/findings.rs, crates/teamd/src/findings.rs, bin/team-next, plugins/coordinator-skills/skills/notes-look/]
 verified: 2026-12-27
 sources: [H313 Q3, H313 Q9, H313 Q11, H313 Q16, T713 Q1, H575, T1125 Q1, T1125 Q2, T1125 Q3]
 status: accepted

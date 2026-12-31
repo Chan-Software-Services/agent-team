@@ -5,9 +5,7 @@ use std::process::ExitStatus;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use team_harness::harness::{
-    Harness, HarnessCapabilities, LaunchSpec, Launched, Permissions, SessionCalls,
-};
+use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, Permissions};
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Error, HarnessReason, PlatformReason, VcsReason};
 use team_platform::{Environment, Platform, ProcessSpec, Stdio};
@@ -296,10 +294,6 @@ impl Harness for ClaudeCode {
             limit,
             SystemTime::now(),
         )
-    }
-
-    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
-        transcript::tool_calls(&self.places.projects, harness_id, limit)
     }
 
     fn capabilities(&self) -> HarnessCapabilities {

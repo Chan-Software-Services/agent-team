@@ -1,10 +1,9 @@
 #![cfg(test)]
 
-mod common;
+mod home;
 
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Barrier};
@@ -15,17 +14,12 @@ use serde_json::{Value, json};
 use team_api::client::{Client, REPORT_WAIT};
 use team_model::error::Class;
 use team_model::report::Report;
-use tempfile::TempDir;
 
-const START_WAIT: Duration = Duration::from_secs(20);
-const END_WAIT: Duration = Duration::from_secs(20);
+use home::{Home, SESSION_ID, START_WAIT, Service, mirror};
+
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const SHORT: Duration = Duration::from_secs(2);
-const REVIEWER: (&str, &str, &str) = (
-    "aaaa1111",
-    "T1-reviewer",
-    "aaaa1111-0000-4000-8000-000000000000",
-);
+const REVIEWER: (&str, &str, &str) = ("aaaa1111", "T1-reviewer", SESSION_ID);
 const T1_BUILDER: (&str, &str, &str) = (
     "bbbb2222",
     "T1-builder-01",
@@ -41,56 +35,38 @@ const VERDICT_ID: &str = "20261202T213300Z-0a1b2c";
 const PAUSED_ID: &str = "20261202T213301Z-0d0d0d";
 const SENDER: &str = "a_report_sender_in_a_process_of_its_own";
 
-struct Home {
-    root: PathBuf,
-    _dir: TempDir,
+fn reviewed() -> Home {
+    let home = Home::new();
+    fs::create_dir_all(home.records().join("projects/proj")).expect("the team home");
+    home.register_proj_with_a_slot();
+    home.write_ledger(&home.ledger_lines());
+    home.list(&[]);
+    home.stub(
+        "claude",
+        &format!(
+            "#!/bin/sh\ncat '{}'\n",
+            home.root().join("listing.json").display()
+        ),
+    );
+    home.serve_facts_that_wait();
+    home
 }
 
 impl Home {
-    fn new() -> Home {
-        let dir = common::home();
-        let root = dir.path().to_path_buf();
-        let home = Home { root, _dir: dir };
-        fs::create_dir_all(home.records().join("projects/proj")).expect("the team home");
-        fs::create_dir_all(common::xdg_runtime_dir(&home.root)).expect("the runtime directory");
-        fs::create_dir_all(home.bin()).expect("the stub directory");
-        fs::write(home.records().join("projects.toml"), PROJECTS).expect("the registry");
-        fs::write(home.records().join("ledger.jsonl"), home.ledger_lines()).expect("the ledger");
-        home.list(&[]);
-        stub(
-            &home.bin().join("claude"),
-            &format!(
-                "printf 'listed\\n' >> '{}'\ncat '{}'\n",
-                home.root.join("listings").display(),
-                home.root.join("listing.json").display()
-            ),
-        );
-        home.serve_facts_that_wait();
-        home
-    }
-
-    fn records(&self) -> PathBuf {
-        self.root.join("records")
-    }
-
-    fn bin(&self) -> PathBuf {
-        self.root.join("bin")
-    }
-
     fn served(&self) -> PathBuf {
-        self.root.join("served")
+        self.root().join("served")
     }
 
     fn started(&self) -> PathBuf {
-        self.root.join("facts-started")
+        self.root().join("facts-started")
     }
 
     fn go(&self) -> PathBuf {
-        self.root.join("facts-go")
+        self.root().join("facts-go")
     }
 
     fn ledger_lines(&self) -> String {
-        let worktree = |task: &str| self.root.join("work").join(task);
+        let worktree = |task: &str| self.root().join("work").join(task);
         let opened = |task: &str| {
             json!({
                 "ts": "2026-12-01T00:00:00Z", "task": task, "event": "opened", "project": "proj",
@@ -131,8 +107,8 @@ impl Home {
                 json!({"id": id, "name": name, "state": "working", "sessionId": session_id, "pid": pid})
             })
             .collect();
-        let path = self.root.join("listing.json");
-        let next = self.root.join("listing.json.next");
+        let path = self.root().join("listing.json");
+        let next = self.root().join("listing.json.next");
         fs::write(&next, Value::from(listed).to_string()).expect("the listing");
         fs::rename(next, path).expect("the listing in place");
     }
@@ -153,10 +129,10 @@ impl Home {
             .output()
             .expect("sh finds git");
         let real = String::from_utf8(real.stdout).expect("git's path");
-        stub(
-            &self.bin().join("git"),
+        self.stub(
+            "git",
             &format!(
-                "case \"$*\" in\n*--git-common-dir*)\nprintf '%s\\n' \"$PWD\" >> '{started}'\nwhile [ ! -e '{go}' ]; do sleep 0.05; done;;\nesac\nexec '{real}' \"$@\"\n",
+                "#!/bin/sh\ncase \"$*\" in\n*--git-common-dir*)\nprintf '%s\\n' \"$PWD\" >> '{started}'\nwhile [ ! -e '{go}' ]; do sleep 0.05; done;;\nesac\nexec '{real}' \"$@\"\n",
                 started = self.started().display(),
                 go = self.go().display(),
                 real = real.trim(),
@@ -164,51 +140,25 @@ impl Home {
         );
     }
 
-    fn serve(&self) -> (Child, Client) {
-        let mut service = Command::new(env!("CARGO_BIN_EXE_teamd"))
-            .args(["serve", "--no-inbox", "--idle-exit", "60", "--code"])
-            .arg(self.served())
-            .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    self.bin().display(),
-                    std::env::var("PATH").expect("the tests' PATH")
-                ),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("teamd serve starts");
-        let started = Instant::now();
-        loop {
-            match Client::connect(&common::runtime_dir(&self.root), &self.records()) {
-                Ok(client) => return (service, client),
-                Err(error) => {
-                    if let Some(status) = service.try_wait().expect("the service's state") {
-                        panic!("teamd serve ended with {status} before answering");
-                    }
-                    assert!(
-                        started.elapsed() < START_WAIT,
-                        "teamd serve did not answer: {error}"
-                    );
-                    thread::sleep(Duration::from_millis(20));
-                }
-            }
-        }
+    fn serve_the_checkout(&self) -> Service {
+        let served = self.served();
+        self.program().serve_with(&[
+            "--no-lease-watch",
+            "--no-inbox",
+            "--no-heartbeat",
+            "--idle-exit",
+            "60",
+            "--code",
+            served.to_str().expect("the served checkout's path"),
+        ])
     }
 
     fn send_apart(&self, answer: &str) -> Child {
         Command::new(std::env::current_exe().expect("the test binary"))
             .args([SENDER, "--exact", "--ignored", "--nocapture"])
-            .env("INTAKE_RUNTIME", common::runtime_dir(&self.root))
+            .env("INTAKE_RUNTIME", self.program().runtime())
             .env("INTAKE_RECORDS", self.records())
-            .env("INTAKE_ANSWER", self.root.join(answer))
+            .env("INTAKE_ANSWER", self.root().join(answer))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -228,7 +178,7 @@ impl Home {
     }
 
     fn answer(&self, name: &str, child: &mut Child) -> Value {
-        let path = self.root.join(name);
+        let path = self.root().join(name);
         let started = Instant::now();
         loop {
             if let Ok(text) = fs::read_to_string(&path) {
@@ -258,66 +208,17 @@ impl Home {
         }
     }
 
-    fn ledger(&self) -> String {
-        fs::read_to_string(self.records().join("ledger.jsonl")).expect("the ledger")
+    fn recorded(&self) -> String {
+        fs::read_to_string(self.ledger()).expect("the ledger")
     }
 
     fn reported_lines(&self) -> Vec<String> {
-        self.ledger()
+        self.recorded()
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .filter_map(|line| line["report_id"].as_str().map(str::to_owned))
             .collect()
     }
-}
-
-const PROJECTS: &str = concat!(
-    "[proj]\n",
-    "repo = \"owner/proj\"\n",
-    "path = \"projects/proj\"\n",
-    "base = \"dev\"\n",
-    "delivery = \"direct-pr\"\n",
-    "merge_method = \"merge\"\n",
-    "required_checks = []\n",
-    "task_dir = \".scratch/task\"\n",
-    "docs = []\n",
-    "toolkits = []\n",
-    "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
-);
-
-fn mirror(from: &Path, to: &Path, kept: &str) {
-    fs::create_dir_all(to).expect("the mirrored directory");
-    for entry in fs::read_dir(from).expect("the built directory") {
-        let name = entry.expect("an entry").file_name();
-        if name != kept {
-            symlink(from.join(&name), to.join(&name)).expect("a mirrored entry");
-        }
-    }
-}
-
-fn stub(path: &Path, script: &str) {
-    fs::write(
-        path,
-        format!("#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n{script}"),
-    )
-    .expect("the stub");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
-    for _ in 0..500 {
-        match Command::new(path).arg("probe").status() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                thread::sleep(Duration::from_millis(10));
-            }
-            status => {
-                assert!(
-                    status.expect("the stub starts").success(),
-                    "{} probes",
-                    path.display()
-                );
-                return;
-            }
-        }
-    }
-    panic!("{} stayed open for writing", path.display());
 }
 
 fn verdict() -> Report {
@@ -358,21 +259,9 @@ fn outcome(answer: &Value) -> &str {
     answer["outcome"].as_str().unwrap_or_default()
 }
 
-fn terminate(service: &mut Child) {
-    let status = Command::new("kill")
-        .args(["-TERM", &service.id().to_string()])
-        .status()
-        .expect("kill runs");
-    assert!(status.success());
-    let started = Instant::now();
-    loop {
-        if let Some(status) = service.try_wait().expect("the service's state") {
-            assert_eq!(status.code(), Some(0), "teamd serve ended with {status}");
-            return;
-        }
-        assert!(started.elapsed() < END_WAIT, "teamd serve did not end");
-        thread::sleep(Duration::from_millis(20));
-    }
+fn terminate(service: Service) {
+    let status = service.stop();
+    assert_eq!(status.code(), Some(0), "teamd serve ended with {status}");
 }
 
 fn reviewer_holds_t1(home: &Home, builder: (&str, &str, &str)) -> Child {
@@ -412,14 +301,14 @@ fn a_report_sender_in_a_process_of_its_own() {
 
 #[test]
 fn a_verdict_whose_reviewers_facts_are_refused_is_refused_in_their_words_and_logs_nothing() {
-    let home = Home::new();
+    let home = reviewed();
     let app = home.served().join("bin").join("lib/review-app");
     fs::write(&app, "id=7\n").expect("a reviewer App half set up");
     fs::write(home.go(), "").expect("T1's facts may be read");
-    let (mut service, _client) = home.serve();
+    let service = home.serve_the_checkout();
     let mut reviewer = home.send_apart("verdict-answer");
     home.list(&[(REVIEWER, reviewer.id())]);
-    let before = home.ledger();
+    let before = home.recorded();
     Home::release(&mut reviewer, &verdict());
 
     let judged = home.answer("verdict-answer", &mut reviewer);
@@ -432,15 +321,16 @@ fn a_verdict_whose_reviewers_facts_are_refused_is_refused_in_their_words_and_log
         )]),
         "{judged}"
     );
-    assert_eq!(home.ledger(), before);
-    terminate(&mut service);
+    assert_eq!(home.recorded(), before);
+    terminate(service);
 }
 
 #[test]
 fn a_report_of_one_task_is_answered_while_another_tasks_facts_are_still_read() {
-    let home = Home::new();
+    let home = reviewed();
     home.list(&[(T2_BUILDER, std::process::id())]);
-    let (mut service, client) = home.serve();
+    let service = home.serve_the_checkout();
+    let client = home.program().client();
     let mut reviewer = reviewer_holds_t1(&home, T2_BUILDER);
 
     let answered = client
@@ -454,14 +344,15 @@ fn a_report_of_one_task_is_answered_while_another_tasks_facts_are_still_read() {
     let judged = home.answer("verdict-answer", &mut reviewer);
     assert_eq!(outcome(&judged), "recorded", "{judged}");
     assert_eq!(home.reported_lines(), [PAUSED_ID, VERDICT_ID]);
-    terminate(&mut service);
+    terminate(service);
 }
 
 #[test]
 fn two_reports_of_one_task_sent_at_once_are_logged_one_whole_after_the_other() {
-    let home = Home::new();
+    let home = reviewed();
     home.list(&[(T1_BUILDER, std::process::id())]);
-    let (mut service, client) = home.serve();
+    let service = home.serve_the_checkout();
+    let client = home.program().client();
     let mut reviewer = reviewer_holds_t1(&home, T1_BUILDER);
 
     let report = paused("T1", T1_BUILDER);
@@ -480,19 +371,19 @@ fn two_reports_of_one_task_sent_at_once_are_logged_one_whole_after_the_other() {
     let answered = serde_json::to_value(&answered).expect("the verdict");
     assert_eq!(outcome(&answered), "recorded", "{answered}");
     assert_eq!(home.reported_lines(), [VERDICT_ID, PAUSED_ID]);
-    terminate(&mut service);
+    terminate(service);
 }
 
 #[test]
 fn one_report_sent_twice_at_once_is_logged_once_and_both_senders_get_its_answer() {
-    let home = Home::new();
+    let home = reviewed();
     home.list(&[(T1_BUILDER, std::process::id())]);
-    let (mut service, _client) = home.serve();
+    let service = home.serve_the_checkout();
     let report = paused("T1", T1_BUILDER);
     let together = Arc::new(Barrier::new(2));
     let senders: Vec<_> = (0..2)
         .map(|_| {
-            let (runtime, records) = (common::runtime_dir(&home.root), home.records());
+            let (runtime, records) = (home.program().runtime(), home.records());
             let (report, together) = (report.clone(), Arc::clone(&together));
             thread::spawn(move || {
                 let client = Client::connect(&runtime, &records).expect("teamd answers");
@@ -509,5 +400,5 @@ fn one_report_sent_twice_at_once_is_logged_once_and_both_senders_get_its_answer(
     assert_eq!(outcome(&answers[0]), "recorded", "{}", answers[0]);
     assert_eq!(answers[0], answers[1]);
     assert_eq!(home.reported_lines(), [PAUSED_ID]);
-    terminate(&mut service);
+    terminate(service);
 }

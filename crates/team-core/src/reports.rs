@@ -7,9 +7,9 @@ pub mod simple;
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
 use team_model::authority::reporters;
 use team_model::error::Error;
+use team_model::event::Reported;
 use team_model::ids::TaskId;
 use team_model::report::Body;
 use team_model::role::Role;
@@ -50,7 +50,7 @@ pub fn events(
     task: &TaskId,
     sender: &Sender,
     body: &Body,
-) -> Result<Vec<Value>, Unlogged> {
+) -> Result<Vec<Reported>, Unlogged> {
     let events = match body {
         Body::Question(question) => simple::question(sender, question),
         Body::Blocked(blocked) => simple::blocked(sender, blocked),
@@ -60,39 +60,19 @@ pub fn events(
         Body::Failed(failed) => simple::failed(failed),
         Body::Injection(injection) => simple::injection(sender, injection),
         Body::TicketDone(done) => {
-            return Ok(values(
-                task,
-                builder::ticket_done(context, task, sender, done)?,
-            ));
+            return builder::ticket_done(context, task, sender, done);
         }
         Body::ReviewReady(ready) => builder::review_ready(sender, ready),
         Body::MergedBase(merged) => builder::merged_base(sender, merged),
-        Body::Pr(pr) => return Ok(values(task, builder::pr(context, task, pr)?)),
+        Body::Pr(pr) => return builder::pr(context, task, pr),
         Body::Verdict(_) => Err(vec![
             "the verdict report is checked with the reviewer's facts, which teamd reads".to_owned(),
         ]),
         Body::Gate(gate) => reviewer::gate(gate),
         Body::Done(done) => reviewer::done(sender, done),
     }?;
-    Ok(values(task, events))
+    Ok(events)
 }
-
-fn values(task: &TaskId, events: Vec<(&'static str, Fields)>) -> Vec<Value> {
-    events
-        .into_iter()
-        .map(|(event, fields)| event_value(task, event, fields))
-        .collect()
-}
-
-pub(crate) fn event_value(task: &TaskId, event: &str, fields: Fields) -> Value {
-    let mut object = Map::new();
-    object.insert("task".to_owned(), Value::from(task.as_str()));
-    object.insert("event".to_owned(), Value::from(event));
-    object.extend(fields);
-    Value::Object(object)
-}
-
-pub type Fields = Vec<(String, Value)>;
 
 pub fn wrong_sender(kind: &str, launch: &TaskSession) -> Option<String> {
     let roles = reporters(kind);

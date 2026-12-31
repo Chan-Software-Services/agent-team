@@ -742,6 +742,11 @@ const PLAN_ASK: &str = "plan";
 const RESEARCH: &str = "research";
 
 #[must_use]
+pub fn recommendation(line: &str) -> Option<&str> {
+    line.trim_start().strip_prefix(RECOMMENDED)
+}
+
+#[must_use]
 pub fn is_plan_ask(id: &str) -> bool {
     let Some(rest) = id.strip_prefix(PLAN_ASK) else {
         return false;
@@ -906,7 +911,7 @@ impl<'a> Walk<'a, '_> {
         let mut out: Vec<String> = Vec::with_capacity(lines.len());
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
-            if trimmed.starts_with(RECOMMENDED) {
+            if recommendation(line).is_some() {
                 let next = lines
                     .iter()
                     .skip(index + 1)

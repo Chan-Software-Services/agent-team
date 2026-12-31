@@ -152,8 +152,8 @@
       },
       "fork": {
         "repo": "Chan-Software-Services/no-mistakes",
-        "commit": "e556ff1affe9fd36cd597d9337e8bfee077d4101",
-        "version": "1.84.0-298-ge556ff1"
+        "commit": "dc585b52b59ab7ca81188b3d739ea49a433b00f7",
+        "version": "1.84.0-331-gdc585b5"
       },
       "dir": {
         "arch": "~/.no-mistakes/bin",

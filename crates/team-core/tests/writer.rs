@@ -29,6 +29,7 @@ use team_model::error::{
 use team_model::event::NewEvent;
 use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
+use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
@@ -270,7 +271,10 @@ fn a_line_from_bash_and_a_verbs_line_each_name_the_program_that_wrote_them() {
         .collect();
     assert_eq!(
         written,
-        [(json!("team-open"), json!(3)), (json!("teamd"), json!(3))]
+        [
+            (json!("team-open"), json!(CURRENT_VERSION)),
+            (json!("teamd"), json!(CURRENT_VERSION))
+        ]
     );
 }
 
@@ -638,9 +642,9 @@ fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
 fn a_word_held_under_its_act_key_answers_already_and_appends_nothing_on_a_fresh_writer_too() {
     let home = Home::new();
     fs::write(home.ledger(), format!("{OPENED}\n")).expect("the ledger");
-    let key = "merge-approved/T1/1001/0123456789ab";
+    let key = "merge-default-restored/T1/1001/0123456789ab";
     let word = format!(
-        r#"{{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-approved","url":"https://github.com/o/r/pull/1","head":"abc","message":{{"door":"discord","id":"1001"}},"act_key":"{key}"}}"#
+        r#"{{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-default-restored","scope":"task","message":{{"door":"discord","id":"1001"}},"channel":{{"door":"discord","id":"1002"}},"act_key":"{key}"}}"#
     );
     let mut writer = home.open().expect("the writer");
     let first = writer
@@ -827,7 +831,11 @@ fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_ta
         .expect("the first append");
     let written = home.text();
     let torn = format!("{} ", written.trim_end());
-    let newer = written.replace("\"v\":3", "\"v\":4");
+    let newer = written.replace(
+        &format!("\"v\":{CURRENT_VERSION}"),
+        &format!("\"v\":{}", CURRENT_VERSION + 1),
+    );
+    assert_ne!(newer, written);
     for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
         home.rewrite_keeping_the_time(&rewritten);
         assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
@@ -1057,8 +1065,8 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     assert_eq!(torn.class, Class::Bug);
     assert_eq!(torn.exit_code(), 70);
     let newer = format!(
-        "{RAN}\n{}\n",
-        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":4}"#
+        "{RAN}\n{{\"ts\":\"2026-12-01T00:00:01Z\",\"task\":\"T1\",\"event\":\"conversation\",\"v\":{}}}\n",
+        CURRENT_VERSION + 1
     );
     fs::write(home.ledger(), newer).expect("a newer ledger");
     let newer = home.open().expect_err("newer");

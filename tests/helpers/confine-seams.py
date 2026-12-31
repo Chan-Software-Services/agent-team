@@ -14,6 +14,8 @@ Read from the environment:
                      for what it runs; unset it is 0, and "missing" is a system without the call
   CONFINE_TEST_PLATFORM  <name>, the platform's name to the wrapper whatever machine runs it, over
                      CONFINE_TEST_SEATBELT's too
+  CONFINE_TEST_CALL_ENDED  <path>, a call file whose call the guard ends, removing it and its lock,
+                     between the wrapper's opening of the lock and its taking of it
 """
 import ctypes
 import errno
@@ -70,5 +72,17 @@ if os.environ.get("CONFINE_TEST_SEATBELT"):
 
 if os.environ.get("CONFINE_TEST_PLATFORM"):
     sys.platform = os.environ["CONFINE_TEST_PLATFORM"]
+
+if os.environ.get("CONFINE_TEST_CALL_ENDED"):
+    ended = os.environ["CONFINE_TEST_CALL_ENDED"]
+    real_flock = confine.fcntl.flock
+
+    def flock(fd, operation):
+        """The lock, taken once the guard, which held it, has removed the call and let go."""
+        for path in (ended, ended[:-len("json")] + "lock"):
+            os.unlink(path)
+        real_flock(fd, operation)
+
+    confine.fcntl.flock = flock
 
 sys.exit(confine.main(sys.argv[1:]))

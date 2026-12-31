@@ -381,6 +381,7 @@ Never run a command that needs `sudo`; report `blocked` with `what` the command 
 
 Read `@CODE@/sops/platform-gotchas.md` before your first command.
 A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
+Draw a question of looks by the `draw-options` skill before you ask it (when your session has no such skill, report `need-toolkit` `look`): write it to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, each question a line that opens `**Q<n>**`, its pictures all in one line of their own under it, `Pictures: <absolute path>, <absolute path>`, at most 10 to a question, each look named by the skill's "Letters" and that name large on its picture, and report a `question` with `text` that path.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
@@ -462,7 +463,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket guard-review guide memory-review ops planner-feature planner-interview planner-research planner-walk queue-audit rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket guard-review guide memory-review notes-look ops planner-feature planner-interview planner-research planner-walk queue-audit rereview resume resume-crash retro reviewer topic verify"
   real_tasks
   local task template brief
   for task in T12 T14; do
@@ -705,6 +706,22 @@ says_when_to_open() {
     brief=$TEAM_HOME/tasks/T12/brief-$template.md
     grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
     grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+    grep -qF '`**Q<n>**' "$brief"
+  done
+}
+
+@test "the fix and ticket builder briefs say how to ask Daniel a question of looks" {
+  local template brief
+  real_tasks
+  for template in builder-fix builder-ticket; do
+    render_real T12 "$template"
+    assert_equal "$status" 0
+    brief=$TEAM_HOME/tasks/T12/brief-$template.md
+    grep -qF 'Draw a question of looks by the `draw-options` skill before you ask it' "$brief"
+    grep -qF 'report `need-toolkit` `look`' "$brief"
+    grep -qF '`Pictures: <absolute path>, <absolute path>`, at most 10' "$brief"
+    grep -qF 'large on its picture' "$brief"
+    grep -qF 'report a `question` with `text` that path' "$brief"
   done
 }
 
@@ -1170,8 +1187,9 @@ $(names_fix)
   local -a rule=(
     'Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.'
     'A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.'
-    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `A. <text>`, then a line `Recommended: <the option'"'"'s letter and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
-    'The options are those of the question'"'"'s consult packet, word for word and letter for letter, and `Recommended:` starts with the letter.'
+    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>`, then its options, each a line of its own `<name>. <text>`, then a line `Recommended: <the option'"'"'s name and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
+    'The options are those of the question'"'"'s consult packet, word for word and letter for letter, and `Recommended:` starts with the option'"'"'s name.'
+    'An option'"'"'s name is its letter in a round of one question, and a round of several puts the question'"'"'s number before the letter, as `1A` and `2B`, on the option'"'"'s line, the `Recommended:` line, its picture and the picture'"'"'s file, while the consult packet and the `Consult:` line keep the bare letter, as `Consult: <ref> recommends A`.'
     'A question names each thing it would delete, send or make public, and says nothing of deleting, sending or publishing when there is none.'
     'Facts are yours to find, never Daniel'"'"'s: look each one up in the code, the docs and the project'"'"'s records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.'
   )
@@ -2179,7 +2197,7 @@ odd_names_branch() {
   assert_contains "$output" "ci is empty unless the project has branch_ci"
   assert_contains "$output" "team-ci-run <project> <branch> <the full sha it pushed>"
   assert_contains "$output" "\"Run only the tests you wrote or changed, never the whole"
-  assert_contains "$output" "CI runs on your branch's head: \" and its changed_tests"
+  assert_contains "$output" "CI runs before the merge: \" and its changed_tests"
   assert_contains "$output" "when the project lists local_checks and no required_checks"
   assert_contains "$output" "which the project's local checks run at each review and merge: \""
   assert_contains "$output" "pushed to origin
@@ -3273,7 +3291,7 @@ ci_lines() {
   branch_ci_home
   open_ticket_worktree 03
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 branch=feat/T14-team-tooling ci
-  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: \`make test-changed\` on the packages you changed"
+  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: \`make test-changed\` on the packages you changed"
   ci=$(ci_lines home $branch)
   # A ticket's builder in the task worktree: after its tests, ahead of its build note.
   run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name build-03
@@ -3329,7 +3347,7 @@ $ci
   open_ticket_worktree 03
   printf '%s\n' "# T14 plan" "" "## Goal" "" "The team has its tooling." "" "## Disclosure" "" \
     "<!-- Only for a security change. -->" "- Describe it as hardening the hooks." >"$TEAM_HOME/tasks/T14/plan.md"
-  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: \`make test-changed\` on the packages you changed"
+  local tests="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: \`make test-changed\` on the packages you changed"
   local nothing="   Push nothing: under the plan's Disclosure section CI first runs at the delivery, once the review has passed the wording."
   local name
   for name in task ticket; do
@@ -3382,7 +3400,7 @@ $nothing
       whole) keys='' line="Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go." ;;
       local-checks) keys='local_checks = ["make lint"]' line="$ran the project's local checks run at each review and merge: $named" ;;
       ci) keys='' line="$ran CI runs on every head you push: $named" ;;
-      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $named" ;;
+      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: $named" ;;
     esac
     [[ $form == whole ]] || keys+=$'\n''changed_tests = "`make test-changed` on the packages you changed"'
     # With an empty list, the line is the form's own.
@@ -3405,7 +3423,7 @@ $nothing
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T31 agent-team feature ci/T31-branch-ci agent-team/.claude/worktrees/1 "CI on the branch"
   run_bin -0 team-brief T31 builder-ticket --set ticket=02 --name build-02
-  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `shellcheck -x <script>` for each shell script you changed (CI'"'"'s `shellcheck` job checks those that source it), and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`. '"$WAIT"'
+  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs before the merge: `shellcheck -x <script>` for each shell script you changed (CI'"'"'s `shellcheck` job checks those that source it), and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`. '"$WAIT"'
 '"$(ci_lines agent-team ci/T31-branch-ci)"
   refute_grep -F 'tests/run shellcheck' "$output"
 }
